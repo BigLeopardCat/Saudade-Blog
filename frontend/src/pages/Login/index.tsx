@@ -18,7 +18,6 @@ import { useIsDarkMode, useAutoThemeSwitch } from '../../theme';
 type NoticeKind = 'register' | 'forgot' | null;
 
 function signedInDestination(token: string | null): string {
-    if (new URLSearchParams(window.location.search).get('returnTo') === 'support') return '/support';
     return isAdminToken(token) ? '/dashboard' : '/';
 }
 

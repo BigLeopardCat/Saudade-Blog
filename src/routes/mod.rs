@@ -105,7 +105,6 @@ pub fn create_router(state: AppState) -> Router {
     let state_arc = std::sync::Arc::new(state);
 
     let public_routes = Router::new()
-        .merge(support::customer_routes())
         .route("/api/health/live", get(health::live))
         .route("/api/health/ready", get(health::ready))
         // Auth
@@ -261,7 +260,6 @@ pub fn create_router(state: AppState) -> Router {
         );
 
     let protected_routes = Router::new()
-        .merge(support::staff_routes())
         // Images
         .route("/api/protect/upload", upload::route())
         .route("/api/protect/image-generation/articles/{id}", get(image_generation::article_context))

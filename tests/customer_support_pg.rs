@@ -1,15 +1,16 @@
-//! Exercise the mounted customer and staff routes with disposable PostgreSQL and blog identities.
+//! Exercise the paused feature in an isolated router with disposable PostgreSQL.
 use axum::{
     body::{to_bytes, Body},
     http::Request,
-    Router,
+    middleware, Router,
 };
 use saudade_blog::{
     auth_jwt::create_token, create_router, rate_limiter::LoginRateLimiter, risk::PostRateLimiter,
-    AppState,
+    routes::support, AppState,
 };
 use sea_orm::{ConnectionTrait, Database, DatabaseConnection, DbBackend, Statement};
 use serde_json::{json, Value};
+use std::sync::Arc;
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -62,14 +63,20 @@ async fn consultation_escalation_staff_handoff_and_private_retries() {
     let (uid, owner) = account(&db, "user").await;
     let (other_id, other) = account(&db, "user").await;
     let (staff_id, staff) = account(&db, "admin").await;
-    let app = create_router(AppState {
-        db: Database::connect(std::env::var("TEST_PG_URL").unwrap())
-            .await
-            .unwrap(),
+    let state = Arc::new(AppState {
+        db: db.clone(),
         rate_limiter: LoginRateLimiter::new(30, 60, 60),
         post_limiter: PostRateLimiter::new(),
         report_limiter: LoginRateLimiter::new(120, 60, 60),
     });
+    let app = support::customer_routes()
+        .merge(
+            support::staff_routes().route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                saudade_blog::middleware::auth_guard,
+            )),
+        )
+        .with_state(state);
     let user_cases = "/api/protected/support/cases";
     let staff_cases = "/api/protected/admin/support/cases";
     let (status, topics) = call(&app, "GET", "/api/public/support/topics", None, None).await;
@@ -270,4 +277,27 @@ async fn consultation_escalation_staff_handoff_and_private_retries() {
     ))
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn blog_router_keeps_support_off() {
+    let app = create_router(AppState {
+        db: DatabaseConnection::Disconnected,
+        rate_limiter: LoginRateLimiter::new(30, 60, 60),
+        post_limiter: PostRateLimiter::new(),
+        report_limiter: LoginRateLimiter::new(120, 60, 60),
+    });
+    for (method, path) in [
+        ("GET", "/api/public/support/topics"),
+        ("POST", "/api/protected/support/cases"),
+        ("POST", "/api/protected/support/cases/1/events"),
+        ("GET", "/api/protected/admin/support/cases"),
+        ("POST", "/api/protected/admin/support/cases/1/events"),
+    ] {
+        assert_eq!(
+            call(&app, method, path, None, None).await.0,
+            404,
+            "{method} {path}"
+        );
+    }
 }

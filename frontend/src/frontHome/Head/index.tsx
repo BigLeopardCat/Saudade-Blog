@@ -235,7 +235,6 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
                             <li onClick={() => { closePhoneBar(); navigate('talk'); }}><SceneIcon name="message"/>{tr("说说")}</li>
                             <li onClick={() => { closePhoneBar(); navigate('guestbook'); }}><SceneIcon name="book"/>{tr("留言板")}</li>
                             <li onClick={() => { closePhoneBar(); navigate('about'); }}><SceneIcon name="leaf"/>{tr("关于我")}</li>
-                            <li><Link to="/support" onClick={closePhoneBar}>{tr("客服中心")}</Link></li>
                         </ul>
                     </div>
                 </div>
@@ -285,7 +284,6 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
                             flexDirection: 'column',
                             gap: '5px'
                         }}>
-                            <Link className="theme-btn" to="/support">{tr("客服中心")}</Link>
                             {isLogin ? (
                                 <>
                                 <div className="theme-btn" onClick={openUserCenter}>{tr("设置")}</div>
