@@ -219,13 +219,6 @@ const Dashboard = () => {
             to: 'analytics',
             active: false
         },
-        {
-            index: 9,
-            name: '客服工作台',
-            icon: 'icon-pinglun2',
-            to: 'support',
-            active: false
-        }
     ]
 
     const seg = pathname.replace(/^\/dashboard\/?/, '').split('/')[0];
