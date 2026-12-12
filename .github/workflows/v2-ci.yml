@@ -19,6 +19,20 @@ permissions:
 jobs:
   rust-check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-root-pw
+          POSTGRES_DB: saudade_blog
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,11 +46,22 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Migration manifest self-test
-        run: python3 scripts/migration/pg/ci_schema_files.py --self-test
+      - name: Migration manifest self-test & apply PG migrations (including 0040_api_idempotency.sql)
+        run: |
+          set -euo pipefail
+          python3 scripts/migration/pg/ci_schema_files.py --self-test
+          for sql in $(python3 scripts/migration/pg/ci_schema_files.py); do
+            docker exec -i "${{ job.services.postgres.id }}" psql -v ON_ERROR_STOP=1 -U postgres -d saudade_blog < "scripts/migration/pg/$sql" >/dev/null
+          done
+          echo "All PG migrations applied cleanly."
 
       - name: Clippy on lib (strict #![deny] enforced inside src/routes/v1/)
         run: cargo clippy --lib
 
-      - name: Unit tests (lib)
+      - name: Unit & PostgreSQL tests (lib)
+        env:
+          TEST_PG_URL: postgres://postgres:ci-root-pw@127.0.0.1:5432/saudade_blog
+          JWT_SECRET: isolated-ci-consistency-test-secret
+          AGENT_ASSERTION_SECRET: isolated-ci-assertion-key-at-least-32-bytes
+          BLOG_DELEGATION_SECRET: isolated-ci-delegation-key-at-least-32-bytes
         run: cargo test --lib
