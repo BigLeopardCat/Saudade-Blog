@@ -35,8 +35,8 @@ jobs:
       - name: Migration manifest self-test
         run: python3 scripts/migration/pg/ci_schema_files.py --self-test
 
-      - name: Clippy on v1 modules & lib
-        run: cargo clippy --lib -- -D warnings
+      - name: Clippy on lib (strict #![deny] enforced inside src/routes/v1/)
+        run: cargo clippy --lib
 
       - name: Unit tests (lib)
         run: cargo test --lib

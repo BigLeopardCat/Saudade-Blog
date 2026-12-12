@@ -35,24 +35,24 @@ struct StoredRecord {
 /// Parse and validate an optional `Idempotency-Key` header.
 ///
 /// Returns `Ok(None)` when absent, `Err(Response)` when malformed.
-pub fn parse_key(headers: &HeaderMap) -> Result<Option<String>, Response> {
+pub fn parse_key(headers: &HeaderMap) -> Result<Option<String>, Box<Response>> {
     let Some(raw) = headers.get(HEADER_NAME) else {
         return Ok(None);
     };
     let Ok(text) = raw.to_str() else {
-        return Err(envelope::err(
+        return Err(Box::new(envelope::err(
             StatusCode::BAD_REQUEST,
             "invalid_idempotency_key",
             "Idempotency-Key 必须为 ASCII 字符串",
-        ));
+        )));
     };
     let key = text.trim();
     if !is_valid_key(key) {
-        return Err(envelope::err(
+        return Err(Box::new(envelope::err(
             StatusCode::BAD_REQUEST,
             "invalid_idempotency_key",
             "Idempotency-Key 长度须在 8 到 128 之间，仅含可见 ASCII 字符",
-        ));
+        )));
     }
     Ok(Some(key.to_owned()))
 }

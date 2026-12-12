@@ -58,7 +58,7 @@ pub async fn overview(
 ) -> Response {
     let actor = match require_admin(&state.db, &headers).await {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let days = query.days.unwrap_or(7).clamp(1, 90);
 
@@ -166,7 +166,7 @@ pub async fn list_articles(
     Query(query): Query<AdminArticlesQuery>,
 ) -> Response {
     if let Err(resp) = require_admin(&state.db, &headers).await {
-        return resp;
+        return *resp;
     }
     let page = query.page.unwrap_or(1).max(1);
     let page_size = query.page_size.unwrap_or(20).clamp(1, 50);
@@ -258,7 +258,7 @@ pub async fn list_moderation(
     Query(query): Query<ModerationQuery>,
 ) -> Response {
     if let Err(resp) = require_admin(&state.db, &headers).await {
-        return resp;
+        return *resp;
     }
     let resource = query.resource.as_deref().unwrap_or("guestbook");
     let limit = query.limit.unwrap_or(20).clamp(1, 50);
@@ -348,7 +348,7 @@ pub async fn list_accounts(
     Query(query): Query<AccountsQuery>,
 ) -> Response {
     if let Err(resp) = require_admin(&state.db, &headers).await {
-        return resp;
+        return *resp;
     }
     let limit = query.limit.unwrap_or(20).clamp(1, 50);
     let mut select = user::Entity::find();
@@ -409,7 +409,7 @@ pub async fn list_todos(
 ) -> Response {
     let actor = match require_admin(&state.db, &headers).await {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let limit = query.limit.unwrap_or(50).clamp(1, 100);
     let mut select = dashboard_todo::Entity::find().filter(dashboard_todo::Column::UserId.eq(actor.id));
@@ -451,7 +451,7 @@ pub async fn list_announcements(
     Query(query): Query<LimitQuery>,
 ) -> Response {
     if let Err(resp) = require_admin(&state.db, &headers).await {
-        return resp;
+        return *resp;
     }
     let limit = query.limit.unwrap_or(20).clamp(1, 50);
     match announcement::Entity::find()

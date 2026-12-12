@@ -52,14 +52,14 @@ pub async fn article_actions(
 ) -> Response {
     let actor = match require_admin(&state.db, &headers).await {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     if body.article_ids.is_empty() {
         return envelope::err(StatusCode::BAD_REQUEST, "empty_ids", "请指定至少一篇文章编号");
     }
     let key = match parse_key(&headers) {
         Ok(k) => k,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let ctx = key.map(|k| IdempotencyContext {
         actor_id: actor.id,
@@ -227,14 +227,14 @@ pub async fn moderation_actions(
 ) -> Response {
     let actor = match require_admin(&state.db, &headers).await {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     if body.ids.is_empty() {
         return envelope::err(StatusCode::BAD_REQUEST, "empty_ids", "请指定要审核的记录编号");
     }
     let key = match parse_key(&headers) {
         Ok(k) => k,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let ctx = key.map(|k| IdempotencyContext {
         actor_id: actor.id,
@@ -339,7 +339,7 @@ pub async fn create_taxonomy(
 ) -> Response {
     let actor = match require_admin(&state.db, &headers).await {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let name = body.name.trim().to_owned();
     if name.is_empty() {
@@ -347,7 +347,7 @@ pub async fn create_taxonomy(
     }
     let key = match parse_key(&headers) {
         Ok(k) => k,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let ctx = key.map(|k| IdempotencyContext {
         actor_id: actor.id,
@@ -420,11 +420,11 @@ pub async fn delete_taxonomy(
 ) -> Response {
     let actor = match require_admin(&state.db, &headers).await {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let key = match parse_key(&headers) {
         Ok(k) => k,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let ctx = key.map(|k| IdempotencyContext {
         actor_id: actor.id,
@@ -486,14 +486,14 @@ pub async fn create_announcement(
 ) -> Response {
     let actor = match require_admin(&state.db, &headers).await {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     if body.title.trim().is_empty() || body.content.trim().is_empty() {
         return envelope::err(StatusCode::BAD_REQUEST, "invalid_announcement", "公告标题和正文不能为空");
     }
     let key = match parse_key(&headers) {
         Ok(k) => k,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let ctx = key.map(|k| IdempotencyContext {
         actor_id: actor.id,
@@ -538,14 +538,14 @@ pub async fn delete_announcements(
 ) -> Response {
     let actor = match require_admin(&state.db, &headers).await {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     if body.ids.is_empty() {
         return envelope::err(StatusCode::BAD_REQUEST, "empty_ids", "请指定要删除的公告编号");
     }
     let key = match parse_key(&headers) {
         Ok(k) => k,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let ctx = key.map(|k| IdempotencyContext {
         actor_id: actor.id,
@@ -593,7 +593,7 @@ pub async fn create_todo(
 ) -> Response {
     let actor = match require_admin(&state.db, &headers).await {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let text = body.text.trim().to_owned();
     if text.is_empty() {
@@ -614,7 +614,7 @@ pub async fn create_todo(
     };
     let key = match parse_key(&headers) {
         Ok(k) => k,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let ctx = key.map(|k| IdempotencyContext {
         actor_id: actor.id,
@@ -664,7 +664,7 @@ pub async fn patch_todo(
 ) -> Response {
     let actor = match require_admin(&state.db, &headers).await {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let due_date = match body.due_date.as_deref() {
         Some("") => Some(None),
@@ -682,7 +682,7 @@ pub async fn patch_todo(
     };
     let key = match parse_key(&headers) {
         Ok(k) => k,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let ctx = key.map(|k| IdempotencyContext {
         actor_id: actor.id,
@@ -740,14 +740,14 @@ pub async fn delete_todos(
 ) -> Response {
     let actor = match require_admin(&state.db, &headers).await {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     if body.ids.is_empty() {
         return envelope::err(StatusCode::BAD_REQUEST, "empty_ids", "请指定要删除的待办编号");
     }
     let key = match parse_key(&headers) {
         Ok(k) => k,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let ctx = key.map(|k| IdempotencyContext {
         actor_id: actor.id,
@@ -802,11 +802,11 @@ pub async fn account_action(
 ) -> Response {
     let actor = match require_admin(&state.db, &headers).await {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let key = match parse_key(&headers) {
         Ok(k) => k,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let ctx = key.map(|k| IdempotencyContext {
         actor_id: actor.id,

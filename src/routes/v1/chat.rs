@@ -69,7 +69,7 @@ pub async fn chat_stream(
 ) -> Response {
     let actor = match require_user(&state.db, &headers).await {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let text = req.message.trim().to_owned();
     if text.is_empty() {
@@ -146,7 +146,7 @@ pub async fn chat_approval(
 ) -> Response {
     let actor = match require_user(&state.db, &headers).await {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     if !matches!(req.decision.as_str(), "approve" | "reject") {
         return envelope::err(

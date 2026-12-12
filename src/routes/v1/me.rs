@@ -70,7 +70,7 @@ pub async fn get_inbox(
 ) -> Response {
     let actor = match require_user(&state.db, &headers).await {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let kind = query.kind.as_deref().unwrap_or("overview");
     let unread_only = query.unread_only.unwrap_or(false);
@@ -207,7 +207,7 @@ pub async fn get_activity(
 ) -> Response {
     let actor = match require_user(&state.db, &headers).await {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let kind = query.kind.as_deref().unwrap_or("favorites");
     let limit = query.limit.unwrap_or(20).clamp(1, 50);
@@ -295,14 +295,14 @@ pub async fn add_favorite(
 ) -> Response {
     let actor = match require_user(&state.db, &headers).await {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     if article_id <= 0 {
         return envelope::err(StatusCode::BAD_REQUEST, "invalid_article_id", "文章编号无效");
     }
     let key = match parse_key(&headers) {
         Ok(k) => k,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let ctx = key.map(|k| IdempotencyContext {
         actor_id: actor.id,
@@ -359,14 +359,14 @@ pub async fn remove_favorite(
 ) -> Response {
     let actor = match require_user(&state.db, &headers).await {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     if article_id <= 0 {
         return envelope::err(StatusCode::BAD_REQUEST, "invalid_article_id", "文章编号无效");
     }
     let key = match parse_key(&headers) {
         Ok(k) => k,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let ctx = key.map(|k| IdempotencyContext {
         actor_id: actor.id,
@@ -415,11 +415,11 @@ pub async fn mark_notifications_read(
 ) -> Response {
     let actor = match require_user(&state.db, &headers).await {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let key = match parse_key(&headers) {
         Ok(k) => k,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let ctx = key.map(|k| IdempotencyContext {
         actor_id: actor.id,
@@ -458,11 +458,11 @@ pub async fn mark_messages_read(
 ) -> Response {
     let actor = match require_user(&state.db, &headers).await {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let key = match parse_key(&headers) {
         Ok(k) => k,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let ctx = key.map(|k| IdempotencyContext {
         actor_id: actor.id,
@@ -501,14 +501,14 @@ pub async fn delete_notifications(
 ) -> Response {
     let actor = match require_user(&state.db, &headers).await {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     if body.ids.is_empty() {
         return envelope::err(StatusCode::BAD_REQUEST, "empty_ids", "请提供要删除的通知编号");
     }
     let key = match parse_key(&headers) {
         Ok(k) => k,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let ctx = key.map(|k| IdempotencyContext {
         actor_id: actor.id,

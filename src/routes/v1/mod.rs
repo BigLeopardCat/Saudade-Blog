@@ -1,5 +1,8 @@
 //! Unified `/api/v1/*` router for Saudade v2 (shared by web frontend and LangGraph Agent).
 
+#![deny(warnings)]
+#![deny(clippy::all)]
+
 pub mod admin_reads;
 pub mod admin_writes;
 pub mod auth;

@@ -24,39 +24,46 @@ pub fn now_local() -> NaiveDateTime {
     Utc::now().with_timezone(&offset).naive_local()
 }
 
-pub async fn require_user(db: &DatabaseConnection, headers: &HeaderMap) -> Result<Actor, Response> {
+pub async fn require_user(
+    db: &DatabaseConnection,
+    headers: &HeaderMap,
+) -> Result<Actor, Box<Response>> {
     let uid = match auth_jwt::auth_uid(db, headers).await {
         Ok(id) => id,
         Err(auth_jwt::AuthError::Missing) => {
-            return Err(envelope::err(
+            return Err(Box::new(envelope::err(
                 StatusCode::UNAUTHORIZED,
                 "unauthorized",
                 auth_jwt::AuthError::Missing.message(),
-            ));
+            )));
         }
         Err(err @ (auth_jwt::AuthError::Frozen | auth_jwt::AuthError::Revoked)) => {
-            return Err(envelope::err(
+            return Err(Box::new(envelope::err(
                 StatusCode::FORBIDDEN,
                 "account_restricted",
                 err.message(),
-            ));
+            )));
         }
     };
 
     let Some(row) = user::Entity::find_by_id(uid)
         .one(db)
         .await
-        .map_err(|e| envelope::db_err("load_actor", &e))?
+        .map_err(|e| Box::new(envelope::db_err("load_actor", &e)))?
     else {
-        return Err(envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "未登录"));
+        return Err(Box::new(envelope::err(
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "未登录",
+        )));
     };
 
     if !authz::is_known_role(&row.role) {
-        return Err(envelope::err(
+        return Err(Box::new(envelope::err(
             StatusCode::FORBIDDEN,
             "unknown_role",
             "当前账号角色不受支持",
-        ));
+        )));
     }
 
     Ok(Actor {
@@ -69,14 +76,14 @@ pub async fn require_user(db: &DatabaseConnection, headers: &HeaderMap) -> Resul
 pub async fn require_admin(
     db: &DatabaseConnection,
     headers: &HeaderMap,
-) -> Result<Actor, Response> {
+) -> Result<Actor, Box<Response>> {
     let actor = require_user(db, headers).await?;
     if !authz::can_access_console(&actor.role) {
-        return Err(envelope::err(
+        return Err(Box::new(envelope::err(
             StatusCode::FORBIDDEN,
             "admin_required",
             "该操作仅限管理员执行",
-        ));
+        )));
     }
     Ok(actor)
 }
