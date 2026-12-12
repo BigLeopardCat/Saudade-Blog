@@ -171,7 +171,7 @@ pub async fn load_article_tags<C: ConnectionTrait>(
     let rows = TagNameRow::find_by_statement(Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
         sql,
-        note_ids.iter().copied().map(Into::into).collect(),
+        note_ids.iter().copied().map(Into::into).collect::<Vec<_>>(),
     ))
     .all(db)
     .await?;
@@ -224,7 +224,7 @@ pub async fn load_article_stats<C: ConnectionTrait>(
     let rows = StatsRow::find_by_statement(Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
         sql,
-        note_ids.iter().copied().map(Into::into).collect(),
+        note_ids.iter().copied().map(Into::into).collect::<Vec<_>>(),
     ))
     .all(db)
     .await?;

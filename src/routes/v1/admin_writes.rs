@@ -69,8 +69,9 @@ pub async fn article_actions(
         request_hash: hash_payload(&body),
     });
 
-    let db = state.db.clone();
+    let state_op = Arc::clone(&state);
     run_idempotent(&state.db, ctx, || async move {
+        let db = &state_op.db;
         let now = now_local();
         let ids = body.article_ids.clone();
         let affected = match body.action.as_str() {
@@ -81,7 +82,7 @@ pub async fn article_actions(
                     .col_expr(note::Column::UpdatedAt, Expr::value(now))
                     .filter(note::Column::Id.is_in(ids.clone()))
                     .filter(note::Column::DraftOf.is_null())
-                    .exec(&db)
+                    .exec(db)
                     .await
                     .map_err(|e| envelope::db_err("v1_admin_article_publish", &e))?;
                 for id in &ids {
@@ -96,7 +97,7 @@ pub async fn article_actions(
                     .col_expr(note::Column::UpdatedAt, Expr::value(now))
                     .filter(note::Column::Id.is_in(ids.clone()))
                     .filter(note::Column::DraftOf.is_null())
-                    .exec(&db)
+                    .exec(db)
                     .await
                     .map_err(|e| envelope::db_err("v1_admin_article_unpublish", &e))?;
                 for id in &ids {
@@ -111,7 +112,7 @@ pub async fn article_actions(
                     .col_expr(note::Column::UpdatedAt, Expr::value(now))
                     .filter(note::Column::Id.is_in(ids))
                     .filter(note::Column::DraftOf.is_null())
-                    .exec(&db)
+                    .exec(db)
                     .await
                     .map_err(|e| envelope::db_err("v1_admin_article_pin", &e))?;
                 res.rows_affected
@@ -126,14 +127,14 @@ pub async fn article_actions(
                     }
                     if let Some(t1) = tag_one::Entity::find()
                         .filter(tag_one::Column::Name.eq(name))
-                        .one(&db)
+                        .one(db)
                         .await
                         .map_err(|e| envelope::db_err("v1_admin_find_t1", &e))?
                     {
                         resolved.push((Some(t1.id), None));
                     } else if let Some(t2) = tag_two::Entity::find()
                         .filter(tag_two::Column::Name.eq(name))
-                        .one(&db)
+                        .one(db)
                         .await
                         .map_err(|e| envelope::db_err("v1_admin_find_t2", &e))?
                     {
@@ -188,7 +189,7 @@ pub async fn article_actions(
             "delete" => {
                 let res = note::Entity::delete_many()
                     .filter(note::Column::Id.is_in(ids.clone()))
-                    .exec(&db)
+                    .exec(db)
                     .await
                     .map_err(|e| envelope::db_err("v1_admin_article_delete", &e))?;
                 for id in &ids {
@@ -243,8 +244,9 @@ pub async fn moderation_actions(
         request_hash: hash_payload(&body),
     });
 
-    let db = state.db.clone();
+    let state_op = Arc::clone(&state);
     run_idempotent(&state.db, ctx, || async move {
+        let db = &state_op.db;
         let now = now_local();
         let affected = match (body.resource.as_str(), body.action.as_str()) {
             ("comment", "approve") => note_comment::Entity::update_many()
@@ -252,7 +254,7 @@ pub async fn moderation_actions(
                 .col_expr(note_comment::Column::RejectReason, Expr::value(Option::<String>::None))
                 .col_expr(note_comment::Column::UpdatedAt, Expr::value(now))
                 .filter(note_comment::Column::Id.is_in(body.ids))
-                .exec(&db)
+                .exec(db)
                 .await
                 .map_err(|e| envelope::db_err("v1_mod_comment_approve", &e))?
                 .rows_affected,
@@ -261,7 +263,7 @@ pub async fn moderation_actions(
                 .col_expr(note_comment::Column::RejectReason, Expr::value(body.reason))
                 .col_expr(note_comment::Column::UpdatedAt, Expr::value(now))
                 .filter(note_comment::Column::Id.is_in(body.ids))
-                .exec(&db)
+                .exec(db)
                 .await
                 .map_err(|e| envelope::db_err("v1_mod_comment_reject", &e))?
                 .rows_affected,
@@ -269,7 +271,7 @@ pub async fn moderation_actions(
                 .col_expr(note_comment::Column::IsDeleted, Expr::value(1i16))
                 .col_expr(note_comment::Column::UpdatedAt, Expr::value(now))
                 .filter(note_comment::Column::Id.is_in(body.ids))
-                .exec(&db)
+                .exec(db)
                 .await
                 .map_err(|e| envelope::db_err("v1_mod_comment_delete", &e))?
                 .rows_affected,
@@ -279,7 +281,7 @@ pub async fn moderation_actions(
                 .col_expr(talk::Column::UpdatedAt, Expr::value(now))
                 .filter(talk::Column::Src.eq("board"))
                 .filter(talk::Column::Id.is_in(body.ids))
-                .exec(&db)
+                .exec(db)
                 .await
                 .map_err(|e| envelope::db_err("v1_mod_board_approve", &e))?
                 .rows_affected,
@@ -289,14 +291,14 @@ pub async fn moderation_actions(
                 .col_expr(talk::Column::UpdatedAt, Expr::value(now))
                 .filter(talk::Column::Src.eq("board"))
                 .filter(talk::Column::Id.is_in(body.ids))
-                .exec(&db)
+                .exec(db)
                 .await
                 .map_err(|e| envelope::db_err("v1_mod_board_reject", &e))?
                 .rows_affected,
             ("guestbook", "delete") => talk::Entity::delete_many()
                 .filter(talk::Column::Src.eq("board"))
                 .filter(talk::Column::Id.is_in(body.ids))
-                .exec(&db)
+                .exec(db)
                 .await
                 .map_err(|e| envelope::db_err("v1_mod_board_delete", &e))?
                 .rows_affected,
@@ -355,8 +357,9 @@ pub async fn create_taxonomy(
         request_hash: hash_payload(&body),
     });
 
-    let db = state.db.clone();
+    let state_op = Arc::clone(&state);
     run_idempotent(&state.db, ctx, || async move {
+        let db = &state_op.db;
         let created = match resource.as_str() {
             "category" => {
                 let model = category::ActiveModel {
@@ -364,7 +367,7 @@ pub async fn create_taxonomy(
                     color: Set(body.color),
                     ..Default::default()
                 }
-                .insert(&db)
+                .insert(db)
                 .await
                 .map_err(|e| envelope::db_err("v1_create_category", &e))?;
                 IdCreated { id: model.id, name: model.name }
@@ -378,7 +381,7 @@ pub async fn create_taxonomy(
                         level: Set(Some(2)),
                         ..Default::default()
                     }
-                    .insert(&db)
+                    .insert(db)
                     .await
                     .map_err(|e| envelope::db_err("v1_create_tag_two", &e))?;
                     IdCreated { id: model.id, name: model.name }
@@ -390,7 +393,7 @@ pub async fn create_taxonomy(
                         level: Set(Some(1)),
                         ..Default::default()
                     }
-                    .insert(&db)
+                    .insert(db)
                     .await
                     .map_err(|e| envelope::db_err("v1_create_tag_one", &e))?;
                     IdCreated { id: model.id, name: model.name }
@@ -431,17 +434,18 @@ pub async fn delete_taxonomy(
         request_hash: hash_payload(&(resource.as_str(), id)),
     });
 
-    let db = state.db.clone();
+    let state_op = Arc::clone(&state);
     run_idempotent(&state.db, ctx, || async move {
+        let db = &state_op.db;
         let affected = match resource.as_str() {
             "category" => category::Entity::delete_by_id(id)
-                .exec(&db)
+                .exec(db)
                 .await
                 .map_err(|e| envelope::db_err("v1_delete_category", &e))?
                 .rows_affected,
             "tag" => {
                 let r1 = tag_one::Entity::delete_by_id(id)
-                    .exec(&db)
+                    .exec(db)
                     .await
                     .map_err(|e| envelope::db_err("v1_delete_tag_one", &e))?
                     .rows_affected;
@@ -449,7 +453,7 @@ pub async fn delete_taxonomy(
                     r1
                 } else {
                     tag_two::Entity::delete_by_id(id)
-                        .exec(&db)
+                        .exec(db)
                         .await
                         .map_err(|e| envelope::db_err("v1_delete_tag_two", &e))?
                         .rows_affected
@@ -499,8 +503,9 @@ pub async fn create_announcement(
         request_hash: hash_payload(&body),
     });
 
-    let db = state.db.clone();
+    let state_op = Arc::clone(&state);
     run_idempotent(&state.db, ctx, || async move {
+        let db = &state_op.db;
         let now = now_local();
         let row = announcement::ActiveModel {
             title: Set(body.title.trim().to_owned()),
@@ -509,7 +514,7 @@ pub async fn create_announcement(
             updated_at: Set(Some(now)),
             ..Default::default()
         }
-        .insert(&db)
+        .insert(db)
         .await
         .map_err(|e| envelope::db_err("v1_create_announcement", &e))?;
         Ok((
@@ -550,11 +555,12 @@ pub async fn delete_announcements(
         request_hash: hash_payload(&body),
     });
 
-    let db = state.db.clone();
+    let state_op = Arc::clone(&state);
     run_idempotent(&state.db, ctx, || async move {
+        let db = &state_op.db;
         let res = announcement::Entity::delete_many()
             .filter(announcement::Column::Id.is_in(body.ids))
-            .exec(&db)
+            .exec(db)
             .await
             .map_err(|e| envelope::db_err("v1_delete_announcements", &e))?;
         Ok((StatusCode::OK, AffectedResult { affected: res.rows_affected }))
@@ -618,8 +624,9 @@ pub async fn create_todo(
         request_hash: hash_payload(&body),
     });
 
-    let db = state.db.clone();
+    let state_op = Arc::clone(&state);
     run_idempotent(&state.db, ctx, || async move {
+        let db = &state_op.db;
         let now = now_local();
         let row = dashboard_todo::ActiveModel {
             user_id: Set(actor.id),
@@ -631,7 +638,7 @@ pub async fn create_todo(
             updated_at: Set(now),
             ..Default::default()
         }
-        .insert(&db)
+        .insert(db)
         .await
         .map_err(|e| envelope::db_err("v1_create_todo", &e))?;
         Ok((
@@ -685,11 +692,12 @@ pub async fn patch_todo(
         request_hash: hash_payload(&body),
     });
 
-    let db = state.db.clone();
+    let state_op = Arc::clone(&state);
     run_idempotent(&state.db, ctx, || async move {
+        let db = &state_op.db;
         let Some(existing) = dashboard_todo::Entity::find_by_id(id)
             .filter(dashboard_todo::Column::UserId.eq(actor.id))
-            .one(&db)
+            .one(db)
             .await
             .map_err(|e| envelope::db_err("v1_find_todo", &e))?
         else {
@@ -707,7 +715,7 @@ pub async fn patch_todo(
         }
         active.updated_at = Set(now_local());
         let row = active
-            .update(&db)
+            .update(db)
             .await
             .map_err(|e| envelope::db_err("v1_update_todo", &e))?;
         Ok((
@@ -749,12 +757,13 @@ pub async fn delete_todos(
         request_hash: hash_payload(&body),
     });
 
-    let db = state.db.clone();
+    let state_op = Arc::clone(&state);
     run_idempotent(&state.db, ctx, || async move {
+        let db = &state_op.db;
         let res = dashboard_todo::Entity::delete_many()
             .filter(dashboard_todo::Column::UserId.eq(actor.id))
             .filter(dashboard_todo::Column::Id.is_in(body.ids))
-            .exec(&db)
+            .exec(db)
             .await
             .map_err(|e| envelope::db_err("v1_delete_todos", &e))?;
         Ok((StatusCode::OK, AffectedResult { affected: res.rows_affected }))
@@ -807,10 +816,11 @@ pub async fn account_action(
         request_hash: hash_payload(&body),
     });
 
-    let db = state.db.clone();
+    let state_op = Arc::clone(&state);
     run_idempotent(&state.db, ctx, || async move {
+        let db = &state_op.db;
         let Some(target) = user::Entity::find_by_id(target_id)
-            .one(&db)
+            .one(db)
             .await
             .map_err(|e| envelope::db_err("v1_account_find", &e))?
         else {
@@ -898,7 +908,7 @@ pub async fn account_action(
                     created_at: Set(now_local()),
                     ..Default::default()
                 }
-                .insert(&db)
+                .insert(db)
                 .await
                 .map_err(|e| envelope::db_err("v1_account_notify", &e))?;
                 return Ok((
@@ -924,7 +934,7 @@ pub async fn account_action(
         }
 
         let updated = active
-            .update(&db)
+            .update(db)
             .await
             .map_err(|e| envelope::db_err("v1_account_update", &e))?;
         Ok((

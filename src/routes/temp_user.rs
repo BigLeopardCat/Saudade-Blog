@@ -249,7 +249,6 @@ pub struct SendNoticeReq {
 }
 
 /// Send one notice through the same transaction service used by native approvals.
-
 pub async fn send_user_notice(
     State(state): State<Arc<AppState>>,
     headers: axum::http::HeaderMap,

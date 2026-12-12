@@ -312,11 +312,12 @@ pub async fn add_favorite(
         request_hash: hash_payload(&article_id),
     });
 
-    let db = state.db.clone();
+    let state_op = Arc::clone(&state);
     run_idempotent(&state.db, ctx, || async move {
+        let db = &state_op.db;
         let exists = note::Entity::find_by_id(article_id)
             .filter(public_condition())
-            .one(&db)
+            .one(db)
             .await
             .map_err(|e| envelope::db_err("v1_fav_check_note", &e))?;
         if exists.is_none() {
@@ -325,7 +326,7 @@ pub async fn add_favorite(
         let already = user_favorite::Entity::find()
             .filter(user_favorite::Column::UserId.eq(actor.id))
             .filter(user_favorite::Column::NoteId.eq(article_id))
-            .one(&db)
+            .one(db)
             .await
             .map_err(|e| envelope::db_err("v1_fav_check_existing", &e))?;
         if already.is_none() {
@@ -335,7 +336,7 @@ pub async fn add_favorite(
                 created_at: Set(now_local()),
                 ..Default::default()
             }
-            .insert(&db)
+            .insert(db)
             .await
             .map_err(|e| envelope::db_err("v1_fav_insert", &e))?;
         }
@@ -375,12 +376,13 @@ pub async fn remove_favorite(
         request_hash: hash_payload(&article_id),
     });
 
-    let db = state.db.clone();
+    let state_op = Arc::clone(&state);
     run_idempotent(&state.db, ctx, || async move {
+        let db = &state_op.db;
         user_favorite::Entity::delete_many()
             .filter(user_favorite::Column::UserId.eq(actor.id))
             .filter(user_favorite::Column::NoteId.eq(article_id))
-            .exec(&db)
+            .exec(db)
             .await
             .map_err(|e| envelope::db_err("v1_fav_delete", &e))?;
         Ok((
@@ -427,8 +429,9 @@ pub async fn mark_notifications_read(
         request_hash: hash_payload(&body),
     });
 
-    let db = state.db.clone();
+    let state_op = Arc::clone(&state);
     run_idempotent(&state.db, ctx, || async move {
+        let db = &state_op.db;
         let mut update = user_notification::Entity::update_many()
             .col_expr(user_notification::Column::IsRead, Expr::value(true))
             .col_expr(user_notification::Column::ReadAt, Expr::value(Some(now_local())))
@@ -439,7 +442,7 @@ pub async fn mark_notifications_read(
             update = update.filter(user_notification::Column::Id.is_in(body.ids));
         }
         let res = update
-            .exec(&db)
+            .exec(db)
             .await
             .map_err(|e| envelope::db_err("v1_me_notifications_read", &e))?;
         Ok((StatusCode::OK, AffectedResult { affected: res.rows_affected }))
@@ -469,8 +472,9 @@ pub async fn mark_messages_read(
         request_hash: hash_payload(&body),
     });
 
-    let db = state.db.clone();
+    let state_op = Arc::clone(&state);
     run_idempotent(&state.db, ctx, || async move {
+        let db = &state_op.db;
         let mut update = user_message::Entity::update_many()
             .col_expr(user_message::Column::IsRead, Expr::value(true))
             .col_expr(user_message::Column::ReadAt, Expr::value(Some(now_local())))
@@ -481,7 +485,7 @@ pub async fn mark_messages_read(
             update = update.filter(user_message::Column::Id.is_in(body.ids));
         }
         let res = update
-            .exec(&db)
+            .exec(db)
             .await
             .map_err(|e| envelope::db_err("v1_me_messages_read", &e))?;
         Ok((StatusCode::OK, AffectedResult { affected: res.rows_affected }))
@@ -514,8 +518,9 @@ pub async fn delete_notifications(
         request_hash: hash_payload(&body),
     });
 
-    let db = state.db.clone();
+    let state_op = Arc::clone(&state);
     run_idempotent(&state.db, ctx, || async move {
+        let db = &state_op.db;
         let res = user_notification::Entity::update_many()
             .col_expr(
                 user_notification::Column::DeletedAt,
@@ -524,7 +529,7 @@ pub async fn delete_notifications(
             .filter(user_notification::Column::UserId.eq(actor.id))
             .filter(user_notification::Column::DeletedAt.is_null())
             .filter(user_notification::Column::Id.is_in(body.ids))
-            .exec(&db)
+            .exec(db)
             .await
             .map_err(|e| envelope::db_err("v1_me_notifications_delete", &e))?;
         Ok((StatusCode::OK, AffectedResult { affected: res.rows_affected }))

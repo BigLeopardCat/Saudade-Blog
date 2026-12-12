@@ -92,7 +92,7 @@ pub async fn chat_stream(
 
     if !quota::is_unlimited(Some(actor.role.as_str())) {
         let limit = quota::limit();
-        if quota::consume(&state.db, actor.id, limit).await == quota::ConsumeOutcome::Exhausted {
+        if quota::try_consume(&state.db, actor.id, limit).await == quota::ConsumeOutcome::Exhausted {
             return envelope::err(
                 StatusCode::TOO_MANY_REQUESTS,
                 "quota_exhausted",
@@ -127,7 +127,7 @@ pub async fn chat_stream(
         "images": req.images,
     });
     proxy_sse(
-        state.db.clone(),
+        Arc::clone(&state),
         actor.id,
         actor.role,
         conversation_id,
@@ -190,7 +190,7 @@ pub async fn chat_approval(
         "feedback": req.feedback,
     });
     proxy_sse(
-        state.db.clone(),
+        Arc::clone(&state),
         actor.id,
         actor.role,
         conversation_id,
@@ -202,7 +202,7 @@ pub async fn chat_approval(
 }
 
 async fn proxy_sse(
-    db: DatabaseConnection,
+    state: Arc<AppState>,
     uid: i32,
     role: String,
     conversation_id: i32,
@@ -259,7 +259,7 @@ async fn proxy_sse(
                                 .filter(|s| !s.is_empty())
                                 .unwrap_or(reply_buf.as_str());
                             if !final_text.trim().is_empty() {
-                                if let Err(e) = save_message(&db, uid, conversation_id, &role, "assistant", final_text).await {
+                                if let Err(e) = save_message(&state.db, uid, conversation_id, &role, "assistant", final_text).await {
                                     tracing::warn!(error = %e, "failed to persist v2 assistant reply");
                                 }
                             }
