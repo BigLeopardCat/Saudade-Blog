@@ -20,11 +20,12 @@
 
 ### v2 统一 `/api/v1/*` 契约与 Agent 协同
 
-在 `v2` 分支中，博客后端作为统一的 **Rust BFF** 为 [Saudade Blog Agent v2](https://github.com/BigLeopardCat/saudade-blog-agent) 提供标准化接口面（契约见 [v2-api-contract.md](docs/v2-api-contract.md)）：
+博客后端作为统一的 **Rust BFF** 为 [Saudade Blog Agent v2](https://github.com/BigLeopardCat/saudade-blog-agent) 提供标准化接口面（契约见 [v2-api-contract.md](docs/v2-api-contract.md)）：
 
 - **统一信封与聚合读取**：`/api/v1/public/{articles,site-overview}`、`/api/v1/me/*`、`/api/v1/admin/*`，单跳返回结构化卡片数据与 Markdown 目录。
-- **标准 HTTP 幂等写**：基于数据库迁移 [0040_api_idempotency.sql](scripts/migration/pg/0040_api_idempotency.sql) 与 `Idempotency-Key` 保护所有用户及管理员写操作，取代旧版 `*-actions/prepare` 两阶段接口。
-- **精简 SSE 代理与 RAG Webhook**：`/api/v1/chat/stream` 与 `/api/v1/chat/approval` 直接透传 LangGraph v2 原生流式与三级 HITL 事件；文章新建、更新、删除与上架/下架同步推送 HMAC-SHA256 签名事件至 Agent 完成增量 RAG 失效。
+- **标准 HTTP 幂等写与事务通知**：基于数据库迁移 [0040_api_idempotency.sql](scripts/migration/pg/0040_api_idempotency.sql) 与 `Idempotency-Key` 保护所有写操作；公告发布/删除、审核裁决与账号管理复用同一事务链路同步派发站内通知与弹窗提醒，并由真库 PostgreSQL 集成测试覆盖。
+- **精简 SSE 代理与 RAG Webhook**：`/api/v1/chat/stream` 与 `/api/v1/chat/approval` 直接透传 LangGraph v2 原生流式与三级 HITL 事件；文章新建、更新、删除与上架/下架同步推送 HMAC-SHA256 签名事件至 Agent 触发增量 RAG 刷新。
+- **前端统一组件栈**：统一收敛至 Ant Design（已移除混用的 MUI/Emotion/Roboto 与冗余 `lodash`/`@ant-design/charts` 依赖），并优化全局滚动渲染与分块体积。
 
 ## 安装与发布验证
 

@@ -1,18 +1,12 @@
-import {message, Tabs} from 'antd';
+import {Button, Input, message, Tabs} from 'antd';
 import type { TabsProps } from 'antd';
+import { ArrowLeftOutlined } from '@ant-design/icons';
 import "./index.sass"
-import { Fab, TextField } from "@mui/material";
-import Button from '@mui/material/Button';
-import ArrowBackIosIconDefault from "@mui/icons-material/ArrowBackIos";
 import React, {useEffect, useState} from "react";
 import { webInfo } from "../../../interface/Setting";
 import http from "../../../apis/axios.tsx";
 import {useLocation, useNavigate} from "react-router-dom";
 import R2Storage from "./R2Storage";
-import {cjsDefault} from "../../../utils/cjsDefault";
-
-// 规范化 MUI 图标的 CommonJS 默认导出。
-const ArrowBackIosIcon = cjsDefault(ArrowBackIosIconDefault)
 
 /** 站点身份、社交链接和图库存储的配置入口。 */
 const EMPTY: webInfo = {
@@ -97,23 +91,30 @@ const UserControl = () => {
      *  写在字段下面，免得改完没生效时以为是 bug——**字段还在、只是被更靠前的来源盖住**，
      *  这正是本仓最恨的那种"看起来是死配置"的坑。 */
     const field = (id: keyof webInfo, label: string, extra?: { multiline?: boolean; hint?: string }) => (
-        <TextField
-            key={id}
-            id={id}
-            label={label}
-            variant="outlined"
-            size='medium'
-            color='primary'
-            focused
-            multiline={extra?.multiline}
-            rows={extra?.multiline ? 3 : undefined}
-            // `uc-70` 只为窄屏那条媒体规则当抓手（宽度是内联的，普通声明够不着）
-            className='uc-70'
-            style={{ width: '70%', marginBottom: 20 }}
-            onChange={handleChange}
-            value={webInfo[id]}
-            helperText={extra?.hint}
-        />
+        <div key={id} className='uc-70' style={{ width: '70%', marginBottom: 18 }}>
+            <label htmlFor={id} style={{ display: 'block', marginBottom: 6, fontSize: 13, opacity: 0.8 }}>
+                {label}
+            </label>
+            {extra?.multiline ? (
+                <Input.TextArea
+                    id={id}
+                    rows={3}
+                    size="large"
+                    onChange={handleChange}
+                    value={webInfo[id]}
+                />
+            ) : (
+                <Input
+                    id={id}
+                    size="large"
+                    onChange={handleChange}
+                    value={webInfo[id]}
+                />
+            )}
+            {extra?.hint && (
+                <div style={{ marginTop: 4, fontSize: 12, opacity: 0.65 }}>{extra.hint}</div>
+            )}
+        </div>
     )
 
     const items: TabsProps['items'] = [
@@ -129,7 +130,7 @@ const UserControl = () => {
                     {field('blogPublicIcp', '公安网安备案号')}
                     {field('blogCopyright', '版权署名')}
                     <div className='uc-70' style={{ justifyContent: 'flex-end', display: 'flex', width: '70%' }}>
-                        <Button variant="contained" style={{ width: 100 }} type='submit'>保存</Button>
+                        <Button type="primary" htmlType="submit" style={{ width: 100 }}>保存</Button>
                     </div>
                 </form>
             </>,
@@ -144,7 +145,7 @@ const UserControl = () => {
                     {field('socialEmail', 'Email')}
                     {field('socialQQ', 'QQ')}
                     <div className='uc-70' style={{ justifyContent: 'flex-end', display: 'flex', width: '70%' }}>
-                        <Button variant="contained" style={{ width: 100 }} type='submit'>保存</Button>
+                        <Button type="primary" htmlType="submit" style={{ width: 100 }}>保存</Button>
                     </div>
                 </form>
             </>,
@@ -160,9 +161,13 @@ const UserControl = () => {
 
     return (
         <div className='allin'>
-            <Fab variant="circular" size='small' style={{ position: 'absolute', cursor: 'pointer' }} onClick={comeBack}>
-                <ArrowBackIosIcon fontSize='small' style={{cursor:'pointer'}}/>
-            </Fab>
+            <Button
+                shape="circle"
+                icon={<ArrowLeftOutlined />}
+                aria-label="返回"
+                style={{ position: 'absolute', cursor: 'pointer' }}
+                onClick={comeBack}
+            />
             <Tabs defaultActiveKey={initialTab} items={items} centered={true} />
         </div>
     );

@@ -1158,6 +1158,12 @@ fn account_change_notice(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::entity::user_notification;
+    use axum::body::to_bytes;
+    use axum::http::header::{AUTHORIZATION, HeaderName};
+    use axum::http::HeaderValue;
+    use sea_orm::{ConnectionTrait, Database, DatabaseBackend, Statement};
+    use serde_json::Value;
 
     fn sample_user(role: &str) -> user::Model {
         user::Model {
@@ -1191,5 +1197,251 @@ mod tests {
             assert!(!body.is_empty());
         }
         assert!(account_change_notice("notify", "user", &u).is_none());
+    }
+
+    fn test_state(db: sea_orm::DatabaseConnection) -> Arc<AppState> {
+        Arc::new(AppState {
+            db,
+            rate_limiter: crate::rate_limiter::LoginRateLimiter::new(5, 60, 300),
+            post_limiter: crate::risk::PostRateLimiter::default(),
+            report_limiter: crate::rate_limiter::LoginRateLimiter::new(120, 60, 300),
+        })
+    }
+
+    fn bearer_headers(uid: i32, role: &str, idem_key: Option<&str>) -> HeaderMap {
+        let token = crate::auth_jwt::create_token(uid, role, 0);
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            AUTHORIZATION,
+            HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+        );
+        if let Some(key) = idem_key {
+            headers.insert(
+                HeaderName::from_static("idempotency-key"),
+                HeaderValue::from_str(key).unwrap(),
+            );
+        }
+        headers
+    }
+
+    async fn insert_test_user(db: &sea_orm::DatabaseConnection, role: &str) -> i32 {
+        let name = format!("v1test_{}", uuid::Uuid::new_v4().simple());
+        db.query_one(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "INSERT INTO \"user\" (username, nickname, password, role, status, token_version) \
+             VALUES ($1, $1, 'fixture', $2, 1, 0) RETURNING id",
+            vec![name.into(), role.into()],
+        ))
+        .await
+        .unwrap()
+        .unwrap()
+        .try_get("", "id")
+        .unwrap()
+    }
+
+    async fn response_json(resp: Response) -> (StatusCode, Value) {
+        let status = resp.status();
+        let bytes = to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+        let val: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        (status, val)
+    }
+
+    #[tokio::test]
+    async fn postgres_v1_announcement_fanout_idempotency_and_delete_cleanup() {
+        let Ok(url) = std::env::var("TEST_PG_URL") else {
+            return;
+        };
+        let db = Database::connect(url).await.unwrap();
+        let state = test_state(db.clone());
+        let admin_id = insert_test_user(&db, "admin").await;
+        let member_id = insert_test_user(&db, "user").await;
+        let idem_key = format!("idem-ann-{}", uuid::Uuid::new_v4().simple());
+        let title = format!("v1_ann_{}", uuid::Uuid::new_v4().simple());
+
+        // Non-admin caller must be rejected with 403.
+        let (st_forbid, _) = response_json(
+            create_announcement(
+                State(Arc::clone(&state)),
+                bearer_headers(member_id, "user", None),
+                Json(AnnouncementBody {
+                    title: title.clone(),
+                    content: "forbidden".to_owned(),
+                }),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st_forbid, StatusCode::FORBIDDEN);
+
+        // Admin creation writes announcement + fans out user_notification atomically.
+        let (st1, body1) = response_json(
+            create_announcement(
+                State(Arc::clone(&state)),
+                bearer_headers(admin_id, "admin", Some(&idem_key)),
+                Json(AnnouncementBody {
+                    title: title.clone(),
+                    content: "全站测试公告正文".to_owned(),
+                }),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st1, StatusCode::CREATED, "body={body1}");
+        let ann_id = body1["data"]["id"].as_i64().unwrap() as i32;
+
+        // Idempotent replay with same key returns the same id without duplicating announcements.
+        let (st2, body2) = response_json(
+            create_announcement(
+                State(Arc::clone(&state)),
+                bearer_headers(admin_id, "admin", Some(&idem_key)),
+                Json(AnnouncementBody {
+                    title: title.clone(),
+                    content: "全站测试公告正文".to_owned(),
+                }),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st2, StatusCode::CREATED);
+        assert_eq!(body2["data"]["id"].as_i64().unwrap() as i32, ann_id);
+
+        let copies = user_notification::Entity::find()
+            .filter(user_notification::Column::AnnouncementId.eq(ann_id))
+            .filter(user_notification::Column::Kind.eq("announcement"))
+            .all(&db)
+            .await
+            .unwrap();
+        assert!(copies.iter().any(|n| n.user_id == member_id && !n.is_read));
+
+        // Deletion via v1 removes the announcement and cascades its notification copies.
+        let (st_del, body_del) = response_json(
+            delete_announcements(
+                State(Arc::clone(&state)),
+                bearer_headers(admin_id, "admin", None),
+                Json(IdsBody { ids: vec![ann_id] }),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st_del, StatusCode::OK, "body={body_del}");
+        assert_eq!(body_del["data"]["affected"].as_u64(), Some(1));
+        let remaining = user_notification::Entity::find()
+            .filter(user_notification::Column::AnnouncementId.eq(ann_id))
+            .all(&db)
+            .await
+            .unwrap();
+        assert!(remaining.is_empty());
+
+        // Cleanup test accounts and idempotency record.
+        let _ = db
+            .execute(Statement::from_sql_and_values(
+                DatabaseBackend::Postgres,
+                "DELETE FROM api_idempotency_key WHERE actor_id = $1",
+                vec![admin_id.into()],
+            ))
+            .await;
+        let _ = user::Entity::delete_many()
+            .filter(user::Column::Id.is_in(vec![admin_id, member_id]))
+            .exec(&db)
+            .await;
+    }
+
+    #[tokio::test]
+    async fn postgres_v1_moderation_and_account_actions_emit_user_notices() {
+        let Ok(url) = std::env::var("TEST_PG_URL") else {
+            return;
+        };
+        let db = Database::connect(url).await.unwrap();
+        let state = test_state(db.clone());
+        let admin_id = insert_test_user(&db, "admin").await;
+        let author_id = insert_test_user(&db, "user").await;
+
+        let lantern_id: i32 = db
+            .query_one(Statement::from_sql_and_values(
+                DatabaseBackend::Postgres,
+                "INSERT INTO talk (title, content, cat, v, author, user_id, src, approved, created_at, updated_at) \
+                 VALUES ('', '测试河灯内容', '愿', 0, 'tester', $1, 'board', 0, localtimestamp, localtimestamp) RETURNING id",
+                vec![author_id.into()],
+            ))
+            .await
+            .unwrap()
+            .unwrap()
+            .try_get("", "id")
+            .unwrap();
+
+        let (st_mod, body_mod) = response_json(
+            moderation_actions(
+                State(Arc::clone(&state)),
+                bearer_headers(admin_id, "admin", None),
+                Json(ModerationActionBody {
+                    resource: "guestbook".to_owned(),
+                    action: "approve".to_owned(),
+                    ids: vec![lantern_id],
+                    reason: None,
+                }),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st_mod, StatusCode::OK, "body={body_mod}");
+
+        let (st_notify, body_notify) = response_json(
+            account_action(
+                State(Arc::clone(&state)),
+                bearer_headers(admin_id, "admin", None),
+                Path(author_id),
+                Json(AccountActionBody {
+                    action: "notify".to_owned(),
+                    role: None,
+                    duration_hours: None,
+                    title: Some("站务测试".to_owned()),
+                    content: Some("请查收消息".to_owned()),
+                }),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st_notify, StatusCode::OK, "body={body_notify}");
+
+        let (st_mute, body_mute) = response_json(
+            account_action(
+                State(Arc::clone(&state)),
+                bearer_headers(admin_id, "admin", None),
+                Path(author_id),
+                Json(AccountActionBody {
+                    action: "mute".to_owned(),
+                    role: None,
+                    duration_hours: Some(12),
+                    title: None,
+                    content: None,
+                }),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st_mute, StatusCode::OK, "body={body_mute}");
+
+        let notices = user_notification::Entity::find()
+            .filter(user_notification::Column::UserId.eq(author_id))
+            .all(&db)
+            .await
+            .unwrap();
+        assert!(notices.iter().all(|n| n.kind == notice::KIND_NOTICE));
+        assert!(notices
+            .iter()
+            .any(|n| n.link.as_deref() == Some(format!("/guestbook?lid={lantern_id}").as_str())));
+        assert!(notices.iter().any(|n| n.title == "站务测试"));
+        assert!(notices.iter().any(|n| n.title == "账号已被禁言"));
+
+        // Cleanup test records.
+        let _ = talk::Entity::delete_by_id(lantern_id).exec(&db).await;
+        let _ = user_notification::Entity::delete_many()
+            .filter(user_notification::Column::UserId.eq(author_id))
+            .exec(&db)
+            .await;
+        let _ = user::Entity::delete_many()
+            .filter(user::Column::Id.is_in(vec![admin_id, author_id]))
+            .exec(&db)
+            .await;
     }
 }

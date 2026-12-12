@@ -23,7 +23,6 @@
     "typecheck:tests": "npm run typecheck:unit && npm run typecheck:browser"
   },
   "dependencies": {
-    "@ant-design/charts": "^2.0.3",
     "@ant-design/icons": "^5.3.6",
     "@ant-design/plots": "^2.1.15",
     "@bytemd/plugin-breaks": "^1.21.0",
@@ -35,11 +34,6 @@
     "@bytemd/plugin-medium-zoom": "^1.21.0",
     "@bytemd/plugin-mermaid": "^1.22.0",
     "@bytemd/react": "^1.21.0",
-    "@emotion/react": "^11.11.3",
-    "@emotion/styled": "^11.11.0",
-    "@fontsource/roboto": "^5.3.0",
-    "@mui/icons-material": "^5.15.10",
-    "@mui/material": "^5.15.10",
     "@reduxjs/toolkit": "^2.14.0",
     "antd": "^5.14.1",
     "axios": "^1.21.1",
@@ -50,7 +44,6 @@
     "github-markdown-css": "^5.5.1",
     "hast-util-sanitize": "^5.0.2",
     "katex": "^0.19.0",
-    "lodash": "^4.17.21",
     "markdown-navbar": "^1.4.3",
     "pixi-live2d-display": "^0.4.0",
     "pixi.js": "^7.4.3",

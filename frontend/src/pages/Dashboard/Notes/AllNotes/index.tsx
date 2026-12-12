@@ -27,13 +27,8 @@ import {NoteType} from "../../../../interface/NoteType";
 import {useDispatch, useSelector} from "react-redux";
 import {adminNotesApi} from "../../../../apis/adminNotesApi";
 import {ok, errMsg} from "../../../../apis/ProfileMethods";
-import {QuestionCircleOutlined, ReloadOutlined} from '@ant-design/icons';
+import {DeleteOutlined, EditOutlined, QuestionCircleOutlined, ReloadOutlined, SettingOutlined} from '@ant-design/icons';
 import dayjs from "dayjs";
-import {Fab} from "@mui/material";
-import DeleteIconDefault from "@mui/icons-material/Delete";
-import DeleteForeverIconDefault from "@mui/icons-material/DeleteForever";
-import EditIconDefault from "@mui/icons-material/Edit";
-import ChangeCircleIconDefault from "@mui/icons-material/ChangeCircle";
 import {cjsDefault} from "../../../../utils/cjsDefault";
 import {renderNoteTagsCollapsed} from "../../../../apis/TagMethods.tsx";
 import {delAllNotes, delNote, updateNoteStatus} from "../../../../apis/NoteMethods.tsx";
@@ -54,10 +49,6 @@ import {
     saveListReturn,
 } from "./listState";
 const zhCN = cjsDefault(zhCNDefault)
-const DeleteIcon = cjsDefault(DeleteIconDefault)
-const DeleteForeverIcon = cjsDefault(DeleteForeverIconDefault)
-const EditIcon = cjsDefault(EditIconDefault)
-const ChangeCircleIcon = cjsDefault(ChangeCircleIconDefault)
 
 function normalizeStatus(status?: string): 'public' | 'private' | 'draft' {
     if (status === 'private') return 'private';
@@ -376,10 +367,8 @@ const AllNotes = () => {
             width: isNarrow ? '42%' : '12%',
             align: "center",
             render: (item) => (
-                <div style={{display: "flex",flexDirection:'row',alignItems:'center',justifyContent:'center'}}>
-                    <Fab color="info" aria-label="edit" size='small' style={{marginRight:4}} onClick={() => navigate(`/dashboard/notes/newnote/${item.draftOf ?? item.key}`)}>
-                        <EditIcon />
-                    </Fab>
+                <div style={{display: "flex",flexDirection:'row',alignItems:'center',justifyContent:'center',gap:6}}>
+                    <Button type="primary" shape="circle" size="small" aria-label="edit" icon={<EditOutlined />} onClick={() => navigate(`/dashboard/notes/newnote/${item.draftOf ?? item.key}`)} />
                     <Popconfirm
                         title="删除确认"
                         description="永久删除此文章及修改稿、评论和互动记录？图片文件会保留。"
@@ -388,13 +377,9 @@ const AllNotes = () => {
                         onConfirm={() => DeleteNote(item.key)}
                         cancelText='取消'
                     >
-                        <Fab color="error" aria-label="edit" size='small' style={{marginRight:4}}>
-                            <DeleteIcon />
-                        </Fab>
+                        <Button danger type="primary" shape="circle" size="small" aria-label="delete" icon={<DeleteOutlined />} />
                     </Popconfirm>
-                    <Fab color="secondary" aria-label="config" size='small' onClick={() => showModal(item)}>
-                        <ChangeCircleIcon />
-                    </Fab>
+                    <Button shape="circle" size="small" aria-label="config" icon={<SettingOutlined />} onClick={() => showModal(item)} />
                 </div>
             ),
         },
@@ -441,10 +426,11 @@ const AllNotes = () => {
                     tab: query.tab,   // 「重置」只清搜索条件，不动 tab —— tab 是另一个控件
                 })}
             />
-            {hasSelected&&<Fab variant="extended" color='error' size='medium' style={{marginLeft:15,marginTop:15}} onClick={showdelModal}>
-                <DeleteForeverIcon sx={{ mr: 1 }} className='allin'/>
-                批量删除
-            </Fab>}
+            {hasSelected && (
+                <Button danger type="primary" shape="round" icon={<DeleteOutlined />} style={{marginLeft:15,marginTop:15}} onClick={showdelModal}>
+                    批量删除
+                </Button>
+            )}
 
             {result.isError && <Alert type="error" showIcon message="文章列表加载失败，请重试"
                 action={<Button onClick={() => void reloadList().catch(() => {})}>重试</Button>}/>}

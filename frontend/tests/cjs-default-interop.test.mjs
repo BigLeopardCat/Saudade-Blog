@@ -79,9 +79,6 @@ function walk(dir, out = []) {
 // ① 反面控制：解析器本身有效，别让下面整段变成空转
 //   没有这一条，任何"解析不出来 ⇒ 不报"的退化都会让测试**全绿**。
 {
-  ok(isEsModuleCjs('@mui/icons-material/Add'),
-     '正控：@mui/icons-material/Add 判为「带 __esModule 的 CJS」'
-     + '（子路径没解析到文件时这里会红）');
   ok(isEsModuleCjs('antd/lib/locale/zh_CN'),
      '正控：antd/lib/locale/zh_CN 判为「带 __esModule 的 CJS」');
   ok(!isEsModuleCjs('dayjs'), '反控：dayjs 不判危（它的 CJS 不带 __esModule，走这条路是对的）');
@@ -104,10 +101,10 @@ function checkImports(text, file) {
 
 // Exercise the same scanner with guarded and unguarded imports before scanning application code.
 {
-  const source = "import Add from '@mui/icons-material/Add';\nconst Icon = cjsDefault(Add);";
+  const source = "import zhCN from 'antd/lib/locale/zh_CN';\nconst locale = cjsDefault(zhCN);";
   const guarded = checkImports(source, 'guarded-control.tsx');
   ok(guarded.guarded.length === 1 && guarded.offenders.length === 0, '正控：扫描器识别已包装的 CJS 默认导入');
-  const unguarded = checkImports(source.replace('cjsDefault(Add)', 'Add'), 'unguarded-control.tsx');
+  const unguarded = checkImports(source.replace('cjsDefault(zhCN)', 'zhCN'), 'unguarded-control.tsx');
   ok(unguarded.offenders.length === 1 && unguarded.guarded.length === 0, '负控：移除包装后扫描器必须报错');
 }
 
