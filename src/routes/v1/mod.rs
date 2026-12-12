@@ -1,0 +1,67 @@
+//! Unified `/api/v1/*` router for Saudade v2 (shared by web frontend and LangGraph Agent).
+
+pub mod admin_reads;
+pub mod admin_writes;
+pub mod auth;
+pub mod chat;
+pub mod envelope;
+pub mod idempotency;
+pub mod me;
+pub mod public;
+pub mod rag_webhook;
+
+use axum::{
+    routing::{delete, get, patch, post},
+    Router,
+};
+use std::sync::Arc;
+
+use super::AppState;
+
+pub fn router() -> Router<Arc<AppState>> {
+    Router::new()
+        // Public aggregated reads
+        .route("/api/v1/public/articles", get(public::list_articles))
+        .route("/api/v1/public/articles/{id}", get(public::get_article))
+        .route("/api/v1/public/site-overview", get(public::site_overview))
+        // Authenticated personal endpoints
+        .route("/api/v1/me/inbox", get(me::get_inbox))
+        .route("/api/v1/me/activity", get(me::get_activity))
+        .route(
+            "/api/v1/me/favorites/{article_id}",
+            post(me::add_favorite).delete(me::remove_favorite),
+        )
+        .route("/api/v1/me/notifications/read", post(me::mark_notifications_read))
+        .route("/api/v1/me/messages/read", post(me::mark_messages_read))
+        .route("/api/v1/me/notifications", delete(me::delete_notifications))
+        // Admin aggregated reads
+        .route("/api/v1/admin/overview", get(admin_reads::overview))
+        .route("/api/v1/admin/articles", get(admin_reads::list_articles))
+        .route("/api/v1/admin/moderation", get(admin_reads::list_moderation))
+        .route("/api/v1/admin/accounts", get(admin_reads::list_accounts))
+        .route("/api/v1/admin/todos", get(admin_reads::list_todos))
+        .route("/api/v1/admin/announcements", get(admin_reads::list_announcements))
+        // Admin unified writes (all support Idempotency-Key)
+        .route("/api/v1/admin/articles/actions", post(admin_writes::article_actions))
+        .route("/api/v1/admin/moderation/actions", post(admin_writes::moderation_actions))
+        .route("/api/v1/admin/taxonomy/{resource}", post(admin_writes::create_taxonomy))
+        .route(
+            "/api/v1/admin/taxonomy/{resource}/{id}",
+            delete(admin_writes::delete_taxonomy),
+        )
+        .route(
+            "/api/v1/admin/announcements",
+            post(admin_writes::create_announcement).delete(admin_writes::delete_announcements),
+        )
+        .route(
+            "/api/v1/admin/todos",
+            post(admin_writes::create_todo).delete(admin_writes::delete_todos),
+        )
+        .route("/api/v1/admin/todos/{id}", patch(admin_writes::patch_todo))
+        .route("/api/v1/admin/accounts/{id}/action", post(admin_writes::account_action))
+        // Internal RAG incremental export
+        .route("/api/v1/internal/rag/articles", get(rag_webhook::export_incremental))
+        // Simplified v2 SSE chat & HITL approval proxy
+        .route("/api/v1/chat/stream", post(chat::chat_stream))
+        .route("/api/v1/chat/approval", post(chat::chat_approval))
+}

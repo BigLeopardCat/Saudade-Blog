@@ -19,6 +19,7 @@ pub(super) fn allows(scope: Scope, method: &Method, path: &str) -> bool {
     let paths = match method.as_str() {
         "POST" => POSTS,
         "PUT" => PUTS,
+        "PATCH" => PATCHES,
         "DELETE" => DELETES,
         _ => &[],
     };
@@ -135,6 +136,18 @@ const READS: &[&str] = &[
     "/api/protected/automation-actor",
     "/api/protected/automation-results/:run",
     "/api/protected/announcement-operations/:digest",
+    // v2 unified /api/v1/ reads
+    "/api/v1/public/articles",
+    "/api/v1/public/articles/:id",
+    "/api/v1/public/site-overview",
+    "/api/v1/me/inbox",
+    "/api/v1/me/activity",
+    "/api/v1/admin/overview",
+    "/api/v1/admin/articles",
+    "/api/v1/admin/moderation",
+    "/api/v1/admin/accounts",
+    "/api/v1/admin/todos",
+    "/api/v1/admin/announcements",
 ];
 const POSTS: &[&str] = &[
     "/api/protected/catalog/search",
@@ -185,6 +198,20 @@ const POSTS: &[&str] = &[
     "/api/protect/image-generation/jobs/:job/approve",
     "/api/protect/image-generation/jobs/:job/revision",
     "/api/protect/image-generation/jobs/:job/accept",
+    // v2 unified /api/v1/ writes
+    "/api/v1/me/favorites/:id",
+    "/api/v1/me/notifications/read",
+    "/api/v1/me/messages/read",
+    "/api/v1/admin/articles/actions",
+    "/api/v1/admin/moderation/actions",
+    "/api/v1/admin/taxonomy/category",
+    "/api/v1/admin/taxonomy/tag",
+    "/api/v1/admin/announcements",
+    "/api/v1/admin/todos",
+    "/api/v1/admin/accounts/:id/action",
+];
+const PATCHES: &[&str] = &[
+    "/api/v1/admin/todos/:id",
 ];
 const PUTS: &[&str] = &[
     "/api/protect/gallery/images/:id",
@@ -194,6 +221,13 @@ const DELETES: &[&str] = &[
     "/api/protected/favorites/:id",
     "/api/protected/todos/item/:id",
     "/api/protected/todos/batch",
+    // v2 unified /api/v1/ deletes
+    "/api/v1/me/favorites/:id",
+    "/api/v1/me/notifications",
+    "/api/v1/admin/taxonomy/category/:id",
+    "/api/v1/admin/taxonomy/tag/:id",
+    "/api/v1/admin/announcements",
+    "/api/v1/admin/todos",
 ];
 
 #[cfg(test)]
@@ -308,5 +342,31 @@ mod tests {
             &Method::POST,
             "/api/protected/account-actions"
         ));
+    }
+
+    #[test]
+    fn v1_delegated_surface_allows_tools_and_blocks_chat_or_internal() {
+        for (method, path) in [
+            (Method::GET, "/api/v1/public/articles"),
+            (Method::GET, "/api/v1/public/articles/42"),
+            (Method::GET, "/api/v1/me/inbox"),
+            (Method::POST, "/api/v1/me/favorites/42"),
+            (Method::DELETE, "/api/v1/me/notifications"),
+            (Method::GET, "/api/v1/admin/overview"),
+            (Method::POST, "/api/v1/admin/articles/actions"),
+            (Method::PATCH, "/api/v1/admin/todos/7"),
+            (Method::POST, "/api/v1/admin/accounts/9/action"),
+        ] {
+            assert!(allows(Scope::Tools, &method, path), "{method} {path}");
+        }
+        for (method, path) in [
+            (Method::POST, "/api/v1/chat/stream"),
+            (Method::POST, "/api/v1/chat/approval"),
+            (Method::GET, "/api/v1/internal/rag/articles"),
+            (Method::POST, "/api/v1/admin/taxonomy/unknown"),
+        ] {
+            assert!(!allows(Scope::Tools, &method, path), "{method} {path}");
+            assert!(!allows(Scope::Background, &method, path), "{method} {path}");
+        }
     }
 }

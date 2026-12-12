@@ -1,0 +1,92 @@
+//! Uniform HTTP status and JSON response envelope for `/api/v1/*`.
+
+use axum::{
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    Json,
+};
+use serde::Serialize;
+
+#[derive(Debug, Default, Serialize)]
+pub struct V1Meta {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_size: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub idempotent_replay: Option<bool>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct V1Success<T: Serialize> {
+    pub data: T,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meta: Option<V1Meta>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct V1ErrorBody {
+    pub code: &'static str,
+    pub message: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct V1Error {
+    pub error: V1ErrorBody,
+}
+
+pub fn ok<T: Serialize>(data: T) -> Response {
+    (
+        StatusCode::OK,
+        Json(V1Success { data, meta: None }),
+    )
+        .into_response()
+}
+
+pub fn created<T: Serialize>(data: T) -> Response {
+    (
+        StatusCode::CREATED,
+        Json(V1Success { data, meta: None }),
+    )
+        .into_response()
+}
+
+pub fn ok_paged<T: Serialize>(data: T, total: i64, page: u64, page_size: u64) -> Response {
+    (
+        StatusCode::OK,
+        Json(V1Success {
+            data,
+            meta: Some(V1Meta {
+                total: Some(total),
+                page: Some(page),
+                page_size: Some(page_size),
+                idempotent_replay: None,
+            }),
+        }),
+    )
+        .into_response()
+}
+
+pub fn err(status: StatusCode, code: &'static str, message: impl Into<String>) -> Response {
+    (
+        status,
+        Json(V1Error {
+            error: V1ErrorBody {
+                code,
+                message: message.into(),
+            },
+        }),
+    )
+        .into_response()
+}
+
+pub fn db_err(context: &str, error: &sea_orm::DbErr) -> Response {
+    tracing::error!(context, error = %error, "v1 database error");
+    err(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "service_unavailable",
+        "服务暂时不可用，请稍后重试",
+    )
+}

@@ -58,6 +58,7 @@ pub mod search;
 pub mod note_tags;
 
 pub mod rag_corpus;
+pub mod v1;
 
 use axum::{
     routing::{get, post, delete, put},
@@ -431,6 +432,7 @@ pub fn create_router(state: AppState) -> Router {
 
     let app = public_routes
         .merge(protected_routes)
+        .merge(v1::router())
         .layer(middleware::from_fn(crate::auth_jwt::delegation::boundary))
         .layer(cors)
         .with_state(state_arc);

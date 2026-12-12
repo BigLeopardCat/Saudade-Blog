@@ -1,0 +1,533 @@
+//! Authenticated user personal endpoints (`/api/v1/me/*`).
+
+use axum::{
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::Response,
+    Json,
+};
+use sea_orm::{
+    sea_query::Expr, ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter,
+    QueryOrder, QuerySelect, Set,
+};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+use crate::{
+    entity::{note, talk, user_favorite, user_message, user_notification},
+    routes::{notes::public_condition, AppState},
+};
+
+use super::{
+    auth::{now_local, require_user},
+    envelope,
+    idempotency::{hash_payload, parse_key, run_idempotent, IdempotencyContext},
+};
+
+#[derive(Default, Deserialize)]
+pub struct InboxQuery {
+    pub kind: Option<String>,
+    pub unread_only: Option<bool>,
+    pub limit: Option<u64>,
+}
+
+#[derive(Serialize)]
+pub struct NotificationDto {
+    pub id: i32,
+    pub kind: String,
+    pub title: String,
+    pub content: Option<String>,
+    pub link: Option<String>,
+    pub is_read: bool,
+    pub created_at: String,
+}
+
+#[derive(Serialize)]
+pub struct MessageDto {
+    pub id: i32,
+    pub from_user_id: i32,
+    pub title: Option<String>,
+    pub content: String,
+    pub is_read: bool,
+    pub created_at: String,
+}
+
+#[derive(Serialize)]
+pub struct InboxResponse {
+    pub unread_notifications: i64,
+    pub unread_messages: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notifications: Option<Vec<NotificationDto>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub messages: Option<Vec<MessageDto>>,
+}
+
+/// `GET /api/v1/me/inbox`
+pub async fn get_inbox(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(query): Query<InboxQuery>,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
+    let kind = query.kind.as_deref().unwrap_or("overview");
+    let unread_only = query.unread_only.unwrap_or(false);
+    let limit = query.limit.unwrap_or(20).clamp(1, 50);
+
+    let unread_notifications = match user_notification::Entity::find()
+        .filter(user_notification::Column::UserId.eq(actor.id))
+        .filter(user_notification::Column::DeletedAt.is_null())
+        .filter(user_notification::Column::IsRead.eq(false))
+        .count(&state.db)
+        .await
+    {
+        Ok(c) => c as i64,
+        Err(error) => return envelope::db_err("v1_me_unread_notifications", &error),
+    };
+
+    let unread_messages = match user_message::Entity::find()
+        .filter(user_message::Column::ToUserId.eq(actor.id))
+        .filter(user_message::Column::RecipientDeletedAt.is_null())
+        .filter(user_message::Column::IsRead.eq(false))
+        .count(&state.db)
+        .await
+    {
+        Ok(c) => c as i64,
+        Err(error) => return envelope::db_err("v1_me_unread_messages", &error),
+    };
+
+    let notifications = if matches!(kind, "overview" | "notifications") {
+        let mut q = user_notification::Entity::find()
+            .filter(user_notification::Column::UserId.eq(actor.id))
+            .filter(user_notification::Column::DeletedAt.is_null());
+        if unread_only {
+            q = q.filter(user_notification::Column::IsRead.eq(false));
+        }
+        match q
+            .order_by_desc(user_notification::Column::CreatedAt)
+            .limit(limit)
+            .all(&state.db)
+            .await
+        {
+            Ok(rows) => Some(
+                rows.into_iter()
+                    .map(|n| NotificationDto {
+                        id: n.id,
+                        kind: n.kind,
+                        title: n.title,
+                        content: n.content,
+                        link: n.link,
+                        is_read: n.is_read,
+                        created_at: n.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
+                    })
+                    .collect(),
+            ),
+            Err(error) => return envelope::db_err("v1_me_notifications", &error),
+        }
+    } else {
+        None
+    };
+
+    let messages = if matches!(kind, "overview" | "messages") {
+        let mut q = user_message::Entity::find()
+            .filter(user_message::Column::ToUserId.eq(actor.id))
+            .filter(user_message::Column::RecipientDeletedAt.is_null());
+        if unread_only {
+            q = q.filter(user_message::Column::IsRead.eq(false));
+        }
+        match q
+            .order_by_desc(user_message::Column::CreatedAt)
+            .limit(limit)
+            .all(&state.db)
+            .await
+        {
+            Ok(rows) => Some(
+                rows.into_iter()
+                    .map(|m| MessageDto {
+                        id: m.id,
+                        from_user_id: m.from_user_id,
+                        title: m.title,
+                        content: m.content,
+                        is_read: m.is_read,
+                        created_at: m.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
+                    })
+                    .collect(),
+            ),
+            Err(error) => return envelope::db_err("v1_me_messages", &error),
+        }
+    } else {
+        None
+    };
+
+    envelope::ok(InboxResponse {
+        unread_notifications,
+        unread_messages,
+        notifications,
+        messages,
+    })
+}
+
+#[derive(Default, Deserialize)]
+pub struct ActivityQuery {
+    pub kind: Option<String>,
+    pub limit: Option<u64>,
+}
+
+#[derive(Serialize)]
+pub struct FavoriteItem {
+    pub article_id: i32,
+    pub title: String,
+    pub url: String,
+    pub favorited_at: String,
+}
+
+#[derive(Serialize)]
+pub struct MyGuestbookItem {
+    pub id: i32,
+    pub content: String,
+    pub approved: i16,
+    pub created_at: String,
+}
+
+#[derive(Serialize)]
+pub struct ActivityResponse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub favorites: Option<Vec<FavoriteItem>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub guestbook: Option<Vec<MyGuestbookItem>>,
+}
+
+/// `GET /api/v1/me/activity`
+pub async fn get_activity(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(query): Query<ActivityQuery>,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
+    let kind = query.kind.as_deref().unwrap_or("favorites");
+    let limit = query.limit.unwrap_or(20).clamp(1, 50);
+
+    let favorites = if matches!(kind, "all" | "favorites") {
+        let favs = match user_favorite::Entity::find()
+            .filter(user_favorite::Column::UserId.eq(actor.id))
+            .order_by_desc(user_favorite::Column::CreatedAt)
+            .limit(limit)
+            .all(&state.db)
+            .await
+        {
+            Ok(rows) => rows,
+            Err(error) => return envelope::db_err("v1_me_favorites", &error),
+        };
+        let note_ids: Vec<i32> = favs.iter().map(|f| f.note_id).collect();
+        let notes: std::collections::HashMap<i32, String> = if note_ids.is_empty() {
+            std::collections::HashMap::new()
+        } else {
+            match note::Entity::find()
+                .filter(note::Column::Id.is_in(note_ids))
+                .filter(public_condition())
+                .all(&state.db)
+                .await
+            {
+                Ok(rows) => rows.into_iter().map(|n| (n.id, n.title)).collect(),
+                Err(error) => return envelope::db_err("v1_me_favorite_notes", &error),
+            }
+        };
+        Some(
+            favs.into_iter()
+                .filter_map(|f| {
+                    notes.get(&f.note_id).map(|title| FavoriteItem {
+                        article_id: f.note_id,
+                        title: title.clone(),
+                        url: format!("/article/{}", f.note_id),
+                        favorited_at: f.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
+                    })
+                })
+                .collect(),
+        )
+    } else {
+        None
+    };
+
+    let guestbook = if matches!(kind, "all" | "guestbook") {
+        match talk::Entity::find()
+            .filter(talk::Column::UserId.eq(actor.id))
+            .filter(talk::Column::Src.eq("board"))
+            .order_by_desc(talk::Column::CreatedAt)
+            .limit(limit)
+            .all(&state.db)
+            .await
+        {
+            Ok(rows) => Some(
+                rows.into_iter()
+                    .map(|t| MyGuestbookItem {
+                        id: t.id,
+                        content: t.content,
+                        approved: t.approved,
+                        created_at: t.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
+                    })
+                    .collect(),
+            ),
+            Err(error) => return envelope::db_err("v1_me_guestbook", &error),
+        }
+    } else {
+        None
+    };
+
+    envelope::ok(ActivityResponse { favorites, guestbook })
+}
+
+#[derive(Serialize)]
+pub struct FavoriteMutation {
+    pub article_id: i32,
+    pub favorited: bool,
+}
+
+/// `POST /api/v1/me/favorites/{article_id}` (Tier 1)
+pub async fn add_favorite(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(article_id): Path<i32>,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
+    if article_id <= 0 {
+        return envelope::err(StatusCode::BAD_REQUEST, "invalid_article_id", "文章编号无效");
+    }
+    let key = match parse_key(&headers) {
+        Ok(k) => k,
+        Err(resp) => return resp,
+    };
+    let ctx = key.map(|k| IdempotencyContext {
+        actor_id: actor.id,
+        method: "POST",
+        path: format!("/api/v1/me/favorites/{article_id}"),
+        key: k,
+        request_hash: hash_payload(&article_id),
+    });
+
+    let db = state.db.clone();
+    run_idempotent(&state.db, ctx, || async move {
+        let exists = note::Entity::find_by_id(article_id)
+            .filter(public_condition())
+            .one(&db)
+            .await
+            .map_err(|e| envelope::db_err("v1_fav_check_note", &e))?;
+        if exists.is_none() {
+            return Err(envelope::err(StatusCode::NOT_FOUND, "article_not_found", "公开文章不存在"));
+        }
+        let already = user_favorite::Entity::find()
+            .filter(user_favorite::Column::UserId.eq(actor.id))
+            .filter(user_favorite::Column::NoteId.eq(article_id))
+            .one(&db)
+            .await
+            .map_err(|e| envelope::db_err("v1_fav_check_existing", &e))?;
+        if already.is_none() {
+            user_favorite::ActiveModel {
+                user_id: Set(actor.id),
+                note_id: Set(article_id),
+                created_at: Set(now_local()),
+                ..Default::default()
+            }
+            .insert(&db)
+            .await
+            .map_err(|e| envelope::db_err("v1_fav_insert", &e))?;
+        }
+        Ok((
+            StatusCode::OK,
+            FavoriteMutation {
+                article_id,
+                favorited: true,
+            },
+        ))
+    })
+    .await
+}
+
+/// `DELETE /api/v1/me/favorites/{article_id}` (Tier 1)
+pub async fn remove_favorite(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(article_id): Path<i32>,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
+    if article_id <= 0 {
+        return envelope::err(StatusCode::BAD_REQUEST, "invalid_article_id", "文章编号无效");
+    }
+    let key = match parse_key(&headers) {
+        Ok(k) => k,
+        Err(resp) => return resp,
+    };
+    let ctx = key.map(|k| IdempotencyContext {
+        actor_id: actor.id,
+        method: "DELETE",
+        path: format!("/api/v1/me/favorites/{article_id}"),
+        key: k,
+        request_hash: hash_payload(&article_id),
+    });
+
+    let db = state.db.clone();
+    run_idempotent(&state.db, ctx, || async move {
+        user_favorite::Entity::delete_many()
+            .filter(user_favorite::Column::UserId.eq(actor.id))
+            .filter(user_favorite::Column::NoteId.eq(article_id))
+            .exec(&db)
+            .await
+            .map_err(|e| envelope::db_err("v1_fav_delete", &e))?;
+        Ok((
+            StatusCode::OK,
+            FavoriteMutation {
+                article_id,
+                favorited: false,
+            },
+        ))
+    })
+    .await
+}
+
+#[derive(Default, Deserialize, Serialize)]
+pub struct IdsBody {
+    #[serde(default)]
+    pub ids: Vec<i32>,
+}
+
+#[derive(Serialize)]
+pub struct AffectedResult {
+    pub affected: u64,
+}
+
+/// `POST /api/v1/me/notifications/read` (Tier 1)
+pub async fn mark_notifications_read(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<IdsBody>,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
+    let key = match parse_key(&headers) {
+        Ok(k) => k,
+        Err(resp) => return resp,
+    };
+    let ctx = key.map(|k| IdempotencyContext {
+        actor_id: actor.id,
+        method: "POST",
+        path: "/api/v1/me/notifications/read".to_owned(),
+        key: k,
+        request_hash: hash_payload(&body),
+    });
+
+    let db = state.db.clone();
+    run_idempotent(&state.db, ctx, || async move {
+        let mut update = user_notification::Entity::update_many()
+            .col_expr(user_notification::Column::IsRead, Expr::value(true))
+            .col_expr(user_notification::Column::ReadAt, Expr::value(Some(now_local())))
+            .filter(user_notification::Column::UserId.eq(actor.id))
+            .filter(user_notification::Column::DeletedAt.is_null())
+            .filter(user_notification::Column::IsRead.eq(false));
+        if !body.ids.is_empty() {
+            update = update.filter(user_notification::Column::Id.is_in(body.ids));
+        }
+        let res = update
+            .exec(&db)
+            .await
+            .map_err(|e| envelope::db_err("v1_me_notifications_read", &e))?;
+        Ok((StatusCode::OK, AffectedResult { affected: res.rows_affected }))
+    })
+    .await
+}
+
+/// `POST /api/v1/me/messages/read` (Tier 1)
+pub async fn mark_messages_read(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<IdsBody>,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
+    let key = match parse_key(&headers) {
+        Ok(k) => k,
+        Err(resp) => return resp,
+    };
+    let ctx = key.map(|k| IdempotencyContext {
+        actor_id: actor.id,
+        method: "POST",
+        path: "/api/v1/me/messages/read".to_owned(),
+        key: k,
+        request_hash: hash_payload(&body),
+    });
+
+    let db = state.db.clone();
+    run_idempotent(&state.db, ctx, || async move {
+        let mut update = user_message::Entity::update_many()
+            .col_expr(user_message::Column::IsRead, Expr::value(true))
+            .col_expr(user_message::Column::ReadAt, Expr::value(Some(now_local())))
+            .filter(user_message::Column::ToUserId.eq(actor.id))
+            .filter(user_message::Column::RecipientDeletedAt.is_null())
+            .filter(user_message::Column::IsRead.eq(false));
+        if !body.ids.is_empty() {
+            update = update.filter(user_message::Column::Id.is_in(body.ids));
+        }
+        let res = update
+            .exec(&db)
+            .await
+            .map_err(|e| envelope::db_err("v1_me_messages_read", &e))?;
+        Ok((StatusCode::OK, AffectedResult { affected: res.rows_affected }))
+    })
+    .await
+}
+
+/// `DELETE /api/v1/me/notifications` (Tier 2)
+pub async fn delete_notifications(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<IdsBody>,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
+    if body.ids.is_empty() {
+        return envelope::err(StatusCode::BAD_REQUEST, "empty_ids", "请提供要删除的通知编号");
+    }
+    let key = match parse_key(&headers) {
+        Ok(k) => k,
+        Err(resp) => return resp,
+    };
+    let ctx = key.map(|k| IdempotencyContext {
+        actor_id: actor.id,
+        method: "DELETE",
+        path: "/api/v1/me/notifications".to_owned(),
+        key: k,
+        request_hash: hash_payload(&body),
+    });
+
+    let db = state.db.clone();
+    run_idempotent(&state.db, ctx, || async move {
+        let res = user_notification::Entity::update_many()
+            .col_expr(
+                user_notification::Column::DeletedAt,
+                Expr::value(Some(now_local())),
+            )
+            .filter(user_notification::Column::UserId.eq(actor.id))
+            .filter(user_notification::Column::DeletedAt.is_null())
+            .filter(user_notification::Column::Id.is_in(body.ids))
+            .exec(&db)
+            .await
+            .map_err(|e| envelope::db_err("v1_me_notifications_delete", &e))?;
+        Ok((StatusCode::OK, AffectedResult { affected: res.rows_affected }))
+    })
+    .await
+}

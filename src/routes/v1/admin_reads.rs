@@ -1,0 +1,475 @@
+//! Admin aggregated read endpoints (`/api/v1/admin/*`).
+
+use axum::{
+    extract::{Query, State},
+    http::HeaderMap,
+    response::Response,
+};
+use sea_orm::{
+    sea_query::{extension::postgres::PgExpr, Expr},
+    ColumnTrait, Condition, DatabaseBackend, EntityTrait, FromQueryResult, PaginatorTrait,
+    QueryFilter, QueryOrder, QuerySelect, Statement,
+};
+use serde::{Deserialize, Serialize};
+use std::{collections::HashMap, sync::Arc};
+
+use crate::{
+    authz,
+    entity::{
+        announcement, category, dashboard_todo, note, note_comment, talk, user,
+    },
+    routes::{notes::public_condition, AppState},
+};
+
+use super::{
+    auth::require_admin,
+    envelope,
+    public::{build_card, load_article_stats, load_article_tags, ArticleCard},
+};
+
+#[derive(Default, Deserialize)]
+pub struct OverviewQuery {
+    pub days: Option<i64>,
+}
+
+#[derive(FromQueryResult)]
+struct CountSum {
+    total: i64,
+}
+
+#[derive(Serialize)]
+pub struct AdminOverview {
+    pub days: i64,
+    pub articles_total: i64,
+    pub articles_public: i64,
+    pub articles_draft: i64,
+    pub recent_views: i64,
+    pub pending_comments: i64,
+    pub pending_guestbook: i64,
+    pub accounts_total: i64,
+    pub open_todos: i64,
+}
+
+/// `GET /api/v1/admin/overview`
+pub async fn overview(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(query): Query<OverviewQuery>,
+) -> Response {
+    let actor = match require_admin(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
+    let days = query.days.unwrap_or(7).clamp(1, 90);
+
+    let articles_total = match note::Entity::find()
+        .filter(note::Column::DraftOf.is_null())
+        .count(&state.db)
+        .await
+    {
+        Ok(c) => c as i64,
+        Err(e) => return envelope::db_err("v1_admin_overview_articles", &e),
+    };
+    let articles_public = match note::Entity::find()
+        .filter(public_condition())
+        .count(&state.db)
+        .await
+    {
+        Ok(c) => c as i64,
+        Err(e) => return envelope::db_err("v1_admin_overview_public", &e),
+    };
+    let articles_draft = (articles_total - articles_public).max(0);
+
+    let recent_views = match CountSum::find_by_statement(Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "SELECT COALESCE(SUM(cnt), 0)::bigint AS total FROM note_view \
+         WHERE view_date >= (CURRENT_DATE - ($1::int - 1))",
+        vec![(days as i32).into()],
+    ))
+    .one(&state.db)
+    .await
+    {
+        Ok(Some(r)) => r.total,
+        Ok(None) => 0,
+        Err(e) => return envelope::db_err("v1_admin_overview_views", &e),
+    };
+
+    let pending_comments = match note_comment::Entity::find()
+        .filter(note_comment::Column::Approved.eq(0i16))
+        .filter(note_comment::Column::IsDeleted.eq(0i16))
+        .count(&state.db)
+        .await
+    {
+        Ok(c) => c as i64,
+        Err(e) => return envelope::db_err("v1_admin_overview_comments", &e),
+    };
+
+    let pending_guestbook = match talk::Entity::find()
+        .filter(talk::Column::Src.eq("board"))
+        .filter(talk::Column::Approved.eq(0i16))
+        .count(&state.db)
+        .await
+    {
+        Ok(c) => c as i64,
+        Err(e) => return envelope::db_err("v1_admin_overview_guestbook", &e),
+    };
+
+    let accounts_total = match user::Entity::find().count(&state.db).await {
+        Ok(c) => c as i64,
+        Err(e) => return envelope::db_err("v1_admin_overview_accounts", &e),
+    };
+
+    let open_todos = match dashboard_todo::Entity::find()
+        .filter(dashboard_todo::Column::UserId.eq(actor.id))
+        .filter(dashboard_todo::Column::Done.eq(false))
+        .count(&state.db)
+        .await
+    {
+        Ok(c) => c as i64,
+        Err(e) => return envelope::db_err("v1_admin_overview_todos", &e),
+    };
+
+    envelope::ok(AdminOverview {
+        days,
+        articles_total,
+        articles_public,
+        articles_draft,
+        recent_views,
+        pending_comments,
+        pending_guestbook,
+        accounts_total,
+        open_todos,
+    })
+}
+
+#[derive(Default, Deserialize)]
+pub struct AdminArticlesQuery {
+    pub q: Option<String>,
+    pub status: Option<String>,
+    pub category_id: Option<i32>,
+    pub page: Option<u64>,
+    pub page_size: Option<u64>,
+}
+
+#[derive(Serialize)]
+pub struct AdminArticleCard {
+    #[serde(flatten)]
+    pub card: ArticleCard,
+    pub status: Option<String>,
+    pub is_public: bool,
+}
+
+/// `GET /api/v1/admin/articles`
+pub async fn list_articles(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(query): Query<AdminArticlesQuery>,
+) -> Response {
+    if let Err(resp) = require_admin(&state.db, &headers).await {
+        return resp;
+    }
+    let page = query.page.unwrap_or(1).max(1);
+    let page_size = query.page_size.unwrap_or(20).clamp(1, 50);
+
+    let mut select = note::Entity::find().filter(note::Column::DraftOf.is_null());
+    if let Some(cid) = query.category_id {
+        select = select.filter(note::Column::CategoryId.eq(cid));
+    }
+    if let Some(status) = query.status.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        match status {
+            "public" | "published" => select = select.filter(public_condition()),
+            "private" => select = select.filter(note::Column::Status.eq("private")),
+            "draft" => select = select.filter(note::Column::Status.eq("draft")),
+            _ => {}
+        }
+    }
+    if let Some(q) = query.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let pat = format!("%{}%", q.replace('%', "\\%").replace('_', "\\_"));
+        select = select.filter(
+            Condition::any()
+                .add(Expr::col(note::Column::Title).ilike(&pat))
+                .add(Expr::col(note::Column::Description).ilike(&pat)),
+        );
+    }
+
+    let total = match select.clone().count(&state.db).await {
+        Ok(c) => c as i64,
+        Err(e) => return envelope::db_err("v1_admin_articles_count", &e),
+    };
+    let rows = match select
+        .order_by_desc(note::Column::UpdatedAt)
+        .order_by_desc(note::Column::Id)
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all(&state.db)
+        .await
+    {
+        Ok(r) => r,
+        Err(e) => return envelope::db_err("v1_admin_articles_list", &e),
+    };
+
+    let ids: Vec<i32> = rows.iter().map(|n| n.id).collect();
+    let tag_map = match load_article_tags(&state.db, &ids).await {
+        Ok(m) => m,
+        Err(e) => return envelope::db_err("v1_admin_articles_tags", &e),
+    };
+    let stats_map = match load_article_stats(&state.db, &ids).await {
+        Ok(m) => m,
+        Err(e) => return envelope::db_err("v1_admin_articles_stats", &e),
+    };
+    let cat_map: HashMap<i32, String> = match category::Entity::find().all(&state.db).await {
+        Ok(c) => c.into_iter().map(|item| (item.id, item.name)).collect(),
+        Err(e) => return envelope::db_err("v1_admin_articles_cats", &e),
+    };
+
+    let items: Vec<AdminArticleCard> = rows
+        .iter()
+        .map(|row| AdminArticleCard {
+            card: build_card(row, &cat_map, &tag_map, &stats_map),
+            status: row.status.clone(),
+            is_public: row.is_public,
+        })
+        .collect();
+    envelope::ok_paged(items, total, page, page_size)
+}
+
+#[derive(Default, Deserialize)]
+pub struct ModerationQuery {
+    pub resource: Option<String>,
+    pub status: Option<String>,
+    pub limit: Option<u64>,
+}
+
+#[derive(Serialize)]
+pub struct ModerationItem {
+    pub id: i32,
+    pub resource: &'static str,
+    pub target_id: Option<i32>,
+    pub user_id: i32,
+    pub content: String,
+    pub approved: i16,
+    pub created_at: String,
+}
+
+/// `GET /api/v1/admin/moderation`
+pub async fn list_moderation(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(query): Query<ModerationQuery>,
+) -> Response {
+    if let Err(resp) = require_admin(&state.db, &headers).await {
+        return resp;
+    }
+    let resource = query.resource.as_deref().unwrap_or("guestbook");
+    let limit = query.limit.unwrap_or(20).clamp(1, 50);
+    let status_code = match query.status.as_deref() {
+        Some("pending") => Some(0i16),
+        Some("approved") => Some(1i16),
+        Some("rejected") => Some(2i16),
+        _ => None,
+    };
+
+    if resource == "comment" {
+        let mut q = note_comment::Entity::find().filter(note_comment::Column::IsDeleted.eq(0i16));
+        if let Some(code) = status_code {
+            q = q.filter(note_comment::Column::Approved.eq(code));
+        }
+        match q
+            .order_by_desc(note_comment::Column::CreatedAt)
+            .limit(limit)
+            .all(&state.db)
+            .await
+        {
+            Ok(rows) => envelope::ok(
+                rows.into_iter()
+                    .map(|c| ModerationItem {
+                        id: c.id,
+                        resource: "comment",
+                        target_id: Some(c.note_id),
+                        user_id: c.user_id,
+                        content: c.content,
+                        approved: c.approved,
+                        created_at: c.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+            Err(e) => envelope::db_err("v1_admin_mod_comments", &e),
+        }
+    } else {
+        let mut q = talk::Entity::find().filter(talk::Column::Src.eq("board"));
+        if let Some(code) = status_code {
+            q = q.filter(talk::Column::Approved.eq(code));
+        }
+        match q
+            .order_by_desc(talk::Column::CreatedAt)
+            .limit(limit)
+            .all(&state.db)
+            .await
+        {
+            Ok(rows) => envelope::ok(
+                rows.into_iter()
+                    .map(|t| ModerationItem {
+                        id: t.id,
+                        resource: "guestbook",
+                        target_id: None,
+                        user_id: t.user_id,
+                        content: t.content,
+                        approved: t.approved,
+                        created_at: t.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+            Err(e) => envelope::db_err("v1_admin_mod_guestbook", &e),
+        }
+    }
+}
+
+#[derive(Default, Deserialize)]
+pub struct AccountsQuery {
+    pub q: Option<String>,
+    pub role: Option<String>,
+    pub limit: Option<u64>,
+}
+
+#[derive(Serialize)]
+pub struct AccountDto {
+    pub id: i32,
+    pub username: String,
+    pub nickname: String,
+    pub role: String,
+    pub status: i16,
+    pub muted_until: Option<String>,
+}
+
+/// `GET /api/v1/admin/accounts`
+pub async fn list_accounts(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(query): Query<AccountsQuery>,
+) -> Response {
+    if let Err(resp) = require_admin(&state.db, &headers).await {
+        return resp;
+    }
+    let limit = query.limit.unwrap_or(20).clamp(1, 50);
+    let mut select = user::Entity::find();
+    if let Some(role) = query.role.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        select = select.filter(user::Column::Role.eq(role));
+    }
+    if let Some(q) = query.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let pat = format!("%{}%", q.replace('%', "\\%").replace('_', "\\_"));
+        select = select.filter(
+            Condition::any()
+                .add(Expr::col(user::Column::Username).ilike(&pat))
+                .add(Expr::col(user::Column::Nickname).ilike(&pat)),
+        );
+    }
+    match select
+        .order_by_asc(user::Column::Id)
+        .limit(limit)
+        .all(&state.db)
+        .await
+    {
+        Ok(rows) => envelope::ok(
+            rows.into_iter()
+                .filter(|u| authz::is_listable_role(&u.role))
+                .map(|u| AccountDto {
+                    id: u.id,
+                    username: u.username,
+                    nickname: u.nickname,
+                    role: u.role,
+                    status: u.status,
+                    muted_until: u.muted_until.map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
+                })
+                .collect::<Vec<_>>(),
+        ),
+        Err(e) => envelope::db_err("v1_admin_accounts", &e),
+    }
+}
+
+#[derive(Default, Deserialize)]
+pub struct TodosQuery {
+    pub include_done: Option<bool>,
+    pub limit: Option<u64>,
+}
+
+#[derive(Serialize)]
+pub struct TodoDto {
+    pub id: i32,
+    pub text: String,
+    pub done: bool,
+    pub due_date: Option<String>,
+    pub updated_at: String,
+}
+
+/// `GET /api/v1/admin/todos`
+pub async fn list_todos(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(query): Query<TodosQuery>,
+) -> Response {
+    let actor = match require_admin(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
+    let limit = query.limit.unwrap_or(50).clamp(1, 100);
+    let mut select = dashboard_todo::Entity::find().filter(dashboard_todo::Column::UserId.eq(actor.id));
+    if !query.include_done.unwrap_or(false) {
+        select = select.filter(dashboard_todo::Column::Done.eq(false));
+    }
+    match select
+        .order_by_asc(dashboard_todo::Column::Done)
+        .order_by_asc(dashboard_todo::Column::SortOrder)
+        .order_by_desc(dashboard_todo::Column::Id)
+        .limit(limit)
+        .all(&state.db)
+        .await
+    {
+        Ok(rows) => envelope::ok(
+            rows.into_iter()
+                .map(|t| TodoDto {
+                    id: t.id,
+                    text: t.text,
+                    done: t.done,
+                    due_date: t.due_date.map(|d| d.format("%Y-%m-%d").to_string()),
+                    updated_at: t.updated_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
+                })
+                .collect::<Vec<_>>(),
+        ),
+        Err(e) => envelope::db_err("v1_admin_todos", &e),
+    }
+}
+
+#[derive(Default, Deserialize)]
+pub struct LimitQuery {
+    pub limit: Option<u64>,
+}
+
+/// `GET /api/v1/admin/announcements`
+pub async fn list_announcements(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(query): Query<LimitQuery>,
+) -> Response {
+    if let Err(resp) = require_admin(&state.db, &headers).await {
+        return resp;
+    }
+    let limit = query.limit.unwrap_or(20).clamp(1, 50);
+    match announcement::Entity::find()
+        .order_by_desc(announcement::Column::Id)
+        .limit(limit)
+        .all(&state.db)
+        .await
+    {
+        Ok(rows) => envelope::ok(
+            rows.into_iter()
+                .map(|a| super::public::AnnouncementItem {
+                    id: a.id,
+                    title: a.title,
+                    content: a.content,
+                    created_at: a.created_at.map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
+                })
+                .collect::<Vec<_>>(),
+        ),
+        Err(e) => envelope::db_err("v1_admin_announcements", &e),
+    }
+}
