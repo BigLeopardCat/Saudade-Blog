@@ -24,10 +24,8 @@ def render(app_dir: str, release_root: str, output: Path) -> None:
         "saudade-agent": ("Saudade Blog Agent", "simple", ["scripts/serve.sh"], "always"),
         "saudade-scheduler": ("Saudade administrator background tasks", "exec",
                              ["scripts/serve_scheduler.sh"], "on-failure"),
-        "saudade-agent-maintenance": ("Saudade Agent retention", "oneshot", [
-            ".venv/bin/python -m eval.trace_retention --apply",
-            ".venv/bin/python -m eval.pg_retention --apply",
-            ".venv/bin/python -m agent.scheduling.retention --apply",
+        "saudade-agent-maintenance": ("Saudade Agent daily SLO digest and retention", "oneshot", [
+            ".venv/bin/python scripts/ops/trace_maintenance.py --apply",
         ], "no"),
     }
     for service, (description, kind, commands, restart) in services.items():

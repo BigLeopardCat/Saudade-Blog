@@ -40,12 +40,10 @@ class ServiceConfiguration(unittest.TestCase):
             self.assertIn("ExecStart=/srv/agent/current/scripts/serve_scheduler.sh\n", (root / "saudade-scheduler.service").read_text())
             maintenance = (root / "saudade-agent-maintenance.service").read_text()
             self.assertIn("Type=oneshot", maintenance)
-            self.assertIn("-m eval.trace_retention --apply", maintenance)
+            self.assertIn("scripts/ops/trace_maintenance.py --apply", maintenance)
             self.assertEqual([line for line in maintenance.splitlines()
                               if line.startswith("ExecStart=")], [
-                "ExecStart=/srv/agent/current/.venv/bin/python -m eval.trace_retention --apply",
-                "ExecStart=/srv/agent/current/.venv/bin/python -m eval.pg_retention --apply",
-                "ExecStart=/srv/agent/current/.venv/bin/python -m agent.scheduling.retention --apply",
+                "ExecStart=/srv/agent/current/.venv/bin/python scripts/ops/trace_maintenance.py --apply",
             ])
             self.assertIn("TimeoutStartSec=600", maintenance)
             self.assertIn("Restart=no", maintenance)
