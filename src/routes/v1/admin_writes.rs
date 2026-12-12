@@ -20,15 +20,14 @@ use std::sync::Arc;
 use crate::{
     authz,
     entity::{
-        announcement, category, dashboard_todo, note, note_comment, note_tag, tag_one, tag_two,
-        talk, user,
+        announcement, category, dashboard_todo, note, note_comment, tag_one, tag_two, talk, user,
     },
     routes::{
         announcement_actions::{
             self, Action as AnnouncementAction, Fields as AnnouncementFields,
             Intent as AnnouncementIntent, Target as AnnouncementTarget,
         },
-        notice, talks, AppState,
+        note_tags, notice, talks, AppState,
     },
 };
 
@@ -125,7 +124,7 @@ pub async fn article_actions(
             }
             "set_tags" => {
                 let tag_names = body.tags.unwrap_or_default();
-                let mut resolved: Vec<(Option<i32>, Option<i32>)> = Vec::new();
+                let mut resolved: Vec<(i16, i32)> = Vec::new();
                 for raw in tag_names {
                     let name = raw.trim();
                     if name.is_empty() {
@@ -137,14 +136,18 @@ pub async fn article_actions(
                         .await
                         .map_err(|e| envelope::db_err("v1_admin_find_t1", &e))?
                     {
-                        resolved.push((Some(t1.id), None));
+                        if !resolved.contains(&(1, t1.id)) {
+                            resolved.push((1, t1.id));
+                        }
                     } else if let Some(t2) = tag_two::Entity::find()
                         .filter(tag_two::Column::Name.eq(name))
                         .one(db)
                         .await
                         .map_err(|e| envelope::db_err("v1_admin_find_t2", &e))?
                     {
-                        resolved.push((None, Some(t2.id)));
+                        if !resolved.contains(&(2, t2.id)) {
+                            resolved.push((2, t2.id));
+                        }
                     } else {
                         return Err(envelope::err(
                             StatusCode::BAD_REQUEST,
@@ -158,22 +161,9 @@ pub async fn article_actions(
                     .await
                     .map_err(|e| envelope::db_err("v1_admin_set_tags_tx", &e))?;
                 for &nid in &ids {
-                    note_tag::Entity::delete_many()
-                        .filter(note_tag::Column::NoteId.eq(nid))
-                        .exec(&txn)
+                    note_tags::replace_typed_note_tags(&txn, nid, &resolved)
                         .await
-                        .map_err(|e| envelope::db_err("v1_admin_clear_tags", &e))?;
-                    for (idx, (t1, t2)) in resolved.iter().enumerate() {
-                        note_tag::ActiveModel {
-                            note_id: Set(nid),
-                            seq: Set(idx as i16),
-                            tag_one_id: Set(*t1),
-                            tag_two_id: Set(*t2),
-                        }
-                        .insert(&txn)
-                        .await
-                        .map_err(|e| envelope::db_err("v1_admin_insert_tag", &e))?;
-                    }
+                        .map_err(|e| envelope::db_err("v1_admin_replace_tags", &e))?;
                 }
                 if let Some(cid) = body.category_id {
                     note::Entity::update_many()
@@ -1449,8 +1439,11 @@ mod tests {
             body_freeze["data"]["status"].as_i64(),
             Some(i64::from(authz::STATUS_FROZEN))
         );
-        let frozen_check =
-            super::auth::require_user(&state.db, &bearer_headers(author_id, "user", None)).await;
+        let frozen_check = crate::routes::v1::auth::require_user(
+            &state.db,
+            &bearer_headers(author_id, "user", None),
+        )
+        .await;
         assert!(frozen_check.is_err(), "frozen account JWT must be rejected");
 
         let (st_unfreeze, body_unfreeze) = response_json(

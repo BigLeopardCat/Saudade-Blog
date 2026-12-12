@@ -194,7 +194,8 @@ for (const f of ['chat-stream.js', 'chat-engine.js', 'chat-render.js', 'chat-ses
 {
   const s = W('chat-stream.js');
   ok(s.includes("type === 'confirmation'"), '确认卡只由具名事件产生');
-  ok(/confirm_token: opts\.confirmToken/.test(s), '请求体带 confirm_token');
+  ok(s.includes("'/api/v1/chat/approval'") && /decision: opts\.approvalDecision/.test(s),
+    'v2 审批请求发送 decision 到 /api/v1/chat/approval');
   const idx = readFileSync(path.join(here, '../src/components/Live2dAgent/loader.ts'), 'utf8');
   ok(W('boot.js').includes("entry.searchParams.get('v')")
       && idx.includes('boot.js?v=${widgetLock.sha}'), '组件子资源沿用宿主锁定的版本');

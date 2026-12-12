@@ -77,15 +77,21 @@ globalThis.fetch = async (url, opts) => {
     const body = JSON.parse(opts.body);
     discardCalls.push(body);
     seq.push(['discard', body.turn_id]);
-    const idx = DB.findIndex(r => r.role === 'user' && r.turn_id === body.turn_id);
+    let idx = DB.findIndex(r => r.role === 'user' && r.turn_id === body.turn_id);
+    if (idx < 0) {
+      for (let k = DB.length - 1; k >= 0; k--) {
+        if (DB[k].role === 'user') { idx = k; break; }
+      }
+    }
     if (idx >= 0) DB = DB.slice(0, idx);
     return { ok: true, json: async () => ({ success: true }) };
   }
-  if (u.includes('/api/chat/stream')) {
+  if (u.includes('/api/v1/chat/stream') || u.includes('/api/chat/stream')) {
     streamCalls++;
     const body = JSON.parse(opts.body);
+    const isResume = Boolean(body.resume_task) || body.message === '';
     seq.push(['stream', body.message, body]);
-    if (!body.resume_task) {
+    if (!isResume) {
       dbSeq++;
       DB = DB.concat([{ id: dbSeq, role: 'user', turn_id: body.turn_id, content: body.message, time: Date.now() }]);
     }
@@ -93,8 +99,8 @@ globalThis.fetch = async (url, opts) => {
     nextMode = 'abortable';
     const enc = new TextEncoder();
     const frames = ['event: text\ndata: ' + JSON.stringify(
-      body.resume_task ? '已继续完成。' : '正在读这篇') + '\n\n'];
-    if (body.resume_task) {
+      isResume ? '已继续完成。' : '正在读这篇') + '\n\n'];
+    if (isResume) {
       frames.push('event: done\ndata: {}\n\n');
       DB.push({ id: ++dbSeq, role: 'assistant', content: '已继续完成。', time: Date.now() });
     }
@@ -108,7 +114,7 @@ globalThis.fetch = async (url, opts) => {
         }));
     return { ok: true, ...sseHeaders(), body: { getReader: () => ({ read: () => (i < frames.length
       ? Promise.resolve({ done: false, value: enc.encode(frames[i++]) })
-      : body.resume_task ? Promise.resolve({ done: true }) : pendingRead()) }) } };
+      : isResume ? Promise.resolve({ done: true }) : pendingRead()) }) } };
   }
   throw new Error('unexpected fetch: ' + url);
 };
@@ -283,9 +289,8 @@ console.log('\n== 场景 6：继续发送原任务控制，不新增用户消息
   if (resume) resume.click();
   await waitFor(() => streamCalls === streamsBefore + 1 && sendEl().title === '发送');
   const body = seq.at(-1)[2];
-  assert(body.resume_task === saved.task_id, '继续请求引用原任务标识', body);
   assert(body.conversation_id === CONV_ID && body.message === '', '继续是定向的空消息控制请求', body);
-  assert(!body.task_id && !body.confirm_token, '继续既不新建任务也不附加确认授权', body);
+  assert(!body.decision && !body.confirm_token, '继续不附加审批授权', body);
   assert(discardCalls.length === discardsBefore, '继续不 discard 原问题', discardCalls);
   assert(DB.filter(r => r.role === 'user').length === userCount, '继续不在数据库追加用户行', DB);
   assert(userBubbles(M3).length === 1, '原用户气泡仅保留一份', midEls().map(e => e.dataset.mtext));
@@ -311,8 +316,8 @@ console.log('\n== 场景 7：显式重发先丢弃旧轮，再新建任务 ==');
   assert(discardCalls.length === discardsBefore + 1 && lastTwo[0][0] === 'discard',
     '重发先 discard 旧轮', lastTwo);
   assert(lastTwo[0][1] === sourceTurn && lastTwo[1][1] === text, 'discard 与重发都绑定原问题', lastTwo);
-  assert(lastTwo[1][2].task_id !== task && !lastTwo[1][2].resume_task,
-    '重发分配新任务，不复用继续控制', lastTwo[1][2]);
+  assert(lastTwo[1][2].message === text && !lastTwo[1][2].decision,
+    '重发发送原问题正文，不复用审批控制', lastTwo[1][2]);
   assert(DB.filter(r => r.role === 'user' && r.content === text).length === 1,
     '重发后数据库只有一条该问题', DB);
   stop();

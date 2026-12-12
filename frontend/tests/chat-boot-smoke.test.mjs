@@ -68,7 +68,7 @@ globalThis.fetch = async (url, opts) => {
   if (String(url).includes('/api/chat/discard')) {
     return { ok: true, json: async () => ({}) };
   }
-  if (String(url).includes('/api/chat/stream')) {
+  if (String(url).includes('/api/v1/chat/stream') || String(url).includes('/api/chat/stream')) {
     streamCount++;
     const enc = new TextEncoder();
     let i = 0;

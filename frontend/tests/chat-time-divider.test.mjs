@@ -139,7 +139,7 @@ globalThis.fetch = async (url, opts) => {
     return { ok: true, json: async () => ({ id: 1 }) };
   }
   if (String(url).includes('/api/monitor/log')) return { ok: true, json: async () => ({}) };
-  if (String(url).includes('/api/chat/stream')) {
+  if (String(url).includes('/api/v1/chat/stream') || String(url).includes('/api/chat/stream')) {
     if (streamMode === 'fetch-fail') throw new TypeError('Failed to fetch'); // 连接层失败（contentSpan 未建）
     if (streamMode === 'error-frame') {
       // agent 重启：Rust 上游断开 → 发 __ERROR__ 帧（chat.rs:546 真实格式：裸前缀 + JSON 字符串）

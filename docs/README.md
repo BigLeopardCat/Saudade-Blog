@@ -40,7 +40,7 @@
 | 文章 | [首页文章流](public-feed-api.md)、[文章操作](article-actions.md)、[协作编辑](article-collaboration.md) |
 | 管理 | [账号操作](account-actions.md)、[后台目录](admin-catalog-api.md)、[审核](moderation-api.md) |
 | 个人数据 | [通知与信箱](mailbox-api.md)、[个人活动](own-activity-api.md)、[工作队列](dashboard-queue-api.md) |
-| Agent 接入 | [聊天存储](chat-persistence.md)、[RAG 语料](rag-corpus-api.md)、[安全边界](security-boundary.md) |
+| Agent 接入 | [聊天存储](chat-persistence.md)、[RAG 语料](rag-corpus-api.md)、[安全边界](security-boundary.md)、[v2 统一接口契约](v2-api-contract.md)、[v2 后端演进方案](v2-backend-plan.md) |
 | 可选设备 | [设备接口集成](iot-device-integration.md)，不包含固件开发教程，也不是安装前置条件 |
 
 ## 文档归属
