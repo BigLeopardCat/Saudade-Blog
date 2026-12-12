@@ -39,6 +39,8 @@ pub struct V2ChatStreamRequest {
     #[serde(default)]
     pub conversation_id: Option<i32>,
     #[serde(default)]
+    pub turn_id: Option<String>,
+    #[serde(default)]
     pub page_context: Option<serde_json::Value>,
     #[serde(default)]
     pub images: Option<Vec<String>>,
@@ -115,7 +117,23 @@ pub async fn chat_stream(
         );
     }
 
-    if let Err(error) = save_message(&state.db, actor.id, conversation_id, &actor.role, "user", &text).await {
+    let turn_id = req
+        .turn_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 64)
+        .map(ToOwned::to_owned);
+    if let Err(error) = save_message(
+        &state.db,
+        actor.id,
+        conversation_id,
+        &actor.role,
+        turn_id.as_deref(),
+        "user",
+        &text,
+    )
+    .await
+    {
         tracing::warn!(error = %error, "failed to persist v2 user message");
     }
 
@@ -130,6 +148,7 @@ pub async fn chat_stream(
         actor.id,
         actor.role,
         conversation_id,
+        turn_id,
         assertion,
         format!("{}/v2/chat/stream", agent_base_url()),
         upstream_payload,
@@ -193,6 +212,7 @@ pub async fn chat_approval(
         actor.id,
         actor.role,
         conversation_id,
+        None,
         assertion,
         format!("{}/v2/chat/approval", agent_base_url()),
         payload,
@@ -200,11 +220,13 @@ pub async fn chat_approval(
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn proxy_sse(
     state: Arc<AppState>,
     uid: i32,
     role: String,
     conversation_id: i32,
+    turn_id: Option<String>,
     assertion: String,
     url: String,
     payload: serde_json::Value,
@@ -258,7 +280,17 @@ async fn proxy_sse(
                                 .filter(|s| !s.is_empty())
                                 .unwrap_or(reply_buf.as_str());
                             if !final_text.trim().is_empty() {
-                                if let Err(e) = save_message(&state.db, uid, conversation_id, &role, "assistant", final_text).await {
+                                if let Err(e) = save_message(
+                                    &state.db,
+                                    uid,
+                                    conversation_id,
+                                    &role,
+                                    turn_id.as_deref(),
+                                    "assistant",
+                                    final_text,
+                                )
+                                .await
+                                {
                                     tracing::warn!(error = %e, "failed to persist v2 assistant reply");
                                 }
                             }
@@ -291,6 +323,7 @@ async fn save_message(
     uid: i32,
     conversation_id: i32,
     source_role: &str,
+    turn_id: Option<&str>,
     role: &str,
     content: &str,
 ) -> Result<(), sea_orm::DbErr> {
@@ -298,7 +331,7 @@ async fn save_message(
         user_id: Set(uid),
         conversation_id: Set(conversation_id),
         source_role: Set(Some(source_role.to_owned())),
-        turn_id: Set(None),
+        turn_id: Set(turn_id.map(ToOwned::to_owned)),
         role: Set(role.to_owned()),
         content: Set(content.to_owned()),
         created_at: Set(now_local()),
