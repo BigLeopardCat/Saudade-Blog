@@ -687,9 +687,18 @@ pub async fn create_note(
         return write_error(&e);
     }
     match txn.commit().await {
-        Ok(_) => Json(ApiResponse::success(
-            "Note created successfully".to_string(),
-        )),
+        Ok(_) => {
+            if inserted.is_public && inserted.draft_of.is_none() {
+                super::v1::rag_webhook::notify_article_change(
+                    super::v1::rag_webhook::RagEventKind::Upsert,
+                    inserted.id,
+                    inserted.updated_at,
+                );
+            }
+            Json(ApiResponse::success(
+                "Note created successfully".to_string(),
+            ))
+        }
         Err(e) => {
             tracing::error!("[notes] 建文章：提交失败: {e}");
             write_error(&e)
@@ -835,10 +844,13 @@ pub async fn update_note(
         {
             return write_error(&error);
         }
-        if let Err(e) = active_model.update(&txn).await {
-            let _ = txn.rollback().await;
-            return write_error(&e);
-        }
+        let updated = match active_model.update(&txn).await {
+            Ok(m) => m,
+            Err(e) => {
+                let _ = txn.rollback().await;
+                return write_error(&e);
+            }
+        };
         if new_tags.is_some() {
             if let Err(e) = note_tags::replace_note_tags(&txn, target_id, new_tags.as_deref()).await
             {
@@ -857,9 +869,23 @@ pub async fn update_note(
             }
         }
         match txn.commit().await {
-            Ok(_) => Json(ApiResponse::success(
-                "Note updated successfully".to_string(),
-            )),
+            Ok(_) => {
+                if updated.draft_of.is_none() {
+                    let kind = if updated.is_public {
+                        super::v1::rag_webhook::RagEventKind::Upsert
+                    } else {
+                        super::v1::rag_webhook::RagEventKind::Delete
+                    };
+                    super::v1::rag_webhook::notify_article_change(
+                        kind,
+                        updated.id,
+                        updated.updated_at,
+                    );
+                }
+                Json(ApiResponse::success(
+                    "Note updated successfully".to_string(),
+                ))
+            }
             Err(e) => {
                 tracing::error!("[notes] 更新文章 {target_id}：提交失败: {e}");
                 write_error(&e)
@@ -882,7 +908,17 @@ pub async fn delete_note(
     }
     .await;
     match result {
-        Ok(value) => Json(ApiResponse::success(value)),
+        Ok(value) => {
+            let now = chrono::Local::now().naive_local();
+            for id in &keys {
+                super::v1::rag_webhook::notify_article_change(
+                    super::v1::rag_webhook::RagEventKind::Delete,
+                    *id,
+                    now,
+                );
+            }
+            Json(ApiResponse::success(value))
+        }
         Err(error) => super::db_error("删除文章", &error),
     }
 }
