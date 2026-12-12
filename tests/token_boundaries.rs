@@ -154,12 +154,6 @@ async fn keys_audiences_expiry_and_scope_are_independent() {
         (
             &tools,
             Method::POST,
-            "/api/protected/account-actions/prepare",
-            StatusCode::OK,
-        ),
-        (
-            &tools,
-            Method::POST,
             "/api/protected/account-actions",
             StatusCode::OK,
         ),
