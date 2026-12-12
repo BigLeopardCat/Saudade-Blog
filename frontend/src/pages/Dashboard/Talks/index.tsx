@@ -1,7 +1,6 @@
 import './index.sass'
-import {Avatar, Card, Col, Form, Input, message, Modal, Popconfirm, Row} from "antd";
+import {Avatar, Card, Col, ConfigProvider, Form, Input, message, Modal, Popconfirm, Row} from "antd";
 import { EditOutlined,DeleteOutlined  } from '@ant-design/icons';
-import { ConfigProvider } from 'antd/lib';
 import NewButton from "../../../components/Buttons/NewButton";
 import SearchButton from "../../../components/Buttons/SearchButton";
 import {useEffect, useState} from "react";

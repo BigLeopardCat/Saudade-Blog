@@ -11,7 +11,7 @@ use axum::{
 };
 use chrono::{Duration, NaiveDate};
 use sea_orm::{
-    sea_query::Expr, ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set,
+    sea_query::Expr, ActiveModelTrait, ColumnTrait, EntityTrait, IsolationLevel, QueryFilter, Set,
     TransactionTrait,
 };
 use serde::{Deserialize, Serialize};
@@ -21,9 +21,15 @@ use crate::{
     authz,
     entity::{
         announcement, category, dashboard_todo, note, note_comment, note_tag, tag_one, tag_two,
-        talk, user, user_notification,
+        talk, user,
     },
-    routes::AppState,
+    routes::{
+        announcement_actions::{
+            self, Action as AnnouncementAction, Fields as AnnouncementFields,
+            Intent as AnnouncementIntent, Target as AnnouncementTarget,
+        },
+        notice, talks, AppState,
+    },
 };
 
 use super::{
@@ -249,15 +255,34 @@ pub async fn moderation_actions(
         let db = &state_op.db;
         let now = now_local();
         let affected = match (body.resource.as_str(), body.action.as_str()) {
-            ("comment", "approve") => note_comment::Entity::update_many()
-                .col_expr(note_comment::Column::Approved, Expr::value(1i16))
-                .col_expr(note_comment::Column::RejectReason, Expr::value(Option::<String>::None))
-                .col_expr(note_comment::Column::UpdatedAt, Expr::value(now))
-                .filter(note_comment::Column::Id.is_in(body.ids))
-                .exec(db)
-                .await
-                .map_err(|e| envelope::db_err("v1_mod_comment_approve", &e))?
-                .rows_affected,
+            ("comment", "approve") => {
+                let txn = db
+                    .begin()
+                    .await
+                    .map_err(|e| envelope::db_err("v1_mod_comment_approve_txn", &e))?;
+                let rows = note_comment::Entity::find()
+                    .filter(note_comment::Column::Id.is_in(body.ids.clone()))
+                    .filter(note_comment::Column::IsDeleted.eq(0i16))
+                    .all(&txn)
+                    .await
+                    .map_err(|e| envelope::db_err("v1_mod_comment_approve_find", &e))?;
+                let res = note_comment::Entity::update_many()
+                    .col_expr(note_comment::Column::Approved, Expr::value(1i16))
+                    .col_expr(
+                        note_comment::Column::RejectReason,
+                        Expr::value(Option::<String>::None),
+                    )
+                    .col_expr(note_comment::Column::UpdatedAt, Expr::value(now))
+                    .filter(note_comment::Column::Id.is_in(body.ids))
+                    .exec(&txn)
+                    .await
+                    .map_err(|e| envelope::db_err("v1_mod_comment_approve", &e))?;
+                notify_approved_comments(&txn, &rows).await;
+                txn.commit()
+                    .await
+                    .map_err(|e| envelope::db_err("v1_mod_comment_approve_commit", &e))?;
+                res.rows_affected
+            }
             ("comment", "reject") => note_comment::Entity::update_many()
                 .col_expr(note_comment::Column::Approved, Expr::value(2i16))
                 .col_expr(note_comment::Column::RejectReason, Expr::value(body.reason))
@@ -275,26 +300,12 @@ pub async fn moderation_actions(
                 .await
                 .map_err(|e| envelope::db_err("v1_mod_comment_delete", &e))?
                 .rows_affected,
-            ("guestbook", "approve") => talk::Entity::update_many()
-                .col_expr(talk::Column::Approved, Expr::value(1i16))
-                .col_expr(talk::Column::RejectReason, Expr::value(Option::<String>::None))
-                .col_expr(talk::Column::UpdatedAt, Expr::value(now))
-                .filter(talk::Column::Src.eq("board"))
-                .filter(talk::Column::Id.is_in(body.ids))
-                .exec(db)
-                .await
-                .map_err(|e| envelope::db_err("v1_mod_board_approve", &e))?
-                .rows_affected,
-            ("guestbook", "reject") => talk::Entity::update_many()
-                .col_expr(talk::Column::Approved, Expr::value(2i16))
-                .col_expr(talk::Column::RejectReason, Expr::value(body.reason))
-                .col_expr(talk::Column::UpdatedAt, Expr::value(now))
-                .filter(talk::Column::Src.eq("board"))
-                .filter(talk::Column::Id.is_in(body.ids))
-                .exec(db)
-                .await
-                .map_err(|e| envelope::db_err("v1_mod_board_reject", &e))?
-                .rows_affected,
+            ("guestbook", "approve") => {
+                moderate_guestbook_rows(db, &body.ids, 1i16, None, now).await?
+            }
+            ("guestbook", "reject") => {
+                moderate_guestbook_rows(db, &body.ids, 2i16, body.reason.clone(), now).await?
+            }
             ("guestbook", "delete") => talk::Entity::delete_many()
                 .filter(talk::Column::Src.eq("board"))
                 .filter(talk::Column::Id.is_in(body.ids))
@@ -313,6 +324,86 @@ pub async fn moderation_actions(
         Ok((StatusCode::OK, AffectedResult { affected }))
     })
     .await
+}
+
+async fn moderate_guestbook_rows(
+    db: &sea_orm::DatabaseConnection,
+    ids: &[i32],
+    approved: i16,
+    reason: Option<String>,
+    now: chrono::NaiveDateTime,
+) -> Result<u64, Response> {
+    let txn = db
+        .begin()
+        .await
+        .map_err(|e| envelope::db_err("v1_mod_board_txn", &e))?;
+    let rows = talk::Entity::find()
+        .filter(talk::Column::Src.eq("board"))
+        .filter(talk::Column::Id.is_in(ids.to_vec()))
+        .all(&txn)
+        .await
+        .map_err(|e| envelope::db_err("v1_mod_board_find", &e))?;
+    let res = talk::Entity::update_many()
+        .col_expr(talk::Column::Approved, Expr::value(approved))
+        .col_expr(talk::Column::RejectReason, Expr::value(reason.clone()))
+        .col_expr(talk::Column::UpdatedAt, Expr::value(now))
+        .filter(talk::Column::Src.eq("board"))
+        .filter(talk::Column::Id.is_in(ids.to_vec()))
+        .exec(&txn)
+        .await
+        .map_err(|e| envelope::db_err("v1_mod_board_update", &e))?;
+    for row in &rows {
+        if row.user_id <= 0 || row.approved == approved {
+            continue;
+        }
+        let eff_reason = if approved == 2 {
+            reason.as_deref().or(row.ai_reason.as_deref())
+        } else {
+            None
+        };
+        if let Some((title, body)) =
+            talks::review_notice_text(approved, &talks::talk_brief(&row.content), eff_reason)
+        {
+            let _ = notice::push_notice_checked(
+                &txn,
+                row.user_id,
+                &title,
+                Some(body),
+                Some(format!("/guestbook?lid={}", row.id)),
+            )
+            .await;
+        }
+    }
+    txn.commit()
+        .await
+        .map_err(|e| envelope::db_err("v1_mod_board_commit", &e))?;
+    Ok(res.rows_affected)
+}
+
+async fn notify_approved_comments<C: sea_orm::ConnectionTrait>(
+    db: &C,
+    rows: &[note_comment::Model],
+) {
+    for row in rows {
+        if row.approved == 1 {
+            continue;
+        }
+        let Some(recipient) = row
+            .reply_to_uid
+            .filter(|uid| *uid > 0 && *uid != row.user_id)
+        else {
+            continue;
+        };
+        let brief = talks::talk_brief(&row.content);
+        let _ = notice::push_notice_checked(
+            db,
+            recipient,
+            "收到一条新回复",
+            Some(format!("你的评论收到一条回复：{brief}")),
+            Some(format!("/article/{}#comment-{}", row.note_id, row.id)),
+        )
+        .await;
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -505,18 +596,49 @@ pub async fn create_announcement(
 
     let state_op = Arc::clone(&state);
     run_idempotent(&state.db, ctx, || async move {
-        let db = &state_op.db;
-        let now = now_local();
-        let row = announcement::ActiveModel {
-            title: Set(body.title.trim().to_owned()),
-            content: Set(body.content.trim().to_owned()),
-            created_at: Set(Some(now)),
-            updated_at: Set(Some(now)),
-            ..Default::default()
-        }
-        .insert(db)
+        let txn = state_op
+            .db
+            .begin_with_config(Some(IsolationLevel::Serializable), None)
+            .await
+            .map_err(|e| envelope::db_err("v1_create_announcement_txn", &e))?;
+        let outcome = announcement_actions::apply_current(
+            &txn,
+            AnnouncementIntent {
+                action: AnnouncementAction::Create,
+                target: None,
+                fields: AnnouncementFields {
+                    title: Some(body.title.trim().to_owned()),
+                    content: Some(body.content.trim().to_owned()),
+                },
+            },
+        )
         .await
         .map_err(|e| envelope::db_err("v1_create_announcement", &e))?;
+        let created_id = outcome
+            .state
+            .after
+            .and_then(|a| a.id)
+            .ok_or_else(|| {
+                envelope::err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "announcement_create_missing",
+                    "公告写入后缺少编号",
+                )
+            })?;
+        let row = announcement::Entity::find_by_id(created_id)
+            .one(&txn)
+            .await
+            .map_err(|e| envelope::db_err("v1_create_announcement_read", &e))?
+            .ok_or_else(|| {
+                envelope::err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "announcement_create_missing",
+                    "未能读取新建公告",
+                )
+            })?;
+        txn.commit()
+            .await
+            .map_err(|e| envelope::db_err("v1_create_announcement_commit", &e))?;
         Ok((
             StatusCode::CREATED,
             super::public::AnnouncementItem {
@@ -557,13 +679,39 @@ pub async fn delete_announcements(
 
     let state_op = Arc::clone(&state);
     run_idempotent(&state.db, ctx, || async move {
-        let db = &state_op.db;
-        let res = announcement::Entity::delete_many()
+        let txn = state_op
+            .db
+            .begin_with_config(Some(IsolationLevel::Serializable), None)
+            .await
+            .map_err(|e| envelope::db_err("v1_delete_announcements_txn", &e))?;
+        let existing = announcement::Entity::find()
             .filter(announcement::Column::Id.is_in(body.ids))
-            .exec(db)
+            .all(&txn)
+            .await
+            .map_err(|e| envelope::db_err("v1_delete_announcements_find", &e))?;
+        let mut affected = 0u64;
+        for row in existing {
+            let outcome = announcement_actions::apply_current(
+                &txn,
+                AnnouncementIntent {
+                    action: AnnouncementAction::Delete,
+                    target: Some(AnnouncementTarget {
+                        id: Some(row.id),
+                        title: None,
+                    }),
+                    fields: AnnouncementFields::default(),
+                },
+            )
             .await
             .map_err(|e| envelope::db_err("v1_delete_announcements", &e))?;
-        Ok((StatusCode::OK, AffectedResult { affected: res.rows_affected }))
+            if outcome.changed {
+                affected += 1;
+            }
+        }
+        txn.commit()
+            .await
+            .map_err(|e| envelope::db_err("v1_delete_announcements_commit", &e))?;
+        Ok((StatusCode::OK, AffectedResult { affected }))
     })
     .await
 }
@@ -898,19 +1046,16 @@ pub async fn account_action(
                     .as_deref()
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
-                    .unwrap_or("站务通知");
-                user_notification::ActiveModel {
-                    user_id: Set(target.id),
-                    kind: Set("admin_notice".to_owned()),
-                    title: Set(title.to_owned()),
-                    content: Set(Some(content.to_owned())),
-                    is_read: Set(false),
-                    created_at: Set(now_local()),
-                    ..Default::default()
-                }
-                .insert(db)
-                .await
-                .map_err(|e| envelope::db_err("v1_account_notify", &e))?;
+                    .unwrap_or(notice::DEFAULT_TITLE);
+                notice::push_notice_checked(db, target.id, title, Some(content.to_owned()), None)
+                    .await
+                    .map_err(|msg| {
+                        envelope::err(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "v1_account_notify_failed",
+                            msg,
+                        )
+                    })?;
                 return Ok((
                     StatusCode::OK,
                     AccountActionResult {
@@ -933,10 +1078,23 @@ pub async fn account_action(
             }
         }
 
+        let txn = db
+            .begin()
+            .await
+            .map_err(|e| envelope::db_err("v1_account_txn", &e))?;
         let updated = active
-            .update(db)
+            .update(&txn)
             .await
             .map_err(|e| envelope::db_err("v1_account_update", &e))?;
+        if let Some((notice_title, notice_body)) =
+            account_change_notice(&body.action, &target.role, &updated)
+        {
+            let _ = notice::push_notice_checked(&txn, updated.id, notice_title, Some(notice_body), None)
+                .await;
+        }
+        txn.commit()
+            .await
+            .map_err(|e| envelope::db_err("v1_account_commit", &e))?;
         Ok((
             StatusCode::OK,
             AccountActionResult {
@@ -951,4 +1109,83 @@ pub async fn account_action(
         ))
     })
     .await
+}
+
+fn account_change_notice(
+    action: &str,
+    prev_role: &str,
+    updated: &user::Model,
+) -> Option<(&'static str, String)> {
+    match action {
+        "freeze" => Some((
+            "账号已被冻结",
+            "你的账号已被管理员冻结，当前登录状态已失效。".to_owned(),
+        )),
+        "unfreeze" => Some((
+            "账号已解冻",
+            "管理员已解冻你的账号，请重新登录后使用。".to_owned(),
+        )),
+        "mute" => {
+            let until = updated
+                .muted_until
+                .map(authz::mute_until_text)
+                .unwrap_or_else(|| "暂定".to_owned());
+            Some((
+                "账号已被禁言",
+                format!("你的账号已被管理员禁言（{until}），期间无法发表评论或留言。"),
+            ))
+        }
+        "unmute" => Some((
+            "账号已解除禁言",
+            "管理员已解除对你的禁言限制，现在可以正常发表评论和留言。".to_owned(),
+        )),
+        "set_role" => Some((
+            "账号身份已变更",
+            format!(
+                "管理员已将你的账号身份从「{}」调整为「{}」，请重新登录生效。",
+                authz::role_label(prev_role),
+                authz::role_label(&updated.role)
+            ),
+        )),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_user(role: &str) -> user::Model {
+        user::Model {
+            id: 42,
+            username: "alice".to_owned(),
+            nickname: "Alice".to_owned(),
+            nickname_auto_renamed: 0,
+            avatar: None,
+            password: String::new(),
+            role: role.to_owned(),
+            status: 1,
+            token_version: 0,
+            chat_quota_used: 0,
+            muted_until: None,
+        }
+    }
+
+    #[test]
+    fn account_change_notice_covers_all_mutating_actions() {
+        let u = sample_user("admin");
+        for (act, expected_title) in [
+            ("freeze", "账号已被冻结"),
+            ("unfreeze", "账号已解冻"),
+            ("mute", "账号已被禁言"),
+            ("unmute", "账号已解除禁言"),
+            ("set_role", "账号身份已变更"),
+        ] {
+            let (title, body) = account_change_notice(act, "user", &u)
+                .expect("mutating account action should emit a user notice");
+            assert_eq!(title, expected_title);
+            assert!(!body.is_empty());
+        }
+        assert!(account_change_notice("notify", "user", &u).is_none());
+    }
 }

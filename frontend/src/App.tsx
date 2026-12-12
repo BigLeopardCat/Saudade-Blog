@@ -28,13 +28,24 @@ function App() {
         };
         window.addEventListener('darkmode-change', handleDarkModeChange);
         window.addEventListener('storage', handleStorage);
+        let rafId = 0;
+        const readScrollBucket = () => {
+            const y = window.scrollY || document.documentElement.scrollTop;
+            return y > 500 ? 501 : y > 0 ? 1 : 0;
+        };
+        setScrollHeight(readScrollBucket());
         const handleScroll = () => {
-            const currentScrollHeight = window.scrollY || document.documentElement.scrollTop;
-            setScrollHeight(currentScrollHeight);
+            if (rafId) return;
+            rafId = window.requestAnimationFrame(() => {
+                rafId = 0;
+                const next = readScrollBucket();
+                setScrollHeight(prev => (prev === next ? prev : next));
+            });
         };
 
-        window.addEventListener('scroll', handleScroll);
+        window.addEventListener('scroll', handleScroll, { passive: true });
         return () => {
+            if (rafId) window.cancelAnimationFrame(rafId);
             window.removeEventListener('darkmode-change', handleDarkModeChange);
             window.removeEventListener('storage', handleStorage);
             window.removeEventListener('scroll', handleScroll);

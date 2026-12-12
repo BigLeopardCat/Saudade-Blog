@@ -6,10 +6,10 @@ import {getTalkList} from "../../apis/TalkMethods.tsx";
 const talkSlice = createSlice({
     name: "talks",
     initialState: {
-        talks: []
+        talks: [] as Talk[]
     },
     reducers: {
-        setTalks: (state,action:PayloadAction<[]>) => {
+        setTalks: (state,action:PayloadAction<Talk[]>) => {
             state.talks = action.payload
         }
     }
@@ -19,9 +19,11 @@ const {setTalks} = talkSlice.actions
 const talksReducer = talkSlice.reducer
 
 const fetchTalks = () => {
-    return async (dispatch:Dispatch<PayloadAction<Talk>>) => {
+    return async (dispatch:Dispatch<PayloadAction<Talk[]>>) => {
         getTalkList().then((res) => {
-            dispatch(res.data.data)
+            if (res?.data?.code === 200 && Array.isArray(res.data.data)) {
+                dispatch(setTalks(res.data.data))
+            }
         }).catch((err)=>{
             console.log(err)
         })

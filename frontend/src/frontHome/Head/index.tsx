@@ -2,7 +2,6 @@ import {Avatar, ConfigProvider, Modal, theme as antTheme} from 'antd'
 import './index.sass'
 import {Key, ReactElement, ReactNode, ReactPortal, useEffect, useRef, useState} from "react";
 import {useLocation, useNavigate} from "react-router-dom";
-import {debounce} from 'lodash';
 import {useAutoHideHeader} from './useAutoHideHeader';
 import ScenePicker from "../../components/ScenePicker";
 import SceneIcon from "../../components/SceneIcon";
@@ -114,25 +113,34 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
     // 关闭抽屉菜单（同时收起分类子菜单），所有导航入口共用
     const closePhoneBar = () => { setPhoneBarShow(false); setShowMobileCategory(false); };
 
-    // 定义防抖函数，设置延迟时间为 300 毫秒
-    const startAnimationDebounced = debounce(() => {
-        setShowStatus(true);
-    }, 300);
-
-    // 悬浮宽限期：鼠标短暂离开头像（如滑向按钮、跨过间隙）不立即收回菜单，
-    // 避免"刚移出一点按钮就消失"。重新进入时取消宽限计时。
+    // 悬浮延迟展开与离开宽限期：用 ref 持有计时器，避免重渲染重建防抖函数及卸载泄漏
+    const hoverEnterTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const hoverLeaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(() => {
+        return () => {
+            if (hoverEnterTimer.current) clearTimeout(hoverEnterTimer.current);
+            if (hoverLeaveTimer.current) clearTimeout(hoverLeaveTimer.current);
+        };
+    }, []);
 
     const handleMouseEnter = () => {
         if (hoverLeaveTimer.current) {
             clearTimeout(hoverLeaveTimer.current);
             hoverLeaveTimer.current = null;
         }
-        startAnimationDebounced();
+        if (hoverEnterTimer.current) clearTimeout(hoverEnterTimer.current);
+        hoverEnterTimer.current = setTimeout(() => {
+            setShowStatus(true);
+        }, 300);
         setIsHovered(true);
     };
 
     const handleMouseLeave = () => {
+        if (hoverEnterTimer.current) {
+            clearTimeout(hoverEnterTimer.current);
+            hoverEnterTimer.current = null;
+        }
         if (hoverLeaveTimer.current) clearTimeout(hoverLeaveTimer.current);
         hoverLeaveTimer.current = setTimeout(() => {
             setShowStatus(false);

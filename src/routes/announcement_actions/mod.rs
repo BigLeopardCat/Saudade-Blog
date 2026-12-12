@@ -104,7 +104,7 @@ pub(super) fn validate_creation(intent: &Intent) -> Result<(), sea_orm::DbErr> {
 }
 
 /// Direct administrator forms use the same transaction logic without a separate proposal.
-pub(super) async fn apply_current<C: ConnectionTrait>(
+pub(crate) async fn apply_current<C: ConnectionTrait>(
     db: &C,
     intent: Intent,
 ) -> Result<Outcome, sea_orm::DbErr> {
