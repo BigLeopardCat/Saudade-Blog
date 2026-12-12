@@ -46,7 +46,7 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Migration manifest self-test & apply PG migrations (including 0040_api_idempotency.sql)
+      - name: Migration manifest self-test & apply PG migrations (including 0042_api_idempotency.sql)
         env:
           PSQL_BIN: docker exec -i ${{ job.services.postgres.id }} psql -U postgres
         run: |

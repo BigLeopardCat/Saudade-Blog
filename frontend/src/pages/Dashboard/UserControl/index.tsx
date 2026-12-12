@@ -101,14 +101,14 @@ const UserControl = () => {
                     rows={3}
                     size="large"
                     onChange={handleChange}
-                    value={webInfo[id]}
+                    value={webInfo[id] == null ? '' : String(webInfo[id])}
                 />
             ) : (
                 <Input
                     id={id}
                     size="large"
                     onChange={handleChange}
-                    value={webInfo[id]}
+                    value={webInfo[id] == null ? '' : String(webInfo[id])}
                 />
             )}
             {extra?.hint && (

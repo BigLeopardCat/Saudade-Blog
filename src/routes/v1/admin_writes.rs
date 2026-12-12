@@ -989,7 +989,11 @@ pub async fn account_action(
                         "无权冻结或解冻该目标账号",
                     ));
                 }
-                let next_status = if body.action == "freeze" { 0i16 } else { 1i16 };
+                let next_status = if body.action == "freeze" {
+                    authz::STATUS_FROZEN
+                } else {
+                    authz::STATUS_ACTIVE
+                };
                 active.status = Set(next_status);
                 if body.action == "freeze" {
                     active.token_version = Set(target.token_version + 1);
@@ -1174,7 +1178,7 @@ mod tests {
             avatar: None,
             password: String::new(),
             role: role.to_owned(),
-            status: 1,
+            status: authz::STATUS_ACTIVE,
             token_version: 0,
             chat_quota_used: 0,
             muted_until: None,
@@ -1229,7 +1233,7 @@ mod tests {
         db.query_one(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             "INSERT INTO \"user\" (username, nickname, password, role, status, token_version) \
-             VALUES ($1, $1, 'fixture', $2, 1, 0) RETURNING id",
+             VALUES ($1, $1, 'fixture', $2, 0, 0) RETURNING id",
             vec![name.into(), role.into()],
         ))
         .await
@@ -1423,6 +1427,54 @@ mod tests {
         .await;
         assert_eq!(st_mute, StatusCode::OK, "body={body_mute}");
 
+        // Freeze sets STATUS_FROZEN (1) and blocks the target's JWT; unfreeze restores STATUS_ACTIVE (0).
+        let (st_freeze, body_freeze) = response_json(
+            account_action(
+                State(Arc::clone(&state)),
+                bearer_headers(admin_id, "admin", None),
+                Path(author_id),
+                Json(AccountActionBody {
+                    action: "freeze".to_owned(),
+                    role: None,
+                    duration_hours: None,
+                    title: None,
+                    content: None,
+                }),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st_freeze, StatusCode::OK, "body={body_freeze}");
+        assert_eq!(
+            body_freeze["data"]["status"].as_i64(),
+            Some(i64::from(authz::STATUS_FROZEN))
+        );
+        let frozen_check =
+            super::auth::require_user(&state.db, &bearer_headers(author_id, "user", None)).await;
+        assert!(frozen_check.is_err(), "frozen account JWT must be rejected");
+
+        let (st_unfreeze, body_unfreeze) = response_json(
+            account_action(
+                State(Arc::clone(&state)),
+                bearer_headers(admin_id, "admin", None),
+                Path(author_id),
+                Json(AccountActionBody {
+                    action: "unfreeze".to_owned(),
+                    role: None,
+                    duration_hours: None,
+                    title: None,
+                    content: None,
+                }),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st_unfreeze, StatusCode::OK, "body={body_unfreeze}");
+        assert_eq!(
+            body_unfreeze["data"]["status"].as_i64(),
+            Some(i64::from(authz::STATUS_ACTIVE))
+        );
+
         let notices = user_notification::Entity::find()
             .filter(user_notification::Column::UserId.eq(author_id))
             .all(&state.db)
@@ -1434,6 +1486,8 @@ mod tests {
             .any(|n| n.link.as_deref() == Some(format!("/guestbook?lid={lantern_id}").as_str())));
         assert!(notices.iter().any(|n| n.title == "站务测试"));
         assert!(notices.iter().any(|n| n.title == "账号已被禁言"));
+        assert!(notices.iter().any(|n| n.title == "账号已被冻结"));
+        assert!(notices.iter().any(|n| n.title == "账号已解冻"));
 
         // Cleanup test records.
         let _ = talk::Entity::delete_by_id(lantern_id).exec(&state.db).await;
