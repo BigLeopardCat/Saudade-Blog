@@ -19,14 +19,10 @@ async fn native_actions_require_authentication_before_reading_or_writing() {
     for path in [
         "/api/protect/gallery/transfers/prepare",
         "/api/protect/gallery/transfers",
-        "/api/protected/category-actions/prepare",
         "/api/protected/category-actions",
-        "/api/protected/tag-actions/prepare",
         "/api/protected/tag-actions",
-        "/api/protected/announcement-actions/prepare",
         "/api/protected/announcement-actions",
         "/api/protected/announcement-operations",
-        "/api/protected/notice-actions/prepare",
         "/api/protected/notice-actions",
     ] {
         let response = app

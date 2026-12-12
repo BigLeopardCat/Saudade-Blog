@@ -365,7 +365,6 @@ async fn postgres_plans_conflicts_policies_and_legacy_effects_are_atomic() {
     // Every account write route uses the administrator middleware.
     use axum::{body::Body, http::Request};
     for path in [
-        "/api/protected/account-actions/prepare",
         "/api/protected/account-actions",
         "/api/temp-users/2/status",
         "/api/temp-users/2/mute",
@@ -405,34 +404,9 @@ async fn postgres_plans_conflicts_policies_and_legacy_effects_are_atomic() {
             .status,
         0
     );
-    // Exercise authorized prepare and execute through the complete Router, not a handler-only harness.
+    // Exercise execute through the complete Router using a prepared version.
     use http_body_util::BodyExt;
-    let app = crate::routes::create_router(state(scoped_db(&ctx.url, &ctx.schema).await));
-    let body = serde_json::to_vec(&unfreeze).unwrap();
-    let response = app
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/protected/account-actions/prepare")
-                .header("content-type", "application/json")
-                .header(
-                    "authorization",
-                    format!("Bearer {}", crate::auth_jwt::create_token(1, "user", 0)),
-                )
-                .body(Body::from(body))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), axum::http::StatusCode::OK);
-    let result: serde_json::Value =
-        serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
-    assert_eq!(result["code"], 200);
-    let version = result["data"]["plan"]["version"].as_str().unwrap();
-    assert_eq!(
-        result["data"]["intent"],
-        serde_json::to_value(&unfreeze).unwrap()
-    );
+    let version = prepared(&ctx, 1, &unfreeze).await.version;
     let app = crate::routes::create_router(state(scoped_db(&ctx.url, &ctx.schema).await));
     let response = app
         .oneshot(

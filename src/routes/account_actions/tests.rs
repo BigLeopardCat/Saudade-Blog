@@ -123,7 +123,6 @@ async fn complete_router_requires_administrator_for_both_new_endpoints() {
     // Fixed test-only key, matching the repository's API fixture convention.
     std::env::set_var("JWT_SECRET", "test-secret-not-used-for-anything-real");
     for path in [
-        "/api/protected/account-actions/prepare",
         "/api/protected/account-actions",
     ] {
         let app = crate::routes::create_router(state(

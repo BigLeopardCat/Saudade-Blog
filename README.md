@@ -18,6 +18,14 @@
 
 核心博客可独立部署。Agent、AI 审核、生图、R2 和 IoT 按需要接入。[可选能力](docs/architecture.md#可选能力)
 
+### v2 统一 `/api/v1/*` 契约与 Agent 协同
+
+在 `v2` 分支中，博客后端作为统一的 **Rust BFF** 为 [Saudade Blog Agent v2](https://github.com/BigLeopardCat/saudade-blog-agent) 提供标准化接口面（契约见 [v2-api-contract.md](docs/v2-api-contract.md)）：
+
+- **统一信封与聚合读取**：`/api/v1/public/{articles,site-overview}`、`/api/v1/me/*`、`/api/v1/admin/*`，单跳返回结构化卡片数据与 Markdown 目录。
+- **标准 HTTP 幂等写**：基于数据库迁移 [0040_api_idempotency.sql](scripts/migration/pg/0040_api_idempotency.sql) 与 `Idempotency-Key` 保护所有用户及管理员写操作，取代旧版 `*-actions/prepare` 两阶段接口。
+- **精简 SSE 代理与 RAG Webhook**：`/api/v1/chat/stream` 与 `/api/v1/chat/approval` 直接透传 LangGraph v2 原生流式与三级 HITL 事件；文章新建、更新、删除与上架/下架同步推送 HMAC-SHA256 签名事件至 Agent 完成增量 RAG 失效。
+
 ## 安装与发布验证
 
 从 [最新发行版](https://github.com/BigLeopardCat/Saudade-Blog/releases/latest) 获取 Linux amd64 容器归档或原生安装包。按[预构建安装指南](deploy/prebuilt.md)校验 SHA256SUMS，再按 manifest 固定的版本安装。容器安装需要 Docker Engine 与 Docker Compose 2.30+。
