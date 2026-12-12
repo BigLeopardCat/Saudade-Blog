@@ -301,10 +301,14 @@ pub async fn moderation_actions(
                 .map_err(|e| envelope::db_err("v1_mod_comment_delete", &e))?
                 .rows_affected,
             ("guestbook", "approve") => {
-                moderate_guestbook_rows(db, &body.ids, 1i16, None, now).await?
+                moderate_guestbook_rows(db, &body.ids, 1i16, None, now)
+                    .await
+                    .map_err(|resp| *resp)?
             }
             ("guestbook", "reject") => {
-                moderate_guestbook_rows(db, &body.ids, 2i16, body.reason.clone(), now).await?
+                moderate_guestbook_rows(db, &body.ids, 2i16, body.reason.clone(), now)
+                    .await
+                    .map_err(|resp| *resp)?
             }
             ("guestbook", "delete") => talk::Entity::delete_many()
                 .filter(talk::Column::Src.eq("board"))
@@ -332,17 +336,17 @@ async fn moderate_guestbook_rows(
     approved: i16,
     reason: Option<String>,
     now: chrono::NaiveDateTime,
-) -> Result<u64, Response> {
+) -> Result<u64, Box<Response>> {
     let txn = db
         .begin()
         .await
-        .map_err(|e| envelope::db_err("v1_mod_board_txn", &e))?;
+        .map_err(|e| Box::new(envelope::db_err("v1_mod_board_txn", &e)))?;
     let rows = talk::Entity::find()
         .filter(talk::Column::Src.eq("board"))
         .filter(talk::Column::Id.is_in(ids.to_vec()))
         .all(&txn)
         .await
-        .map_err(|e| envelope::db_err("v1_mod_board_find", &e))?;
+        .map_err(|e| Box::new(envelope::db_err("v1_mod_board_find", &e)))?;
     let res = talk::Entity::update_many()
         .col_expr(talk::Column::Approved, Expr::value(approved))
         .col_expr(talk::Column::RejectReason, Expr::value(reason.clone()))
@@ -351,7 +355,7 @@ async fn moderate_guestbook_rows(
         .filter(talk::Column::Id.is_in(ids.to_vec()))
         .exec(&txn)
         .await
-        .map_err(|e| envelope::db_err("v1_mod_board_update", &e))?;
+        .map_err(|e| Box::new(envelope::db_err("v1_mod_board_update", &e)))?;
     for row in &rows {
         if row.user_id <= 0 || row.approved == approved {
             continue;
@@ -376,7 +380,7 @@ async fn moderate_guestbook_rows(
     }
     txn.commit()
         .await
-        .map_err(|e| envelope::db_err("v1_mod_board_commit", &e))?;
+        .map_err(|e| Box::new(envelope::db_err("v1_mod_board_commit", &e)))?;
     Ok(res.rows_affected)
 }
 
