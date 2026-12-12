@@ -1,27 +1,22 @@
-# 仓库协作规则
+# 仓库协作规则（v2 双仓联动主线）
 
-本文件供各编码助手和会话共享；具体开发、测试和提交约定见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+本文件供人类开发者与各 AI 编码助手共享。v2 后端重构目标与接口规范见 [docs/v2-backend-plan.md](docs/v2-backend-plan.md) 和 [ROADMAP.md](ROADMAP.md)。
 
-## 工作区与交接
+## 1. v2 后端核心纪律
 
-- 改代码、切分支或发布前，核对仓库根、当前分支、本地改动及相关工作树。
-- 优先采用用户指定的提交或配套 PR，否则从更新后的 `origin/cn_sora_blog` 开始。分支名描述任务，前缀自定。现有检出安全可用时可以复用，需要隔离时再创建工作树。
-- 只暂存本任务文件。保留其他会话改动，避免覆盖本地编辑、改写共享分支或更改全局 Git 配置。
-- 按需清理工作树。交付后释放本任务的临时检出，可以批量移除确认闲置的干净工作树。先核对进程、未提交文件、忽略文件和独有提交。需要保留的提交先留分支或归档引用，无法确认归属或归档完整性时保留工作树。
-- 推送或发布前核对远端更新。修复以用户可见行为和失败路径验收，优先复用已有契约和测试。清理与改动相邻的过时说明，保留权限、事务和协议约束。
-- 交接说明改动、验证结果和未验证事项。涉及跨仓、合并或部署时附上对应 PR、已合并提交、配套版本及实际部署状态。
+- **统一 `/api/v1/` 资源接口**：网页前端与 Agent 共用同一套清晰 REST API（`/api/v1/public/*`、`/api/v1/me/*`、`/api/v1/admin/*`、`/api/v1/internal/*`），严禁新增 Agent 专供的平行读接口或 `*-actions/prepare` 两阶段路由。
+- **聚合读减少 N+1 往返**：文章列表与搜索默认一次返回分类、标签、浏览/点赞/收藏统计与简短摘要。
+- **标准幂等与安全边界**：写操作统一通过通用 `Idempotency-Key` 中间件 + RBAC 鉴权 + 乐观锁保障安全，替代碎片化的定制事务路由。
+- **事件驱动 RAG 同步**：文章变更后异步推送轻量 Webhook 给 Agent 增量重建索引，不再全表跑 `sha256` 导出。
+- **状态单一真源**：Rust 仅保存业务数据与展示用聊天记录（`conversation` / `chat_message`），不复制 Agent 执行态与 HITL 挂起态（单一归属 LangGraph `PostgresSaver`）。
 
-## 跨仓边界
+## 2. 代码质量与验证环境
 
-- 本仓维护 Rust、博客前端及宿主 API；Agent 是独立 Git 仓库，按它自己的 AGENTS.md 和 CONTRIBUTING.md 工作。
-- 看板娘源码在 Agent 仓的 `frontend/public/live2d-widgets` 和 `frontend/public/live2d_model`；本仓副本由 `frontend/widget.lock.json` 拉取，不直接编辑。
-- SSE、身份委托、确认、任务控制或客户端操作改变时，同时核对 Rust、Python 和组件；配套 PR 写明兼容与发布顺序。
-- 组件锁只固定前端子树；Agent 的 `.github/host-contract.json` 固定宿主测试源码，两者用途不同。没有相关契约或资源变化时，不为追赶 HEAD 更新锁文件。
-- 锁文件只引用已推送、可取回的完整提交与真实子树哈希。`fetch:widget` 先于 `vendor:live2d`。
+- Rust 新代码遵循 `cargo fmt --check` 与 `cargo clippy --all-targets -- -D warnings`，使用标准 HTTP 状态码与统一响应结构。
+- **生产服务器资源保护**：维护机同时是生产服务器，严禁在本机跑 `vite build`、`cargo build --release`、`cargo clean` 或全量 Rust 编译/测试；本地仅做有界定向检查，完整编译和测试交给 CI。
+- 开发工作树不是生产发布目录；凭据留在私有运行配置，严禁入 Git。
 
-## 验证与运行环境
+## 3. 分支与跨仓协作
 
-- 维护者的工作机同时是生产服务器。不在该机运行 `vite build`、`cargo build --release`、`cargo clean` 或全量 Rust 编译/测试；完整构建交给 CI，选择有资源边界的定向检查。
-- 开发工作树不是生产发布目录；不能因本地 HEAD 或 CI 绿灯推断已上线。分别核对前端 build-info、后端二进制产物出处及 Agent `/version`。
-- 开发与 CI 使用独立配置和可丢弃数据库；普通验证不调用付费模型、不向生产写入。
-- 运行账号只读代码、写自己的状态；部署账号负责发布。凭据留在私有运行配置，权限与发布流程见 [部署与运维](docs/deployment-and-ops.md) 和 [账号隔离](deploy/service-isolation.md)。
+- `v0.3-prod-frozen` 为线上冻结基线；v2 改造统一基于 `v2` 分支推进，与 `saudade-blog-agent` 的 `v2` 分支保持契约联动。
+- 功能分支合并后立即删除，临时 `git worktree` 交付即清。
