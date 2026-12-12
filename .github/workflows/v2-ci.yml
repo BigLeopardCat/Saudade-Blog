@@ -69,13 +69,15 @@ jobs:
       - name: Clippy on lib (strict #![deny] enforced inside src/routes/v1/)
         run: cargo clippy --lib
 
-      - name: Unit & PostgreSQL tests (lib)
+      - name: Unit & PostgreSQL tests (lib + v1 HTTP router)
         env:
           TEST_PG_URL: postgres://postgres:ci-root-pw@127.0.0.1:5432/saudade_blog
           JWT_SECRET: isolated-ci-consistency-test-secret
           AGENT_ASSERTION_SECRET: isolated-ci-assertion-key-at-least-32-bytes
           BLOG_DELEGATION_SECRET: isolated-ci-delegation-key-at-least-32-bytes
-        run: cargo test --lib
+        run: |
+          cargo test --lib
+          cargo test --test v1_api_pg
 
   frontend-check:
     runs-on: ubuntu-latest

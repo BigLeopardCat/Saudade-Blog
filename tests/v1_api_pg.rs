@@ -1,0 +1,362 @@
+//! End-to-end HTTP integration tests for the mounted `/api/v1/*` router against real PostgreSQL.
+use axum::{
+    body::{to_bytes, Body},
+    http::Request,
+    Router,
+};
+use saudade_blog::{
+    auth_jwt::create_token, create_router, rate_limiter::LoginRateLimiter, risk::PostRateLimiter,
+    AppState,
+};
+use sea_orm::{ConnectionTrait, Database, DatabaseConnection, DbBackend, Statement};
+use serde_json::{json, Value};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+async fn call_v1(
+    app: &Router,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    idem_key: Option<&str>,
+    body: Option<Value>,
+) -> (u16, Value) {
+    let mut req = Request::builder().method(method).uri(path);
+    if let Some(t) = token {
+        req = req.header("authorization", format!("Bearer {t}"));
+    }
+    if let Some(k) = idem_key {
+        req = req.header("idempotency-key", k);
+    }
+    let body = match body {
+        Some(v) => {
+            req = req.header("content-type", "application/json");
+            Body::from(v.to_string())
+        }
+        None => Body::empty(),
+    };
+    let resp = app.clone().oneshot(req.body(body).unwrap()).await.unwrap();
+    let status = resp.status().as_u16();
+    let bytes = to_bytes(resp.into_body(), 1_000_000).await.unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+async fn create_account(db: &DatabaseConnection, role: &str) -> (i32, String) {
+    let name = format!("v1it_{}", Uuid::new_v4().simple());
+    let row = db
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "INSERT INTO \"user\" (username, nickname, password, role, status, token_version) \
+             VALUES ($1, $1, 'fixture', $2, 0, 0) RETURNING id",
+            [name.into(), role.into()],
+        ))
+        .await
+        .unwrap()
+        .unwrap();
+    let id: i32 = row.try_get("", "id").unwrap();
+    (id, create_token(id, role, 0))
+}
+
+async fn insert_note(
+    db: &DatabaseConnection,
+    uid: i32,
+    title: &str,
+    is_public: bool,
+    status: &str,
+) -> i32 {
+    let row = db
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "INSERT INTO note (title, content, description, is_top, status, user_id, is_public, created_at, updated_at) \
+             VALUES ($1, '# Intro\nRust async guide body', 'desc', 0, $2, $3, $4, localtimestamp, localtimestamp) RETURNING id",
+            [title.into(), status.into(), uid.into(), is_public.into()],
+        ))
+        .await
+        .unwrap()
+        .unwrap();
+    row.try_get("", "id").unwrap()
+}
+
+#[tokio::test]
+async fn postgres_v1_router_public_me_admin_diagnostics_reports_and_idempotency() {
+    let Ok(url) = std::env::var("TEST_PG_URL") else {
+        eprintln!("skipped: set TEST_PG_URL to a disposable database");
+        return;
+    };
+    let db = Database::connect(&url).await.unwrap();
+    let app = create_router(AppState {
+        db: Database::connect(&url).await.unwrap(),
+        rate_limiter: LoginRateLimiter::new(60, 60, 60),
+        post_limiter: PostRateLimiter::default(),
+        report_limiter: LoginRateLimiter::new(120, 60, 60),
+    });
+
+    let (admin_id, admin_tok) = create_account(&db, "admin").await;
+    let (user_id, user_tok) = create_account(&db, "user").await;
+    let pub_title = format!("v1_pub_{}", Uuid::new_v4().simple());
+    let priv_title = format!("v1_priv_{}", Uuid::new_v4().simple());
+    let pub_id = insert_note(&db, admin_id, &pub_title, true, "public").await;
+    let priv_id = insert_note(&db, admin_id, &priv_title, false, "draft").await;
+
+    // 1. Public aggregated reads expose published notes and hide drafts.
+    let (st, body) = call_v1(
+        &app,
+        "GET",
+        &format!("/api/v1/public/articles?q={pub_title}"),
+        None,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, 200, "body={body}");
+    assert_eq!(body["data"].as_array().unwrap().len(), 1);
+    assert_eq!(body["data"][0]["id"].as_i64(), Some(i64::from(pub_id)));
+
+    let (st, detail) = call_v1(
+        &app,
+        "GET",
+        &format!("/api/v1/public/articles/{pub_id}"),
+        None,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, 200, "detail={detail}");
+    assert_eq!(detail["data"]["headings"][0]["title"], "Intro");
+
+    let (st, _) = call_v1(
+        &app,
+        "GET",
+        &format!("/api/v1/public/articles/{priv_id}"),
+        None,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, 404);
+
+    let (st, overview) = call_v1(&app, "GET", "/api/v1/public/site-overview", None, None, None).await;
+    assert_eq!(st, 200, "overview={overview}");
+
+    // 2. Personal domain enforces authentication and supports favorites + inbox.
+    let (st, _) = call_v1(&app, "GET", "/api/v1/me/inbox", None, None, None).await;
+    assert_eq!(st, 401);
+
+    let (st, fav) = call_v1(
+        &app,
+        "POST",
+        &format!("/api/v1/me/favorites/{pub_id}"),
+        Some(&user_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, 200, "fav={fav}");
+    assert_eq!(fav["data"]["favorited"], Value::Bool(true));
+
+    let (st, act) = call_v1(
+        &app,
+        "GET",
+        "/api/v1/me/activity?kind=favorites",
+        Some(&user_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, 200, "act={act}");
+    assert!(act["data"]["favorites"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["article_id"].as_i64() == Some(i64::from(pub_id))));
+
+    let (st, unfav) = call_v1(
+        &app,
+        "DELETE",
+        &format!("/api/v1/me/favorites/{pub_id}"),
+        Some(&user_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, 200, "unfav={unfav}");
+
+    // 3. Admin reads, diagnostics, and multi-kind reports enforce admin RBAC.
+    for path in [
+        "/api/v1/admin/overview",
+        "/api/v1/admin/diagnostics",
+        "/api/v1/admin/reports?kind=users",
+        "/api/v1/admin/reports?kind=notes",
+        "/api/v1/admin/reports?kind=week",
+    ] {
+        let (st_forbid, _) = call_v1(&app, "GET", path, Some(&user_tok), None, None).await;
+        assert_eq!(st_forbid, 403, "non-admin must be blocked on {path}");
+        let (st_ok, payload) = call_v1(&app, "GET", path, Some(&admin_tok), None, None).await;
+        assert_eq!(st_ok, 200, "path={path} payload={payload}");
+    }
+
+    let (st_diag, diag) = call_v1(
+        &app,
+        "GET",
+        "/api/v1/admin/diagnostics",
+        Some(&admin_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st_diag, 200);
+    assert_eq!(diag["data"]["scope"], "blog_host");
+    assert!(diag["data"]["host"]["cpuCount"].as_u64().unwrap_or(0) >= 1);
+
+    let (st_bad_kind, _) = call_v1(
+        &app,
+        "GET",
+        "/api/v1/admin/reports?kind=unknown",
+        Some(&admin_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st_bad_kind, 400);
+
+    // 4. Idempotency-Key replay (same payload) vs 409 Conflict (mismatched payload).
+    let idem = format!("v1it-todo-{}", Uuid::new_v4().simple());
+    let (st1, todo1) = call_v1(
+        &app,
+        "POST",
+        "/api/v1/admin/todos",
+        Some(&admin_tok),
+        Some(&idem),
+        Some(json!({"text": "回归测试待办"})),
+    )
+    .await;
+    assert_eq!(st1, 201, "todo1={todo1}");
+    let todo_id = todo1["data"]["id"].as_i64().unwrap() as i32;
+
+    let (st2, todo2) = call_v1(
+        &app,
+        "POST",
+        "/api/v1/admin/todos",
+        Some(&admin_tok),
+        Some(&idem),
+        Some(json!({"text": "回归测试待办"})),
+    )
+    .await;
+    assert_eq!(st2, 201);
+    assert_eq!(todo2["data"]["id"].as_i64(), Some(i64::from(todo_id)));
+    assert_eq!(todo2["meta"]["idempotent_replay"], Value::Bool(true));
+
+    let (st_conflict, conflict_body) = call_v1(
+        &app,
+        "POST",
+        "/api/v1/admin/todos",
+        Some(&admin_tok),
+        Some(&idem),
+        Some(json!({"text": "篡改后的不同内容"})),
+    )
+    .await;
+    assert_eq!(st_conflict, 409, "conflict={conflict_body}");
+
+    // 5. set_tags updates both note_tag rows and note.tags projection atomically.
+    let tag_name = format!("v1tag_{}", &Uuid::new_v4().simple().to_string()[..8]);
+    let (st_tag, tag_body) = call_v1(
+        &app,
+        "POST",
+        "/api/v1/admin/taxonomy/tag",
+        Some(&admin_tok),
+        None,
+        Some(json!({"name": tag_name})),
+    )
+    .await;
+    assert_eq!(st_tag, 201, "tag_body={tag_body}");
+    let tag_id = tag_body["data"]["id"].as_i64().unwrap() as i32;
+
+    let (st_set, set_body) = call_v1(
+        &app,
+        "POST",
+        "/api/v1/admin/articles/actions",
+        Some(&admin_tok),
+        None,
+        Some(json!({"action": "set_tags", "article_ids": [pub_id], "tags": [tag_name]})),
+    )
+    .await;
+    assert_eq!(st_set, 200, "set_body={set_body}");
+    let projected: Option<String> = db
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT tags FROM note WHERE id = $1",
+            [pub_id.into()],
+        ))
+        .await
+        .unwrap()
+        .unwrap()
+        .try_get("", "tags")
+        .unwrap();
+    assert_eq!(projected.as_deref(), Some(tag_id.to_string().as_str()));
+
+    // 6. Chat stream requires login and rejects empty messages.
+    let (st_chat_unauth, _) = call_v1(
+        &app,
+        "POST",
+        "/api/v1/chat/stream",
+        None,
+        None,
+        Some(json!({"message": "hi"})),
+    )
+    .await;
+    assert_eq!(st_chat_unauth, 401);
+    let (st_chat_empty, _) = call_v1(
+        &app,
+        "POST",
+        "/api/v1/chat/stream",
+        Some(&user_tok),
+        None,
+        Some(json!({"message": "   "})),
+    )
+    .await;
+    assert_eq!(st_chat_empty, 400);
+
+    // Cleanup all test fixtures.
+    let _ = db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM api_idempotency_key WHERE actor_id = $1",
+            [admin_id.into()],
+        ))
+        .await;
+    let _ = db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM dashboard_todo WHERE id = $1",
+            [todo_id.into()],
+        ))
+        .await;
+    let _ = db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM note_tag WHERE note_id IN ($1, $2)",
+            [pub_id.into(), priv_id.into()],
+        ))
+        .await;
+    let _ = db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM note WHERE id IN ($1, $2)",
+            [pub_id.into(), priv_id.into()],
+        ))
+        .await;
+    let _ = db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM tag_one WHERE id = $1",
+            [tag_id.into()],
+        ))
+        .await;
+    let _ = db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM \"user\" WHERE id IN ($1, $2)",
+            [admin_id.into(), user_id.into()],
+        ))
+        .await;
+}

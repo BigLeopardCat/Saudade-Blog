@@ -473,3 +473,98 @@ pub async fn list_announcements(
         Err(e) => envelope::db_err("v1_admin_announcements", &e),
     }
 }
+
+/// `GET /api/v1/admin/diagnostics` — Blog host CPU/memory/disk/uptime & service readiness.
+pub async fn diagnostics(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+    if let Err(resp) = require_admin(&state.db, &headers).await {
+        return *resp;
+    }
+    match crate::routes::diagnostics::collect(&state).await {
+        Ok(snapshot) => {
+            let mut resp = envelope::ok(snapshot);
+            resp.headers_mut().insert(
+                axum::http::header::CACHE_CONTROL,
+                axum::http::HeaderValue::from_static("no-store"),
+            );
+            resp
+        }
+        Err((status, reason)) => envelope::err(status, reason, "服务器诊断指标暂不可用，请稍后重试"),
+    }
+}
+
+#[derive(Default, Deserialize)]
+pub struct ReportQuery {
+    pub kind: Option<String>,
+    pub limit: Option<usize>,
+}
+
+/// `GET /api/v1/admin/reports?kind=users|notes|daily|week|month|year&limit=N`
+pub async fn reports(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(query): Query<ReportQuery>,
+) -> Response {
+    if let Err(resp) = require_admin(&state.db, &headers).await {
+        return *resp;
+    }
+    let kind = query
+        .kind
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("notes")
+        .to_ascii_lowercase();
+    match kind.as_str() {
+        "users" => {
+            let axum::Json(res) = crate::routes::stats::user_stats(State(Arc::clone(&state))).await;
+            if res.code == 200 {
+                envelope::ok(res.data)
+            } else {
+                envelope::err(
+                    axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                    "report_unavailable",
+                    res.message,
+                )
+            }
+        }
+        "notes" | "daily" => {
+            let axum::Json(res) =
+                crate::routes::note_stats::note_report(State(Arc::clone(&state))).await;
+            if res.code == 200 {
+                envelope::ok(res.data)
+            } else {
+                envelope::err(
+                    axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                    "report_unavailable",
+                    res.message,
+                )
+            }
+        }
+        "week" | "month" | "year" => {
+            let mut params = HashMap::new();
+            params.insert("kind".to_owned(), kind);
+            if let Some(limit) = query.limit {
+                params.insert("limit".to_owned(), limit.to_string());
+            }
+            let axum::Json(res) = crate::routes::note_stats::note_period_report(
+                State(Arc::clone(&state)),
+                Query(params),
+            )
+            .await;
+            if res.code == 200 {
+                envelope::ok(res.data)
+            } else {
+                envelope::err(
+                    axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                    "report_unavailable",
+                    res.message,
+                )
+            }
+        }
+        _ => envelope::err(
+            axum::http::StatusCode::BAD_REQUEST,
+            "invalid_report_kind",
+            "报表类型仅支持 users、notes、daily、week、month、year",
+        ),
+    }
+}

@@ -65,6 +65,8 @@
 
 ### 聚合读（Tier 0）
 - `GET /api/v1/admin/overview?days=7`：站点总览（文章数/公开数/草稿数、近 N 日访问与点赞、待审核评论/留言数、账号总数、未完成待办数）
+- `GET /api/v1/admin/diagnostics`：博客宿主服务器指标（CPU/负载/内存/磁盘/运行时长）与 `blog` / `database` / `agent` 服务健康状态
+- `GET /api/v1/admin/reports?kind=users|notes|daily|week|month|year&limit=12`：用户活跃明细、文章累计排行与近 30 天日趋势、自然周/月/年分期报表
 - `GET /api/v1/admin/articles?q=&status=&category_id=&page=1&page_size=20`：含私密与草稿的聚合文章列表
 - `GET /api/v1/admin/moderation?resource=comment|guestbook&status=pending|approved|rejected&limit=20`
 - `GET /api/v1/admin/accounts?q=&role=&status=&limit=20`

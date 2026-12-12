@@ -33,7 +33,7 @@ struct Service {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Diagnostics {
+pub(crate) struct Diagnostics {
     schema_version: u8,
     observed_at: String,
     scope: &'static str,
@@ -98,12 +98,12 @@ async fn agent_state(endpoint: Option<String>) -> ServiceState {
     }
 }
 
-pub(super) async fn read(State(state): State<Arc<AppState>>) -> Response {
+pub(crate) async fn collect(state: &AppState) -> Result<Diagnostics, (StatusCode, &'static str)> {
     static SLOTS: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(1)));
-    let permit = match SLOTS.clone().try_acquire_owned() {
-        Ok(permit) => permit,
-        Err(_) => return failure(StatusCode::SERVICE_UNAVAILABLE, "diagnostics_busy"),
-    };
+    let permit = SLOTS
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "diagnostics_busy"))?;
     let host = tokio::task::spawn_blocking(move || {
         // Keep admission until the worker exits, including after an HTTP disconnect.
         let _permit = permit;
@@ -111,12 +111,12 @@ pub(super) async fn read(State(state): State<Arc<AppState>>) -> Response {
     });
     let host = match tokio::time::timeout(Duration::from_secs(2), host).await {
         Ok(Ok(Ok(value))) => value,
-        _ => return failure(StatusCode::SERVICE_UNAVAILABLE, "measurements_unavailable"),
+        _ => return Err((StatusCode::SERVICE_UNAVAILABLE, "measurements_unavailable")),
     };
     let configured_agent = std::env::var("AGENT_URL").ok();
     let agent_endpoint = crate::ai_services::agent_ready_endpoint(configured_agent.as_deref());
-    let (database, agent) = tokio::join!(database_state(&state), agent_state(agent_endpoint));
-    let result = Diagnostics {
+    let (database, agent) = tokio::join!(database_state(state), agent_state(agent_endpoint));
+    Ok(Diagnostics {
         schema_version: 1,
         observed_at: chrono::Utc::now().to_rfc3339(),
         scope: "blog_host",
@@ -135,12 +135,18 @@ pub(super) async fn read(State(state): State<Arc<AppState>>) -> Response {
                 state: agent,
             },
         ],
-    };
-    (
-        [(header::CACHE_CONTROL, "no-store")],
-        Json(crate::utils::ApiResponse::success(result)),
-    )
-        .into_response()
+    })
+}
+
+pub(super) async fn read(State(state): State<Arc<AppState>>) -> Response {
+    match collect(&state).await {
+        Ok(result) => (
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(crate::utils::ApiResponse::success(result)),
+        )
+            .into_response(),
+        Err((status, reason)) => failure(status, reason),
+    }
 }
 
 #[cfg(test)]

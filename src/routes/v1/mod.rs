@@ -39,6 +39,8 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/v1/me/notifications", delete(me::delete_notifications))
         // Admin aggregated reads
         .route("/api/v1/admin/overview", get(admin_reads::overview))
+        .route("/api/v1/admin/diagnostics", get(admin_reads::diagnostics))
+        .route("/api/v1/admin/reports", get(admin_reads::reports))
         .route("/api/v1/admin/articles", get(admin_reads::list_articles))
         .route("/api/v1/admin/moderation", get(admin_reads::list_moderation))
         .route("/api/v1/admin/accounts", get(admin_reads::list_accounts))
