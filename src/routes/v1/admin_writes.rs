@@ -1252,9 +1252,9 @@ mod tests {
             return;
         };
         let db = Database::connect(url).await.unwrap();
-        let state = test_state(db.clone());
-        let admin_id = insert_test_user(&db, "admin").await;
-        let member_id = insert_test_user(&db, "user").await;
+        let state = test_state(db);
+        let admin_id = insert_test_user(&state.db, "admin").await;
+        let member_id = insert_test_user(&state.db, "user").await;
         let idem_key = format!("idem-ann-{}", uuid::Uuid::new_v4().simple());
         let title = format!("v1_ann_{}", uuid::Uuid::new_v4().simple());
 
@@ -1308,7 +1308,7 @@ mod tests {
         let copies = user_notification::Entity::find()
             .filter(user_notification::Column::AnnouncementId.eq(ann_id))
             .filter(user_notification::Column::Kind.eq("announcement"))
-            .all(&db)
+            .all(&state.db)
             .await
             .unwrap();
         assert!(copies.iter().any(|n| n.user_id == member_id && !n.is_read));
@@ -1327,13 +1327,14 @@ mod tests {
         assert_eq!(body_del["data"]["affected"].as_u64(), Some(1));
         let remaining = user_notification::Entity::find()
             .filter(user_notification::Column::AnnouncementId.eq(ann_id))
-            .all(&db)
+            .all(&state.db)
             .await
             .unwrap();
         assert!(remaining.is_empty());
 
         // Cleanup test accounts and idempotency record.
-        let _ = db
+        let _ = state
+            .db
             .execute(Statement::from_sql_and_values(
                 DatabaseBackend::Postgres,
                 "DELETE FROM api_idempotency_key WHERE actor_id = $1",
@@ -1342,7 +1343,7 @@ mod tests {
             .await;
         let _ = user::Entity::delete_many()
             .filter(user::Column::Id.is_in(vec![admin_id, member_id]))
-            .exec(&db)
+            .exec(&state.db)
             .await;
     }
 
@@ -1352,11 +1353,12 @@ mod tests {
             return;
         };
         let db = Database::connect(url).await.unwrap();
-        let state = test_state(db.clone());
-        let admin_id = insert_test_user(&db, "admin").await;
-        let author_id = insert_test_user(&db, "user").await;
+        let state = test_state(db);
+        let admin_id = insert_test_user(&state.db, "admin").await;
+        let author_id = insert_test_user(&state.db, "user").await;
 
-        let lantern_id: i32 = db
+        let lantern_id: i32 = state
+            .db
             .query_one(Statement::from_sql_and_values(
                 DatabaseBackend::Postgres,
                 "INSERT INTO talk (title, content, cat, v, author, user_id, src, approved, created_at, updated_at) \
@@ -1423,7 +1425,7 @@ mod tests {
 
         let notices = user_notification::Entity::find()
             .filter(user_notification::Column::UserId.eq(author_id))
-            .all(&db)
+            .all(&state.db)
             .await
             .unwrap();
         assert!(notices.iter().all(|n| n.kind == notice::KIND_NOTICE));
@@ -1434,14 +1436,14 @@ mod tests {
         assert!(notices.iter().any(|n| n.title == "账号已被禁言"));
 
         // Cleanup test records.
-        let _ = talk::Entity::delete_by_id(lantern_id).exec(&db).await;
+        let _ = talk::Entity::delete_by_id(lantern_id).exec(&state.db).await;
         let _ = user_notification::Entity::delete_many()
             .filter(user_notification::Column::UserId.eq(author_id))
-            .exec(&db)
+            .exec(&state.db)
             .await;
         let _ = user::Entity::delete_many()
             .filter(user::Column::Id.is_in(vec![admin_id, author_id]))
-            .exec(&db)
+            .exec(&state.db)
             .await;
     }
 }

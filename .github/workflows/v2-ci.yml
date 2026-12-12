@@ -77,8 +77,44 @@ jobs:
           BLOG_DELEGATION_SECRET: isolated-ci-delegation-key-at-least-32-bytes
         run: cargo test --lib
 
+  frontend-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Workflow syntax and expressions
+        run: bash scripts/ci/lint-workflows.sh
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend deps & fetch widget
+        working-directory: ./frontend
+        run: |
+          npm ci
+          npm run fetch:widget
+
+      - name: Type check (app & tests)
+        working-directory: ./frontend
+        run: |
+          npx --no-install tsc --noEmit -p tsconfig.json
+          npm run typecheck:tests
+
+      - name: ESLint
+        working-directory: ./frontend
+        run: npm run lint
+
+      - name: Frontend test suites (legacy + vitest)
+        working-directory: ./frontend
+        run: npm test
+
   package-v2:
-    needs: rust-check
+    needs: [rust-check, frontend-check]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -37,11 +37,8 @@
       top: 0
       z-index: 2
 
-  // 行内那三颗 MUI Fab 自带 `z-index: 1050`（来自 MUI 的 MuiFab-root），滚动时
-  // **会盖住吸顶的表头**（滚到底后第一行的操作按钮浮在表头上面）。
-  // 它们本来就是行内小按钮、不需要压在任何人上面，就地归零 ——
-  // 否则只能把表头的 z-index 抬到 1051 去跟 MUI 对冲。
-  .ant-table-row .MuiFab-root
+  // 行内操作圆钮保持低层叠次序，滚动时不会压在吸顶表头之上。
+  .ant-table-row .ant-btn-circle
     z-index: 0
 
   // 分页条：钉在面板底部（在滚动区之外，滚多远都看得见）

@@ -466,8 +466,8 @@ with sync_playwright() as p:
     # （截图里第一行的操作按钮浮在表头上）。断言的是叠放次序本身，不是某张截图。
     zs = pg.evaluate("""() => {
         const th = document.querySelector('.AllCard .ant-table-thead th');
-        const fab = document.querySelector('.AllCard .ant-table-row .MuiFab-root');
-        return {th: +getComputedStyle(th).zIndex, fab: +getComputedStyle(fab).zIndex};
+        const btn = document.querySelector('.AllCard .ant-table-row .ant-btn-circle');
+        return {th: +getComputedStyle(th).zIndex, fab: Number(getComputedStyle(btn).zIndex) || 0};
     }""")
     check("行内 Fab 不再压在吸顶表头之上（z-index 已归零）",
           zs["fab"] < zs["th"], f'fab={zs["fab"]} th={zs["th"]}')

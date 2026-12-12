@@ -456,8 +456,6 @@ li.search-box input {
 .dark .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn { color: var(--washi-pink-deep, #ff8ec7) !important; text-shadow: none !important; }
 .dark .ant-tabs-ink-bar { background: var(--washi-grad-soft, linear-gradient(100deg, #ffb3d9 0%, #cbb6ff 100%)) !important; }
 
-/* Protect FABs from shrinking */
-.MuiFab-root { flex-shrink: 0 !important; min-width: 40px !important; min-height: 40px !important; }
 
 
 
@@ -889,66 +887,6 @@ body.dash-skin .Card .ant-tag {
 body.dash-skin .Card .ant-upload-drag {
     background-color: var(--washi-paper-2, #fff6fa);
     border-color: var(--washi-line, rgba(198, 152, 192, 0.42));
-}
-
-body.dash-skin .MuiFab-root.MuiFab-primary {
-    background-color: var(--washi-pink-deep, #d94f9a);
-    color: var(--washi-paper-3, #f6f0ff);
-}
-body.dash-skin .MuiFab-root.MuiFab-primary:hover {
-    background-color: var(--washi-pink, #ff9ec9);
-}
-body.dash-skin .MuiFab-root.MuiFab-info {
-    background-color: var(--washi-lav, #b9a7f5);
-    color: #241f2e;
-}
-body.dash-skin .MuiFab-root.MuiFab-info:hover {
-    background-color: var(--washi-pink, #ff9ec9);
-}
-body.dash-skin .MuiFab-root.MuiFab-secondary {
-    background-color: var(--washi-sky, #8fd3ea);
-    color: #241f2e;
-}
-body.dash-skin .MuiFab-root.MuiFab-secondary:hover {
-    background-color: var(--washi-pink, #ff9ec9);
-}
-/* 「刷新 / 返回」这枚无色圆钮：底色用**当填充的纸线色**（与表头那条淡带同源）而不是
-   `--washi-paper-2` —— 它落在卡面上，而卡面自己就是 paper-2，同色等于把钮抹掉。 */
-body.dash-skin .MuiFab-root.MuiFab-default {
-    background-color: var(--washi-line-2, rgba(198, 152, 192, 0.22));
-    color: var(--washi-ink-2, #7c6584);
-}
-body.dash-skin .MuiFab-root.MuiFab-default:hover {
-    background-color: var(--washi-tape, rgba(255, 222, 238, 0.86));
-}
-body.dash-skin .MuiButton-root.MuiButton-contained.MuiButton-colorPrimary {
-    background-color: var(--washi-pink-deep, #d94f9a);
-    color: var(--washi-paper-3, #f6f0ff);
-}
-body.dash-skin .MuiButton-root.MuiButton-contained.MuiButton-colorPrimary:hover {
-    background-color: var(--washi-pink, #ff9ec9);
-}
-
-body.dash-skin .MuiInputLabel-root {
-    color: var(--washi-ink-2, #7c6584);
-}
-body.dash-skin .MuiInputLabel-root.Mui-focused {
-    color: var(--washi-pink-deep, #d94f9a);
-}
-body.dash-skin .MuiInputBase-input {
-    color: var(--washi-ink, #4a3550);
-}
-body.dash-skin .MuiOutlinedInput-notchedOutline {
-    border-color: var(--washi-line, rgba(198, 152, 192, 0.42));
-}
-body.dash-skin .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline {
-    border-color: var(--washi-line, rgba(198, 152, 192, 0.42));
-}
-body.dash-skin .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline {
-    border-color: var(--washi-pink-deep, #d94f9a);
-}
-body.dash-skin .MuiFormHelperText-root {
-    color: var(--washi-ink-3, #a08ba8);
 }
 
 body.dash-skin .mainbox {
