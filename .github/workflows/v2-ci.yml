@@ -51,7 +51,7 @@ jobs:
           set -euo pipefail
           python3 scripts/migration/pg/ci_schema_files.py --self-test
           for sql in $(python3 scripts/migration/pg/ci_schema_files.py); do
-            docker exec -i "${{ job.services.postgres.id }}" psql -v ON_ERROR_STOP=1 -U postgres -d saudade_blog < "scripts/migration/pg/$sql" >/dev/null
+            docker exec -i "${{ job.services.postgres.id }}" psql -v ON_ERROR_STOP=1 -U postgres -d saudade_blog < "$sql" >/dev/null
           done
           echo "All PG migrations applied cleanly."
 
