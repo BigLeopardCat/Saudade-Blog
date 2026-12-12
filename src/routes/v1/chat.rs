@@ -54,11 +54,10 @@ pub struct V2ApprovalRequest {
 
 fn agent_base_url() -> String {
     std::env::var("AGENT_INTERNAL_BASE")
-        .or_else(|_| std::env::var("AGENT_URL"))
-        .unwrap_or_else(|_| "http://127.0.0.1:8001".to_owned())
-        .trim()
-        .trim_end_matches('/')
-        .to_owned()
+        .ok()
+        .map(|s| s.trim().trim_end_matches('/').to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(crate::ai_services::agent_base_url)
 }
 
 /// `POST /api/v1/chat/stream`

@@ -76,11 +76,15 @@ fn webhook_secret() -> Option<String> {
 }
 
 fn agent_internal_base() -> Option<String> {
-    std::env::var("AGENT_INTERNAL_BASE")
+    let explicit = std::env::var("AGENT_INTERNAL_BASE")
         .ok()
         .or_else(|| std::env::var("AGENT_URL").ok())
         .map(|s| s.trim().trim_end_matches('/').to_owned())
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.is_empty());
+    explicit.or_else(|| {
+        let base = crate::ai_services::agent_base_url();
+        (!base.is_empty()).then_some(base)
+    })
 }
 
 /// Fire-and-forget notification after an article mutation commits.
