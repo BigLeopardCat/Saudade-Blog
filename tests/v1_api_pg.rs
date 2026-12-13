@@ -333,6 +333,87 @@ async fn postgres_v1_router_public_me_admin_diagnostics_reports_and_idempotency(
         .unwrap();
     assert!(pruned >= 1, "expected at least one expired idempotency row pruned");
 
+    // 8. Admin article draft create + read + partial update + RBAC.
+    let draft_idem = format!("v1it-draft-{}", Uuid::new_v4().simple());
+    let (st_draft_forbid, _) = call_v1(
+        &app,
+        "POST",
+        "/api/v1/admin/articles",
+        Some(&user_tok),
+        None,
+        Some(json!({"title": "Forbidden", "content": "No access"})),
+    )
+    .await;
+    assert_eq!(st_draft_forbid, 403);
+
+    let (st_draft1, draft1) = call_v1(
+        &app,
+        "POST",
+        "/api/v1/admin/articles",
+        Some(&admin_tok),
+        Some(&draft_idem),
+        Some(json!({
+            "title": "草稿初版标题",
+            "description": "初版摘要",
+            "content": "# 第一节\n\n草稿正文内容",
+            "tags": [tag_name]
+        })),
+    )
+    .await;
+    assert_eq!(st_draft1, 201, "draft1={draft1}");
+    let draft_id = draft1["data"]["id"].as_i64().unwrap() as i32;
+    assert_eq!(draft1["data"]["status"], "draft");
+    assert_eq!(draft1["data"]["is_public"], false);
+
+    let (st_draft2, draft2) = call_v1(
+        &app,
+        "POST",
+        "/api/v1/admin/articles",
+        Some(&admin_tok),
+        Some(&draft_idem),
+        Some(json!({
+            "title": "草稿初版标题",
+            "description": "初版摘要",
+            "content": "# 第一节\n\n草稿正文内容",
+            "tags": [tag_name]
+        })),
+    )
+    .await;
+    assert_eq!(st_draft2, 201);
+    assert_eq!(draft2["data"]["id"].as_i64(), Some(i64::from(draft_id)));
+    assert_eq!(draft2["meta"]["idempotent_replay"], Value::Bool(true));
+
+    let (st_draft_read, draft_detail) = call_v1(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/articles/{draft_id}"),
+        Some(&admin_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st_draft_read, 200, "draft_detail={draft_detail}");
+    assert_eq!(draft_detail["data"]["title"], "草稿初版标题");
+    assert_eq!(draft_detail["data"]["headings"][0]["title"], "第一节");
+
+    let (st_draft_patch, draft_patched) = call_v1(
+        &app,
+        "PATCH",
+        &format!("/api/v1/admin/articles/{draft_id}"),
+        Some(&admin_tok),
+        None,
+        Some(json!({
+            "title": "润色后的标题",
+            "description": "润色后的摘要",
+            "content": "# 第一节\n\n润色后的正文内容"
+        })),
+    )
+    .await;
+    assert_eq!(st_draft_patch, 200, "draft_patched={draft_patched}");
+    assert_eq!(draft_patched["data"]["title"], "润色后的标题");
+    assert_eq!(draft_patched["data"]["status"], "draft");
+    assert_eq!(draft_patched["data"]["is_public"], false);
+
     // Cleanup all test fixtures.
     let _ = db
         .execute(Statement::from_sql_and_values(
@@ -351,15 +432,15 @@ async fn postgres_v1_router_public_me_admin_diagnostics_reports_and_idempotency(
     let _ = db
         .execute(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "DELETE FROM note_tag WHERE note_id IN ($1, $2)",
-            [pub_id.into(), priv_id.into()],
+            "DELETE FROM note_tag WHERE note_id IN ($1, $2, $3)",
+            [pub_id.into(), priv_id.into(), draft_id.into()],
         ))
         .await;
     let _ = db
         .execute(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "DELETE FROM note WHERE id IN ($1, $2)",
-            [pub_id.into(), priv_id.into()],
+            "DELETE FROM note WHERE id IN ($1, $2, $3)",
+            [pub_id.into(), priv_id.into(), draft_id.into()],
         ))
         .await;
     let _ = db

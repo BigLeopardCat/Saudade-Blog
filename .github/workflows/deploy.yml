@@ -351,7 +351,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: BigLeopardCat/saudade-blog-agent
-          ref: ee11a7b313673f58e8ebaffaac7fdae460c385a1
+          ref: 240a37a946e03d15681ace373152775d5c212c62
           path: _agent-stack
           persist-credentials: false
       - name: Setup stack Python

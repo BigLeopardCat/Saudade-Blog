@@ -1,8 +1,8 @@
 //! Admin aggregated read endpoints (`/api/v1/admin/*`).
 
 use axum::{
-    extract::{Query, State},
-    http::HeaderMap,
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
     response::Response,
 };
 use sea_orm::{
@@ -24,7 +24,10 @@ use crate::{
 use super::{
     auth::require_admin,
     envelope,
-    public::{build_card, load_article_stats, load_article_tags, ArticleCard},
+    public::{
+        build_card, extract_headings, load_article_stats, load_article_tags, ArticleCard,
+        ArticleHeading,
+    },
 };
 
 #[derive(Default, Deserialize)]
@@ -231,6 +234,73 @@ pub async fn list_articles(
         })
         .collect();
     envelope::ok_paged(items, total, page, page_size)
+}
+
+#[derive(Serialize)]
+pub struct AdminArticleDetail {
+    #[serde(flatten)]
+    pub card: ArticleCard,
+    pub status: Option<String>,
+    pub is_public: bool,
+    pub description: Option<String>,
+    pub content: String,
+    pub headings: Vec<ArticleHeading>,
+    pub editor_url: String,
+}
+
+/// `GET /api/v1/admin/articles/{id}`
+pub async fn get_article(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i32>,
+) -> Response {
+    if let Err(resp) = require_admin(&state.db, &headers).await {
+        return *resp;
+    }
+    if id <= 0 {
+        return envelope::err(StatusCode::BAD_REQUEST, "invalid_article_id", "文章编号无效");
+    }
+    let Some(row) = (match note::Entity::find_by_id(id)
+        .filter(note::Column::DraftOf.is_null())
+        .one(&state.db)
+        .await
+    {
+        Ok(r) => r,
+        Err(e) => return envelope::db_err("v1_admin_article_get", &e),
+    }) else {
+        return envelope::err(StatusCode::NOT_FOUND, "article_not_found", "未找到该文章");
+    };
+
+    let ids = [row.id];
+    let tag_map = match load_article_tags(&state.db, &ids).await {
+        Ok(m) => m,
+        Err(e) => return envelope::db_err("v1_admin_article_tags", &e),
+    };
+    let stats_map = match load_article_stats(&state.db, &ids).await {
+        Ok(m) => m,
+        Err(e) => return envelope::db_err("v1_admin_article_stats", &e),
+    };
+    let cat_map: HashMap<i32, String> = match row.category_id {
+        Some(cid) => match category::Entity::find_by_id(cid).one(&state.db).await {
+            Ok(Some(c)) => HashMap::from([(c.id, c.name)]),
+            Ok(None) => HashMap::new(),
+            Err(e) => return envelope::db_err("v1_admin_article_cat", &e),
+        },
+        None => HashMap::new(),
+    };
+
+    let card = build_card(&row, &cat_map, &tag_map, &stats_map);
+    let headings = extract_headings(&row.content);
+    let editor_url = format!("/dashboard/notes/newnote/{}", row.id);
+    envelope::ok(AdminArticleDetail {
+        card,
+        status: row.status,
+        is_public: row.is_public,
+        description: row.description,
+        content: row.content,
+        headings,
+        editor_url,
+    })
 }
 
 #[derive(Default, Deserialize)]
