@@ -2,6 +2,7 @@
 
 #![deny(warnings)]
 #![deny(clippy::all)]
+#![allow(clippy::result_large_err)]
 
 pub mod admin_gallery;
 pub mod admin_reads;
