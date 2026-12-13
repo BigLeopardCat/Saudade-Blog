@@ -26,4 +26,12 @@
 #lingyue-support-mode .support-panel { padding: .6rem; margin: 0; }
 #lingyue-support-mode .support-panel h2 { font-size: 1rem; margin-bottom: .4rem; }
 #lingyue-support-mode .support-events p { line-height: 1.65; }
-#lingyue-support-mode .support-status { color: var(--chat-muted); }
+#lingyue-support-mode .support-status { color: var(--chat-muted); margin: 0 0 .5rem; }
+#lingyue-support-mode .support-chat-shortcuts { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .65rem; }
+#lingyue-support-mode .support-chat-shortcuts button {
+    cursor: pointer; border: 1px solid var(--chat-line); border-radius: .5rem;
+    padding: .32rem .6rem; font-size: .82rem; background: var(--chat-paper); color: var(--chat-ink);
+}
+#lingyue-support-mode .support-chat-shortcuts button.support-primary {
+    background: var(--chat-accent); border-color: var(--chat-accent); color: #fff;
+}

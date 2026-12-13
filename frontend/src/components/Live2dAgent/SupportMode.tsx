@@ -57,6 +57,10 @@ export default function SupportMode() {
     const outlet = panel.querySelector('[data-chat-host-panel]');
     if (!rail || !outlet) return null;
     const label = t(open ? '返回对话' : '问题反馈');
+    const launchInChat = (message: string, autoSend = false) => {
+        setOpen(false);
+        window.dispatchEvent(new CustomEvent('saudade-chat-prompt', {detail: {message, autoSend}}));
+    };
     return <>
         {createPortal(<button type="button" className="chat-rail-btn" title={label} aria-label={label}
             aria-controls="lingyue-support-mode" aria-expanded={open} onClick={() => setOpen(value => !value)}>
@@ -65,8 +69,15 @@ export default function SupportMode() {
             </svg>
         </button>, rail)}
         {open && visible && createPortal(<section id="lingyue-support-mode" tabIndex={-1} aria-label={t('泠月喵客服')}>
-            <header><strong>{t('泠月喵客服')}</strong><Link to="/support">{t('客服中心')}</Link></header>
-            <p className="support-status">{t('需要时由站点客服接手，请勿发送密码或验证码。')}</p>
+            <header><strong>{t('泠月喵客服')}</strong><Link to="/support">{t('常见问题页')}</Link></header>
+            <p className="support-status">{t('推荐直接在对话框向泠月喵提问、查工单或申请重置额度，请勿发送密码或验证码。')}</p>
+            <div className="support-chat-shortcuts">
+                <button type="button" className="support-primary" onClick={() => launchInChat('我想咨询一个站点问题：', false)}>{t('在对话框提问')}</button>
+                {token && <>
+                    <button type="button" onClick={() => launchInChat('帮我查看一下我的客服工单进度', true)}>{t('查我的工单')}</button>
+                    <button type="button" onClick={() => launchInChat('帮我看看我的对话额度，如需重置请帮我申请', true)}>{t('额度与申请')}</button>
+                </>}
+            </div>
             {token ? <Desk key={token} token={token} staff={false} compact/> :
                 <p><Link to="/login?returnTo=support">{t('请先登录')}</Link></p>}
         </section>, outlet)}

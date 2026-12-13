@@ -9,7 +9,11 @@ const states: Record<Status, string> = {waiting_staff: '待客服回复', waitin
 const kinds: Record<CaseKind, string> = {question: '问题咨询', ticket: '工单'};
 const sender: Record<Entry['sender'], string> = {staff: '站点客服', customer: '用户', assistant: '泠月喵客服'};
 const actions: Record<Entry['action'], string> = {
-    open_question: '发起咨询', open_ticket: '提交工单', reply: '回复', escalate: '转为工单', resolve: '标记已解决', reopen: '重新打开',
+    open_question: '发起咨询', open_ticket: '提交工单', reply: '回复', escalate: '转为工单', resolve: '标记已解决', reopen: '重新打开', rate: '服务评分',
+};
+const formatStars = (score: number) => '★'.repeat(score) + '☆'.repeat(Math.max(0, 5 - score));
+const openChatHelper = (message: string) => {
+    window.dispatchEvent(new CustomEvent('saudade-chat-prompt', {detail: {message, autoSend: false}}));
 };
 const date = (value: string, locale: string) => new Date(value).toLocaleString(locale);
 
@@ -19,7 +23,10 @@ function Knowledge() {
     const topics = useRead<Topic[]>('/api/public/support/topics', null, revision);
     const matches = topics?.data?.filter(topic => (t(topic.question) + t(topic.answer)).toLowerCase().includes(filter.trim().toLowerCase()));
     return <section className="support-panel" aria-labelledby="support-faq"><h2 id="support-faq">{t('常见问题')}</h2>
-        <input type="search" aria-label={t('搜索常见问题')} placeholder={t('搜索常见问题')} value={filter} onChange={e => setFilter(e.target.value)}/>
+        <div className="support-actions">
+            <input type="search" aria-label={t('搜索常见问题')} placeholder={t('搜索常见问题')} value={filter} onChange={e => setFilter(e.target.value)}/>
+            <button type="button" className="support-primary" onClick={() => openChatHelper(filter.trim() ? `请帮我解答关于「${filter.trim()}」的问题` : '请结合当前常见问题页帮我解答一下问题')}>{t('在对话框问泠月喵')}</button>
+        </div>
         {topics?.error && <p role="alert">{t(topics.error)} <button onClick={() => refresh(r => r+1)}>{t('重试')}</button></p>}
         {!topics && <p role="status">{t('加载中')}</p>}
         {matches?.map(topic => <details key={topic.id}><summary>{t(topic.question)}</summary><p>{t(topic.answer)}</p>
@@ -50,40 +57,67 @@ function Compose({token, base, compact, done, cancel}: {token: string; base: str
     </form>;
 }
 
-function Thread({token, base, id, compact, back}: {token: string; base: string; id: number; compact: boolean; back: () => void}) {
+function Thread({token, base, id, staff, compact, back}: {token: string; base: string; id: number; staff: boolean; compact: boolean; back: () => void}) {
     const locale = useLocale();
     const [revision, refresh] = useState(0);
     const [before, setBefore] = useState<number | null>(null);
     const [reply, setReply] = useState('');
+    const [rating, setRating] = useState<number>(5);
+    const [ratingComment, setRatingComment] = useState('');
     const result = useRead<Detail>(base + '/' + id + (before ? '?before=' + before : ''), token, revision, before === null ? (compact ? 3000 : 10000) : 0);
     const write = useWrite(token);
     const record = result?.data?.case;
     const latest = () => {setBefore(null); refresh(r => r+1);};
-    async function submit(action: Action) {
+    async function submit(action: Action, extra?: {rating?: number; ratingComment?: string}) {
         if (!record) return;
-        const item = await write.send(base + '/' + id + '/events', {action, version: record.version, body: action === 'reply' ? reply.trim() : ''}, latest);
-        if (item) { if (action === 'reply') setReply(''); latest(); }
+        const payload: Record<string, unknown> = {action, version: record.version, body: action === 'reply' ? reply.trim() : ''};
+        if (extra?.rating) payload.rating = extra.rating;
+        if (extra?.ratingComment) payload.ratingComment = extra.ratingComment;
+        const item = await write.send(base + '/' + id + '/events', payload, latest);
+        if (item) {
+            if (action === 'reply') setReply('');
+            if (action === 'rate' || extra?.rating) setRatingComment('');
+            latest();
+        }
     }
     return <section className="support-panel"><div className="support-actions"><button onClick={back}>{t('返回列表')}</button><button onClick={latest}>{t('刷新记录')}</button></div>
         {!result && <p role="status">{t('加载中')}</p>}{result?.error && <p role="alert">{t(result.error)}</p>}
         {record && result?.data && <><h2>#{record.id} {record.subject}</h2><p>{t(kinds[record.kind])} · {t(states[record.status])}</p>
+            {typeof record.rating === 'number' && record.rating >= 1 && <p className="support-rating-badge">
+                {t('服务评分')}：{formatStars(record.rating)}（{record.rating}/5）{record.ratingComment ? ` · ${record.ratingComment}` : ''}
+            </p>}
             <div className="support-actions">{result.data.events.nextBefore && <button onClick={() => setBefore(result.data!.events.nextBefore)}>{t('更早的记录')}</button>}
                 {before && <button onClick={latest}>{t('返回最新记录')}</button>}</div>
             <ol className="support-events">{result.data.events.items.map(event => <li key={event.id}>
                 <div><strong>{t(sender[event.sender])}</strong> · {t(actions[event.action])} <time dateTime={event.createdAt}>{date(event.createdAt, locale)}</time></div>
                 {event.body && <p>{event.body}</p>}</li>)}</ol>
             {!before && result.data.guidance && <aside className="support-guidance" aria-label={t('首次咨询参考')}>
-                <strong>{t('Lunima 客服助手')}</strong>
+                <strong>{t('泠月喵在线答疑')}</strong>
                 {result.data.guidance.topic ? <><p>{t(result.data.guidance.topic.answer)}</p>
                     {result.data.guidance.topic.href !== '/support' && <Link to={result.data.guidance.topic.href}>{t('前往相关页面')}</Link>}</>
                     : <p>{t('未匹配到公开解答，已转人工跟进。')}</p>}
             </aside>}
             {record.kind === 'question' && record.status === 'waiting_staff' && !before &&
-                <p className="support-status" role="status">{t('泠月喵正在查看；你也可以转人工。')}</p>}
+                <p className="support-status" role="status">{t('你可以直接在对话框与泠月喵沟通，或点击下方转为人工工单。')}</p>}
             {!before && <><div className="support-actions">
                 {record.status !== 'resolved' && record.kind === 'question' && <button disabled={write.busy} onClick={() => void submit('escalate')}>{t(actions.escalate)}</button>}
                 <button disabled={write.busy} onClick={() => void submit(record.status === 'resolved' ? 'reopen' : 'resolve')}>{t(record.status === 'resolved' ? actions.reopen : actions.resolve)}</button>
-            </div>{record.status !== 'resolved' && <form className="support-form" onSubmit={e => {e.preventDefault(); void submit('reply');}}>
+            </div>
+            {!staff && (record.status !== 'resolved' || !record.rating) && <div className="support-rating-box">
+                <strong>{t(record.status === 'resolved' ? '为泠月喵的服务打分' : '确认已解决并为泠月喵打分')}</strong>
+                <div className="support-stars" role="radiogroup" aria-label={t('五星评分')}>
+                    {[1, 2, 3, 4, 5].map(score => <button key={score} type="button" role="radio" aria-checked={rating === score}
+                        aria-label={`${score}星`} className={'support-star' + (score <= rating ? ' active' : '')}
+                        onClick={() => setRating(score)}>★</button>)}
+                    <span>{rating}/5</span>
+                </div>
+                <input maxLength={500} placeholder={t('写一句评价或建议（可选）')} value={ratingComment} onChange={e => setRatingComment(e.target.value)}/>
+                <button type="button" className="support-primary" disabled={write.busy}
+                    onClick={() => void submit(record.status === 'resolved' ? 'rate' : 'resolve', {rating, ratingComment: ratingComment.trim() || undefined})}>
+                    {t(record.status === 'resolved' ? '提交五星评分' : '确认已解决并打分')}
+                </button>
+            </div>}
+            {record.status !== 'resolved' && <form className="support-form" onSubmit={e => {e.preventDefault(); void submit('reply');}}>
                 <label>{t('回复内容')}<textarea required rows={3} maxLength={4000} value={reply} onChange={e => setReply(e.target.value)}/></label>
                 <button className="support-primary" disabled={write.busy || !reply.trim()}>{t('发送回复')}</button></form>}</>}
         </>}{write.error && <p role="alert">{t(write.error)}</p>}
@@ -103,7 +137,7 @@ export function Desk({staff, token, compact = false}: {staff: boolean; token: st
     if (status) query.set('status', status);
     if (before) query.set('before', String(before));
     const result = useRead<Page<Ticket>>(base + '?' + query, token, revision);
-    if (selected) return <Thread key={selected} token={token} base={base} id={selected} compact={compact} back={() => {select(null); refresh(r => r+1);}}/>;
+    if (selected) return <Thread key={selected} token={token} base={base} id={selected} staff={staff} compact={compact} back={() => {select(null); refresh(r => r+1);}}/>;
     if (compose) return <Compose token={token} base={base} compact={compact} done={id => {setCompose(false); select(id);}} cancel={() => setCompose(false)}/>;
     return <section className="support-panel"><h2>{t(staff ? '客服队列' : '我的咨询与工单')}</h2>
         <div className="support-actions">{!staff && <button className="support-primary" onClick={() => setCompose(true)}>{t('新建咨询或工单')}</button>}
@@ -113,7 +147,9 @@ export function Desk({staff, token, compact = false}: {staff: boolean; token: st
         {!result && <p role="status">{t('加载中')}</p>}{result?.error && <p role="alert">{t(result.error)}</p>}
         {result?.data?.items.length === 0 && <p>{t('暂无记录')}</p>}
         <ul className="support-list">{result?.data?.items.map(row => <li key={row.id}><button onClick={() => select(row.id)}>
-            <strong>#{row.id} {row.subject}</strong><span>{t(kinds[row.kind])} · {t(states[row.status])} · {date(row.updatedAt, locale)}</span></button></li>)}</ul>
+            <strong>#{row.id} {row.subject}</strong>
+            <span>{t(kinds[row.kind])} · {t(states[row.status])}{typeof row.rating === 'number' && row.rating >= 1 ? ` · ${formatStars(row.rating)}` : ''} · {date(row.updatedAt, locale)}</span>
+        </button></li>)}</ul>
         <div className="support-actions">{before && <button onClick={() => setCursors(v => v.slice(0,-1))}>{t('上一页')}</button>}
             {result?.data?.nextBefore && <button onClick={() => setCursors(v => [...v, result.data!.nextBefore!])}>{t('下一页')}</button>}</div>
     </section>;

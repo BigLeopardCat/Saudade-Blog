@@ -14,8 +14,8 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 use crate::{
-    entity::{note, talk, user_favorite, user_message, user_notification},
-    routes::{notes::public_condition, AppState},
+    entity::{note, quota_request, talk, user, user_favorite, user_message, user_notification},
+    routes::{notes::public_condition, quota as quota_route, AppState},
 };
 
 use super::{
@@ -533,6 +533,142 @@ pub async fn delete_notifications(
             .await
             .map_err(|e| envelope::db_err("v1_me_notifications_delete", &e))?;
         Ok((StatusCode::OK, AffectedResult { affected: res.rows_affected }))
+    })
+    .await
+}
+
+#[derive(Serialize)]
+pub struct PendingQuotaRequestDto {
+    pub id: i32,
+    pub reason: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Serialize)]
+pub struct MyQuotaResponse {
+    pub used: i32,
+    pub limit: i32,
+    pub remaining: i32,
+    pub unlimited: bool,
+    pub pending_request: Option<PendingQuotaRequestDto>,
+}
+
+/// `GET /api/v1/me/quota`
+pub async fn get_quota(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    let Some(row) = (match user::Entity::find_by_id(actor.id).one(&state.db).await {
+        Ok(u) => u,
+        Err(error) => return envelope::db_err("v1_me_quota_user", &error),
+    }) else {
+        return envelope::err(StatusCode::NOT_FOUND, "account_not_found", "账号不存在，请重新登录");
+    };
+    let view = crate::quota::view(
+        row.chat_quota_used,
+        crate::quota::limit(),
+        crate::quota::is_unlimited(Some(row.role.as_str())),
+    );
+    let pending = match quota_request::Entity::find()
+        .filter(quota_request::Column::UserId.eq(actor.id))
+        .filter(quota_request::Column::Status.eq(quota_route::STATUS_PENDING))
+        .order_by_desc(quota_request::Column::Id)
+        .one(&state.db)
+        .await
+    {
+        Ok(p) => p,
+        Err(error) => return envelope::db_err("v1_me_quota_pending", &error),
+    };
+    envelope::ok(MyQuotaResponse {
+        used: view.used,
+        limit: view.limit,
+        remaining: view.remaining,
+        unlimited: view.unlimited,
+        pending_request: pending.map(|p| PendingQuotaRequestDto {
+            id: p.id,
+            reason: p.reason,
+            created_at: p.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
+        }),
+    })
+}
+
+#[derive(Default, Deserialize, Serialize)]
+pub struct ApplyQuotaBody {
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// `POST /api/v1/me/quota/apply`
+pub async fn apply_quota(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<ApplyQuotaBody>,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    if crate::quota::is_unlimited(Some(actor.role.as_str())) {
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "quota_unlimited",
+            "当前账号不限额，无需申请重置对话额度",
+        );
+    }
+    let reason = body.reason.as_deref().unwrap_or("").trim().to_owned();
+    if reason.chars().count() > quota_route::REASON_MAX {
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "reason_too_long",
+            format!("申请理由过长（最多 {} 字）", quota_route::REASON_MAX),
+        );
+    }
+    let key = match parse_key(&headers) {
+        Ok(k) => k,
+        Err(resp) => return *resp,
+    };
+    let ctx = key.map(|k| IdempotencyContext {
+        actor_id: actor.id,
+        method: "POST",
+        path: "/api/v1/me/quota/apply".to_owned(),
+        key: k,
+        request_hash: hash_payload(&body),
+    });
+
+    let state_op = Arc::clone(&state);
+    run_idempotent(&state.db, ctx, || async move {
+        let db = &state_op.db;
+        let existing = quota_request::Entity::find()
+            .filter(quota_request::Column::UserId.eq(actor.id))
+            .filter(quota_request::Column::Status.eq(quota_route::STATUS_PENDING))
+            .one(db)
+            .await
+            .map_err(|e| envelope::db_err("v1_me_quota_check", &e))?;
+        if existing.is_some() {
+            return Err(envelope::err(
+                StatusCode::CONFLICT,
+                "quota_request_pending",
+                "你已经有一份待处理的额度重置申请了",
+            ));
+        }
+        let inserted = quota_request::ActiveModel {
+            user_id: Set(actor.id),
+            reason: Set(if reason.is_empty() { None } else { Some(reason) }),
+            status: Set(quota_route::STATUS_PENDING),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .map_err(|e| envelope::db_err("v1_me_quota_insert", &e))?;
+        Ok((
+            StatusCode::CREATED,
+            PendingQuotaRequestDto {
+                id: inserted.id,
+                reason: inserted.reason,
+                created_at: inserted.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
+            },
+        ))
     })
     .await
 }

@@ -27,7 +27,7 @@ use crate::{
             self, Action as AnnouncementAction, Fields as AnnouncementFields,
             Intent as AnnouncementIntent, Target as AnnouncementTarget,
         },
-        note_tags, notice, talks, AppState,
+        note_tags, notice, quota as quota_route, quota_actions, talks, AppState,
     },
 };
 
@@ -1402,6 +1402,25 @@ pub async fn account_action(
                     },
                 ));
             }
+            "reset_quota" => {
+                let outcome = quota_actions::service::reset(db, target.id, None)
+                    .await
+                    .map_err(|msg| {
+                        envelope::err(StatusCode::BAD_REQUEST, "quota_reset_rejected", msg)
+                    })?;
+                return Ok((
+                    StatusCode::OK,
+                    AccountActionResult {
+                        user_id: outcome.state.user_id,
+                        action: body.action,
+                        status: target.status,
+                        role: target.role,
+                        muted_until: target
+                            .muted_until
+                            .map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
+                    },
+                ));
+            }
             other => {
                 return Err(envelope::err(
                     StatusCode::BAD_REQUEST,
@@ -1438,6 +1457,94 @@ pub async fn account_action(
                 muted_until: updated
                     .muted_until
                     .map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
+            },
+        ))
+    })
+    .await
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct ReviewQuotaBody {
+    pub approved: bool,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct ReviewQuotaResult {
+    pub request_id: i32,
+    pub user_id: i32,
+    pub name: String,
+    pub approved: bool,
+    pub used: i32,
+    pub limit: i32,
+    pub unlimited: bool,
+}
+
+/// `POST /api/v1/admin/quota-requests/{id}/review`
+pub async fn review_quota_request(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(request_id): Path<i32>,
+    Json(body): Json<ReviewQuotaBody>,
+) -> Response {
+    let actor = match require_admin(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    if request_id <= 0 {
+        return envelope::err(StatusCode::BAD_REQUEST, "invalid_request_id", "申请编号无效");
+    }
+    let key = match parse_key(&headers) {
+        Ok(k) => k,
+        Err(resp) => return *resp,
+    };
+    let ctx = key.map(|k| IdempotencyContext {
+        actor_id: actor.id,
+        method: "POST",
+        path: format!("/api/v1/admin/quota-requests/{request_id}/review"),
+        key: k,
+        request_hash: hash_payload(&body),
+    });
+
+    let state_op = Arc::clone(&state);
+    run_idempotent(&state.db, ctx, || async move {
+        let out = quota_actions::service::review(
+            &state_op.db,
+            actor.id,
+            request_id,
+            quota_route::ReviewQuotaReq {
+                approved: body.approved,
+                reason: body.reason,
+            },
+            None,
+        )
+        .await
+        .map_err(|msg| {
+            let status = if msg.contains("已经处理过") {
+                StatusCode::CONFLICT
+            } else if msg.contains("不存在") {
+                StatusCode::NOT_FOUND
+            } else {
+                StatusCode::BAD_REQUEST
+            };
+            envelope::err(status, "quota_review_failed", msg)
+        })?;
+        let approved = out
+            .state
+            .request
+            .as_ref()
+            .is_some_and(|row| row.status == quota_route::STATUS_APPROVED);
+        Ok((
+            StatusCode::OK,
+            ReviewQuotaResult {
+                request_id,
+                user_id: out.state.user_id,
+                name: out.state.name,
+                approved,
+                used: out.state.used,
+                limit: out.state.limit,
+                unlimited: out.state.unlimited,
             },
         ))
     })

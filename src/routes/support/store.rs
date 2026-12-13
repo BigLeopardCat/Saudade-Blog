@@ -7,44 +7,48 @@ use sea_orm::{
 use serde::Serialize;
 
 const PAGE_SIZE: usize = 30;
-const FIELDS: &str = "id, owner_id, kind, subject, status, version, updated_at";
+const FIELDS: &str =
+    "id, owner_id, kind, subject, status, version, updated_at, rating, rating_comment, rated_at";
 
 #[derive(FromQueryResult, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Case {
-    id: i32,
-    owner_id: i32,
-    kind: String,
-    subject: String,
-    status: String,
-    version: i32,
-    updated_at: DateTime<Utc>,
+pub(crate) struct Case {
+    pub id: i32,
+    pub owner_id: i32,
+    pub kind: String,
+    pub subject: String,
+    pub status: String,
+    pub version: i32,
+    pub updated_at: DateTime<Utc>,
+    pub rating: Option<i16>,
+    pub rating_comment: Option<String>,
+    pub rated_at: Option<DateTime<Utc>>,
 }
 #[derive(FromQueryResult, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Event {
-    id: i32,
-    sender: String,
-    action: String,
-    body: String,
-    created_at: DateTime<Utc>,
+pub(crate) struct Event {
+    pub id: i32,
+    pub sender: String,
+    pub action: String,
+    pub body: String,
+    pub created_at: DateTime<Utc>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Page<T> {
-    items: Vec<T>,
-    next_before: Option<i32>,
+pub(crate) struct Page<T> {
+    pub items: Vec<T>,
+    pub next_before: Option<i32>,
 }
 #[derive(Serialize)]
-pub(super) struct Details {
-    case: Case,
-    events: Page<Event>,
-    guidance: Option<Guidance>,
+pub(crate) struct Details {
+    pub case: Case,
+    pub events: Page<Event>,
+    pub guidance: Option<Guidance>,
 }
 
 #[derive(Serialize)]
-struct Guidance {
-    topic: Option<&'static super::Topic>,
+pub(crate) struct Guidance {
+    pub topic: Option<&'static super::Topic>,
 }
 
 fn page<T>(mut items: Vec<T>, id: impl Fn(&T) -> i32) -> Page<T> {
@@ -60,7 +64,7 @@ fn sql(query: impl Into<String>, params: Vec<Value>) -> Statement {
     Statement::from_sql_and_values(DbBackend::Postgres, query, params)
 }
 
-pub(super) async fn list(
+pub(crate) async fn list(
     db: &DatabaseConnection,
     uid: i32,
     desk: Desk,
@@ -103,7 +107,7 @@ async fn locked(
         .ok_or_else(missing)
 }
 
-pub(super) async fn detail(
+pub(crate) async fn detail(
     db: &DatabaseConnection,
     uid: i32,
     desk: Desk,
@@ -191,7 +195,7 @@ impl Entry<'_> {
     }
 }
 
-pub(super) async fn open(db: &DatabaseConnection, uid: i32, p: Opening) -> Result<Case> {
+pub(crate) async fn open(db: &DatabaseConnection, uid: i32, p: Opening) -> Result<Case> {
     let tx = db.begin().await?;
     let row = Case::find_by_statement(sql(
         format!(
@@ -244,7 +248,82 @@ pub(super) async fn open(db: &DatabaseConnection, uid: i32, p: Opening) -> Resul
     Ok(case)
 }
 
-pub(super) async fn change(
+pub(crate) async fn open_resolved(
+    db: &DatabaseConnection,
+    uid: i32,
+    subject: String,
+    body: String,
+    rating: Option<i16>,
+    rating_comment: Option<String>,
+    request_id: String,
+) -> Result<Case> {
+    let tx = db.begin().await?;
+    let row = Case::find_by_statement(sql(
+        format!(
+            "INSERT INTO support_case (owner_id,opening_id,kind,subject,status,rating,rating_comment,rated_at)
+        VALUES ($1,$2,'question',$3,'resolved',$4,$5,CASE WHEN $4::smallint IS NOT NULL THEN clock_timestamp() ELSE NULL END)
+        ON CONFLICT (owner_id,opening_id) DO NOTHING RETURNING {FIELDS}"
+        ),
+        vec![
+            uid.into(),
+            request_id.clone().into(),
+            subject.clone().into(),
+            rating.into(),
+            rating_comment.clone().into(),
+        ],
+    ))
+    .one(&tx)
+    .await?;
+    let created = row.is_some();
+    let case = match row {
+        Some(case) => case,
+        None => Case::find_by_statement(sql(
+            format!("SELECT {FIELDS} FROM support_case WHERE owner_id=$1 AND opening_id=$2"),
+            vec![uid.into(), request_id.clone().into()],
+        ))
+        .one(&tx)
+        .await?
+        .ok_or_else(missing)?,
+    };
+    let open_evt = Entry {
+        case_id: case.id,
+        uid,
+        desk: Desk::Customer,
+        action: "open_question",
+        body: &body,
+        key: &request_id,
+        version: 0,
+    };
+    if created {
+        open_evt.save(&tx).await?;
+        let resolve_body = match (rating, rating_comment.as_deref()) {
+            (Some(score), Some(note)) => format!("评分 {score}/5：{note}"),
+            (Some(score), None) => format!("评分 {score}/5"),
+            _ => String::new(),
+        };
+        let resolve_key = uuid::Uuid::new_v4().to_string();
+        let resolve_evt = Entry {
+            case_id: case.id,
+            uid,
+            desk: Desk::Customer,
+            action: "resolve",
+            body: &resolve_body,
+            key: &resolve_key,
+            version: 1,
+        };
+        resolve_evt.save(&tx).await?;
+    } else if case.subject != subject
+        || !receipt(&tx, case.id, uid, &request_id)
+            .await?
+            .is_some_and(|r| open_evt.matches(&r))
+    {
+        return Err(conflict());
+    }
+    tx.commit().await?;
+    Ok(case)
+}
+
+pub(crate) async fn change(
     db: &DatabaseConnection,
     uid: i32,
     desk: Desk,
@@ -272,41 +351,70 @@ pub(super) async fn change(
     if p.version != case.version {
         return Err(conflict());
     }
-    let (kind, status) = match p.action.as_str() {
-        "reply" if case.status != "resolved" => (
-            if desk.staff() {
-                "ticket"
-            } else {
-                case.kind.as_str()
-            },
-            if desk.staff() {
-                "waiting_user"
-            } else {
-                "waiting_staff"
-            },
-        ),
-        "escalate" if case.kind == "question" && case.status != "resolved" => {
-            ("ticket", "waiting_staff")
-        }
-        "resolve" if case.status != "resolved" => (case.kind.as_str(), "resolved"),
-        "reopen" if case.status == "resolved" => (case.kind.as_str(), "waiting_staff"),
-        _ => {
-            return Err(Failure(
-                axum::http::StatusCode::CONFLICT,
-                "当前状态无法执行该操作，请刷新记录",
+    let next = match p.action.as_str() {
+        "rate" if !desk.staff() && case.status == "resolved" && p.rating.is_some() => {
+            Case::find_by_statement(sql(
+                format!(
+                    "UPDATE support_case SET rating=$2,rating_comment=$3,rated_at=clock_timestamp(),
+                version=version+1,updated_at=clock_timestamp() WHERE id=$1 RETURNING {FIELDS}"
+                ),
+                vec![id.into(), p.rating.into(), p.rating_comment.clone().into()],
             ))
+            .one(&tx)
+            .await?
+            .ok_or_else(missing)?
+        }
+        "resolve" if case.status != "resolved" && !desk.staff() && p.rating.is_some() => {
+            Case::find_by_statement(sql(
+                format!(
+                    "UPDATE support_case SET status='resolved',rating=$2,rating_comment=$3,
+                rated_at=clock_timestamp(),version=version+1,updated_at=clock_timestamp()
+                WHERE id=$1 RETURNING {FIELDS}"
+                ),
+                vec![id.into(), p.rating.into(), p.rating_comment.clone().into()],
+            ))
+            .one(&tx)
+            .await?
+            .ok_or_else(missing)?
+        }
+        _ => {
+            let (kind, status) = match p.action.as_str() {
+                "reply" if case.status != "resolved" => (
+                    if desk.staff() {
+                        "ticket"
+                    } else {
+                        case.kind.as_str()
+                    },
+                    if desk.staff() {
+                        "waiting_user"
+                    } else {
+                        "waiting_staff"
+                    },
+                ),
+                "escalate" if case.kind == "question" && case.status != "resolved" => {
+                    ("ticket", "waiting_staff")
+                }
+                "resolve" if case.status != "resolved" => (case.kind.as_str(), "resolved"),
+                "reopen" if case.status == "resolved" => (case.kind.as_str(), "waiting_staff"),
+                _ => {
+                    return Err(Failure(
+                        axum::http::StatusCode::CONFLICT,
+                        "当前状态无法执行该操作，请刷新记录",
+                    ))
+                }
+            };
+            Case::find_by_statement(sql(
+                format!(
+                    "UPDATE support_case SET kind=$2,status=$3,version=version+1,
+                updated_at=clock_timestamp() WHERE id=$1 RETURNING {FIELDS}"
+                ),
+                vec![id.into(), kind.into(), status.into()],
+            ))
+            .one(&tx)
+            .await?
+            .ok_or_else(missing)?
         }
     };
-    let next = Case::find_by_statement(sql(
-        format!(
-            "UPDATE support_case SET kind=$2,status=$3,version=version+1,
-        updated_at=clock_timestamp() WHERE id=$1 RETURNING {FIELDS}"
-        ),
-        vec![id.into(), kind.into(), status.into()],
-    ))
-    .one(&tx)
-    .await?
-    .ok_or_else(missing)?;
     evt.save(&tx).await?;
     tx.commit().await?;
     Ok(next)

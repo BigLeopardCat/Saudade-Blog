@@ -13,6 +13,7 @@ pub mod idempotency;
 pub mod me;
 pub mod public;
 pub mod rag_webhook;
+pub mod support;
 
 use axum::{
     routing::{delete, get, patch, post},
@@ -28,9 +29,21 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/v1/public/articles", get(public::list_articles))
         .route("/api/v1/public/articles/{id}", get(public::get_article))
         .route("/api/v1/public/site-overview", get(public::site_overview))
+        .route("/api/v1/public/support/topics", get(support::public_topics))
         // Authenticated personal endpoints
         .route("/api/v1/me/inbox", get(me::get_inbox))
         .route("/api/v1/me/activity", get(me::get_activity))
+        .route("/api/v1/me/quota", get(me::get_quota))
+        .route("/api/v1/me/quota/apply", post(me::apply_quota))
+        .route(
+            "/api/v1/me/support/cases",
+            get(support::list_my_cases).post(support::open_my_case),
+        )
+        .route("/api/v1/me/support/cases/{id}", get(support::get_my_case))
+        .route(
+            "/api/v1/me/support/cases/{id}/action",
+            post(support::my_case_action),
+        )
         .route(
             "/api/v1/me/favorites/{article_id}",
             post(me::add_favorite).delete(me::remove_favorite),
@@ -51,6 +64,9 @@ pub fn router() -> Router<Arc<AppState>> {
             get(admin_reads::get_article).patch(admin_writes::update_article),
         )
         .route("/api/v1/admin/moderation", get(admin_reads::list_moderation))
+        .route("/api/v1/admin/quota-requests", get(admin_reads::list_quota_requests))
+        .route("/api/v1/admin/support/cases", get(support::list_admin_cases))
+        .route("/api/v1/admin/support/cases/{id}", get(support::get_admin_case))
         .route("/api/v1/admin/accounts", get(admin_reads::list_accounts))
         .route("/api/v1/admin/todos", get(admin_reads::list_todos))
         .route("/api/v1/admin/announcements", get(admin_reads::list_announcements))
@@ -59,6 +75,14 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/v1/admin/gallery/actions", post(admin_gallery::gallery_actions))
         .route("/api/v1/admin/articles/actions", post(admin_writes::article_actions))
         .route("/api/v1/admin/moderation/actions", post(admin_writes::moderation_actions))
+        .route(
+            "/api/v1/admin/quota-requests/{id}/review",
+            post(admin_writes::review_quota_request),
+        )
+        .route(
+            "/api/v1/admin/support/cases/{id}/action",
+            post(support::admin_case_action),
+        )
         .route("/api/v1/admin/taxonomy/{resource}", post(admin_writes::create_taxonomy))
         .route(
             "/api/v1/admin/taxonomy/{resource}/{id}",

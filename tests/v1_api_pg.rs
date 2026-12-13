@@ -596,6 +596,149 @@ async fn postgres_v1_router_public_me_admin_diagnostics_reports_and_idempotency(
     .await;
     assert_eq!(st_del_folder, 200, "del_folder={del_folder}");
 
+    // 10. Quota read/apply + admin quota-requests list + review + direct account reset_quota.
+    let _ = db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "UPDATE \"user\" SET chat_quota_used = 42 WHERE id = $1",
+            [user_id.into()],
+        ))
+        .await
+        .unwrap();
+    let (st_mq, mq) = call_v1(&app, "GET", "/api/v1/me/quota", Some(&user_tok), None, None).await;
+    assert_eq!(st_mq, 200, "mq={mq}");
+    assert_eq!(mq["data"]["used"].as_i64(), Some(42));
+    assert!(mq["data"]["pending_request"].is_null());
+
+    let (st_apply, applied) = call_v1(
+        &app,
+        "POST",
+        "/api/v1/me/quota/apply",
+        Some(&user_tok),
+        None,
+        Some(json!({"reason": "测试申请重置额度"})),
+    )
+    .await;
+    assert_eq!(st_apply, 201, "applied={applied}");
+    let quota_req_id = applied["data"]["id"].as_i64().unwrap() as i32;
+
+    let (st_qlist, qlist) = call_v1(
+        &app,
+        "GET",
+        "/api/v1/admin/quota-requests?status=pending",
+        Some(&admin_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st_qlist, 200, "qlist={qlist}");
+    assert!(qlist["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["id"].as_i64() == Some(i64::from(quota_req_id))));
+
+    let (st_qrev, qrev) = call_v1(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/quota-requests/{quota_req_id}/review"),
+        Some(&admin_tok),
+        None,
+        Some(json!({"approved": true})),
+    )
+    .await;
+    assert_eq!(st_qrev, 200, "qrev={qrev}");
+    assert_eq!(qrev["data"]["approved"], Value::Bool(true));
+    assert_eq!(qrev["data"]["used"].as_i64(), Some(0));
+
+    let _ = db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "UPDATE \"user\" SET chat_quota_used = 15 WHERE id = $1",
+            [user_id.into()],
+        ))
+        .await
+        .unwrap();
+    let (st_qrst, qrst) = call_v1(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/accounts/{user_id}/action"),
+        Some(&admin_tok),
+        None,
+        Some(json!({"action": "reset_quota"})),
+    )
+    .await;
+    assert_eq!(st_qrst, 200, "qrst={qrst}");
+    let (_, mq_after) = call_v1(&app, "GET", "/api/v1/me/quota", Some(&user_tok), None, None).await;
+    assert_eq!(mq_after["data"]["used"].as_i64(), Some(0));
+
+    // 11. Support FAQ + chat-native ticket open/reply/resolve+5-star rating + admin overview stats.
+    let (st_faq, faq) = call_v1(&app, "GET", "/api/v1/public/support/topics", None, None, None).await;
+    assert_eq!(st_faq, 200, "faq={faq}");
+    assert!(faq["data"].as_array().unwrap().len() >= 5);
+
+    let (st_open, opened) = call_v1(
+        &app,
+        "POST",
+        "/api/v1/me/support/cases",
+        Some(&user_tok),
+        None,
+        Some(json!({"kind": "ticket", "subject": "对话工单测试", "body": "需要人工协助"})),
+    )
+    .await;
+    assert_eq!(st_open, 201, "opened={opened}");
+    let case_id = opened["data"]["id"].as_i64().unwrap() as i32;
+
+    let (st_srep, srep) = call_v1(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/support/cases/{case_id}/action"),
+        Some(&admin_tok),
+        None,
+        Some(json!({"action": "reply", "body": "已收到并处理，请确认"})),
+    )
+    .await;
+    assert_eq!(st_srep, 200, "srep={srep}");
+    assert_eq!(srep["data"]["status"], "waiting_user");
+
+    let (st_res, resolved) = call_v1(
+        &app,
+        "POST",
+        &format!("/api/v1/me/support/cases/{case_id}/action"),
+        Some(&user_tok),
+        None,
+        Some(json!({"action": "resolve", "rating": 5, "rating_comment": "泠月喵解答很耐心！"})),
+    )
+    .await;
+    assert_eq!(st_res, 200, "resolved={resolved}");
+    assert_eq!(resolved["data"]["status"], "resolved");
+    assert_eq!(resolved["data"]["rating"].as_i64(), Some(5));
+    assert_eq!(resolved["data"]["ratingComment"], "泠月喵解答很耐心！");
+
+    let (st_direct, direct_rated) = call_v1(
+        &app,
+        "POST",
+        "/api/v1/me/support/cases",
+        Some(&user_tok),
+        None,
+        Some(json!({
+            "subject": "快速答疑评价",
+            "body": "对话内直接答疑完成",
+            "resolved": true,
+            "rating": 4,
+            "rating_comment": "很快很清晰"
+        })),
+    )
+    .await;
+    assert_eq!(st_direct, 201, "direct_rated={direct_rated}");
+    assert_eq!(direct_rated["data"]["status"], "resolved");
+    assert_eq!(direct_rated["data"]["rating"].as_i64(), Some(4));
+
+    let (st_ov2, ov2) = call_v1(&app, "GET", "/api/v1/admin/overview", Some(&admin_tok), None, None).await;
+    assert_eq!(st_ov2, 200, "ov2={ov2}");
+    assert!(ov2["data"]["rated_support_count"].as_i64().unwrap_or(0) >= 2);
+    assert!(ov2["data"]["avg_support_rating"].as_f64().is_some());
+
     // Cleanup all test fixtures.
     let _ = db
         .execute(Statement::from_sql_and_values(
@@ -635,8 +778,15 @@ async fn postgres_v1_router_public_me_admin_diagnostics_reports_and_idempotency(
     let _ = db
         .execute(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "DELETE FROM api_idempotency_key WHERE actor_id = $1",
-            [admin_id.into()],
+            "DELETE FROM quota_request WHERE user_id = $1",
+            [user_id.into()],
+        ))
+        .await;
+    let _ = db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM api_idempotency_key WHERE actor_id IN ($1, $2)",
+            [admin_id.into(), user_id.into()],
         ))
         .await;
     let _ = db

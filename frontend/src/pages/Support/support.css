@@ -46,3 +46,15 @@
 .support-events p { white-space: pre-wrap; margin: .4rem 0; }
 .support-guidance { border-inline-start: .2rem solid var(--support-accent); padding: .2rem 1rem; margin-block: 1rem; }
 .support-guidance p { margin: .35rem 0; }
+.support-rating-badge { font-weight: 600; color: var(--support-accent); margin: .25rem 0 .6rem; }
+.support-rating-box {
+    display: grid; gap: .6rem; margin: .8rem 0; padding: .85rem 1rem;
+    border: 1px dashed var(--support-line); border-radius: .75rem;
+}
+.support-rating-box > button { justify-self: start; }
+.support-stars { display: flex; align-items: center; gap: .25rem; }
+.support-stars .support-star {
+    border: 0; background: transparent; padding: .1rem .2rem; font-size: 1.45rem; line-height: 1;
+    color: var(--support-line);
+}
+.support-stars .support-star.active { color: #f5a623; }

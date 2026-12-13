@@ -16,9 +16,9 @@ use std::{collections::HashMap, sync::Arc};
 use crate::{
     authz,
     entity::{
-        announcement, category, dashboard_todo, note, note_comment, talk, user,
+        announcement, category, dashboard_todo, note, note_comment, quota_request, talk, user,
     },
-    routes::{notes::public_condition, AppState},
+    routes::{notes::public_condition, quota as quota_route, AppState},
 };
 
 use super::{
@@ -40,6 +40,13 @@ struct CountSum {
     total: i64,
 }
 
+#[derive(FromQueryResult)]
+struct SupportOverviewStats {
+    pending_cases: i64,
+    rated_count: i64,
+    avg_rating: Option<f64>,
+}
+
 #[derive(Serialize)]
 pub struct AdminOverview {
     pub days: i64,
@@ -49,6 +56,10 @@ pub struct AdminOverview {
     pub recent_views: i64,
     pub pending_comments: i64,
     pub pending_guestbook: i64,
+    pub pending_quota_requests: i64,
+    pub pending_support_cases: i64,
+    pub avg_support_rating: Option<f64>,
+    pub rated_support_count: i64,
     pub accounts_total: i64,
     pub open_todos: i64,
 }
@@ -132,6 +143,29 @@ pub async fn overview(
         Err(e) => return envelope::db_err("v1_admin_overview_todos", &e),
     };
 
+    let pending_quota_requests = quota_route::quota_pending_count(&state.db).await;
+
+    let support_stats = match SupportOverviewStats::find_by_statement(Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "SELECT \
+           COUNT(*) FILTER (WHERE status = 'waiting_staff')::bigint AS pending_cases, \
+           COUNT(*) FILTER (WHERE rating IS NOT NULL)::bigint AS rated_count, \
+           ROUND(AVG(rating)::numeric, 2)::double precision AS avg_rating \
+         FROM support_case",
+        vec![],
+    ))
+    .one(&state.db)
+    .await
+    {
+        Ok(Some(s)) => s,
+        Ok(None) => SupportOverviewStats {
+            pending_cases: 0,
+            rated_count: 0,
+            avg_rating: None,
+        },
+        Err(e) => return envelope::db_err("v1_admin_overview_support", &e),
+    };
+
     envelope::ok(AdminOverview {
         days,
         articles_total,
@@ -140,6 +174,10 @@ pub async fn overview(
         recent_views,
         pending_comments,
         pending_guestbook,
+        pending_quota_requests,
+        pending_support_cases: support_stats.pending_cases,
+        avg_support_rating: support_stats.avg_rating,
+        rated_support_count: support_stats.rated_count,
         accounts_total,
         open_todos,
     })
@@ -409,6 +447,8 @@ pub struct AccountDto {
     pub role: String,
     pub status: i16,
     pub muted_until: Option<String>,
+    pub chat_quota_used: i32,
+    pub chat_quota_limit: i32,
 }
 
 /// `GET /api/v1/admin/accounts`
@@ -442,13 +482,18 @@ pub async fn list_accounts(
         Ok(rows) => envelope::ok(
             rows.into_iter()
                 .filter(|u| authz::is_listable_role(&u.role))
-                .map(|u| AccountDto {
-                    id: u.id,
-                    username: u.username,
-                    nickname: u.nickname,
-                    role: u.role,
-                    status: u.status,
-                    muted_until: u.muted_until.map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
+                .map(|u| {
+                    let chat_quota_limit = quota_route::limit_of(&u.role);
+                    AccountDto {
+                        id: u.id,
+                        username: u.username,
+                        nickname: u.nickname,
+                        role: u.role,
+                        status: u.status,
+                        muted_until: u.muted_until.map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
+                        chat_quota_used: u.chat_quota_used,
+                        chat_quota_limit,
+                    }
                 })
                 .collect::<Vec<_>>(),
         ),
@@ -512,6 +557,112 @@ pub async fn list_todos(
 #[derive(Default, Deserialize)]
 pub struct LimitQuery {
     pub limit: Option<u64>,
+}
+
+#[derive(Default, Deserialize)]
+pub struct QuotaRequestsQuery {
+    pub status: Option<String>,
+    pub limit: Option<u64>,
+}
+
+#[derive(Serialize)]
+pub struct AdminQuotaRequestDto {
+    pub id: i32,
+    pub user_id: i32,
+    pub username: String,
+    pub nickname: String,
+    pub account_exists: bool,
+    pub used: i32,
+    pub limit: i32,
+    pub reason: Option<String>,
+    pub status: i16,
+    pub note: Option<String>,
+    pub created_at: String,
+    pub handled_at: Option<String>,
+}
+
+/// `GET /api/v1/admin/quota-requests`
+pub async fn list_quota_requests(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(query): Query<QuotaRequestsQuery>,
+) -> Response {
+    if let Err(resp) = require_admin(&state.db, &headers).await {
+        return *resp;
+    }
+    let limit = query.limit.unwrap_or(20).clamp(1, 50);
+    let status_code: Option<i16> = match query.status.as_deref().map(str::trim) {
+        Some("pending") | None | Some("") => Some(quota_route::STATUS_PENDING),
+        Some("approved") => Some(quota_route::STATUS_APPROVED),
+        Some("rejected") => Some(quota_route::STATUS_REJECTED),
+        Some("all") => None,
+        Some(_) => {
+            return envelope::err(
+                StatusCode::BAD_REQUEST,
+                "invalid_quota_status",
+                "状态仅支持 pending、approved、rejected、all",
+            );
+        }
+    };
+    let mut select = quota_request::Entity::find();
+    if let Some(code) = status_code {
+        select = select.filter(quota_request::Column::Status.eq(code));
+    }
+    let rows = match select
+        .order_by_desc(quota_request::Column::Id)
+        .limit(limit)
+        .all(&state.db)
+        .await
+    {
+        Ok(r) => r,
+        Err(e) => return envelope::db_err("v1_admin_quota_requests", &e),
+    };
+    let mut uids: Vec<i32> = rows.iter().map(|r| r.user_id).collect();
+    uids.sort_unstable();
+    uids.dedup();
+    let umap: HashMap<i32, (String, String, i32, String)> = if uids.is_empty() {
+        HashMap::new()
+    } else {
+        match user::Entity::find()
+            .select_only()
+            .column(user::Column::Id)
+            .column(user::Column::Username)
+            .column(user::Column::Nickname)
+            .column(user::Column::ChatQuotaUsed)
+            .column(user::Column::Role)
+            .filter(user::Column::Id.is_in(uids))
+            .into_tuple::<(i32, String, String, i32, String)>()
+            .all(&state.db)
+            .await
+        {
+            Ok(users) => users
+                .into_iter()
+                .map(|(id, username, nickname, used, role)| (id, (username, nickname, used, role)))
+                .collect(),
+            Err(e) => return envelope::db_err("v1_admin_quota_accounts", &e),
+        }
+    };
+    let items: Vec<AdminQuotaRequestDto> = rows
+        .into_iter()
+        .map(|r| {
+            let u = umap.get(&r.user_id);
+            AdminQuotaRequestDto {
+                id: r.id,
+                user_id: r.user_id,
+                account_exists: u.is_some(),
+                username: u.map(|x| x.0.clone()).unwrap_or_default(),
+                nickname: u.map(|x| x.1.clone()).unwrap_or_default(),
+                used: u.map(|x| x.2).unwrap_or(0),
+                limit: u.map(|x| quota_route::limit_of(&x.3)).unwrap_or(0),
+                reason: r.reason,
+                status: r.status,
+                note: r.note,
+                created_at: r.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
+                handled_at: r.handled_at.map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
+            }
+        })
+        .collect();
+    envelope::ok(items)
 }
 
 /// `GET /api/v1/admin/announcements`
