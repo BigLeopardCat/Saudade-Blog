@@ -44,6 +44,7 @@ class ServiceConfiguration(unittest.TestCase):
             self.assertEqual([line for line in maintenance.splitlines()
                               if line.startswith("ExecStart=")], [
                 "ExecStart=/srv/agent/current/.venv/bin/python scripts/ops/trace_maintenance.py --apply",
+                "ExecStart=/srv/agent/current/.venv/bin/python scripts/ops/pg_checkpoint_retention.py --apply",
             ])
             self.assertIn("TimeoutStartSec=600", maintenance)
             self.assertIn("Restart=no", maintenance)

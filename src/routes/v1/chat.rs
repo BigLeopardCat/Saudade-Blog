@@ -19,7 +19,24 @@ use eventsource_stream::Eventsource;
 use futures::StreamExt;
 use sea_orm::{ActiveModelTrait, DatabaseConnection, Set};
 use serde::{Deserialize, Serialize};
-use std::{convert::Infallible, sync::Arc, time::Duration};
+use std::{
+    convert::Infallible,
+    sync::{Arc, LazyLock},
+    time::Duration,
+};
+
+const UPSTREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(150);
+
+static CHAT_HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .no_proxy()
+        .build()
+        .unwrap_or_else(|e| {
+            tracing::error!(error = %e, "failed to build pooled v2 chat HTTP client");
+            reqwest::Client::new()
+        })
+});
 
 use crate::{
     auth_jwt,
@@ -231,18 +248,7 @@ async fn proxy_sse(
     url: String,
     payload: serde_json::Value,
 ) -> Response {
-    let client = match reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(5))
-        .build()
-    {
-        Ok(c) => c,
-        Err(e) => {
-            tracing::error!(error = %e, "failed to build v2 chat HTTP client");
-            return envelope::err(StatusCode::SERVICE_UNAVAILABLE, "agent_unavailable", "Agent 服务暂不可用");
-        }
-    };
-
-    let upstream = match client
+    let upstream = match CHAT_HTTP
         .post(&url)
         .header("X-Agent-Assertion", assertion)
         .json(&payload)
@@ -250,6 +256,13 @@ async fn proxy_sse(
         .await
     {
         Ok(resp) if resp.status().is_success() => resp,
+        Ok(resp) if resp.status().as_u16() == 429 => {
+            return envelope::err(
+                StatusCode::TOO_MANY_REQUESTS,
+                "chat_busy",
+                "当前对话人数较多，请稍后再试",
+            );
+        }
         Ok(resp) => {
             tracing::warn!(status = %resp.status(), url = %url, "v2 agent upstream error");
             return envelope::err(StatusCode::BAD_GATEWAY, "agent_upstream_error", "Agent 服务返回异常");
@@ -263,7 +276,21 @@ async fn proxy_sse(
     let sse_stream = stream! {
         let mut events = upstream.bytes_stream().eventsource();
         let mut reply_buf = String::new();
-        while let Some(item) = events.next().await {
+        loop {
+            let item = match tokio::time::timeout(UPSTREAM_IDLE_TIMEOUT, events.next()).await {
+                Ok(Some(item)) => item,
+                Ok(None) => break,
+                Err(_) => {
+                    tracing::warn!(url = %url, "v2 SSE upstream idle timeout");
+                    let err_json = serde_json::json!({
+                        "code": "stream_timeout",
+                        "message": "响应超时，请稍后重试"
+                    })
+                    .to_string();
+                    yield Ok::<Event, Infallible>(Event::default().event("error").data(err_json));
+                    break;
+                }
+            };
             match item {
                 Ok(ev) => {
                     if ev.event == "token" {

@@ -26,6 +26,7 @@ def render(app_dir: str, release_root: str, output: Path) -> None:
                              ["scripts/serve_scheduler.sh"], "on-failure"),
         "saudade-agent-maintenance": ("Saudade Agent daily SLO digest and retention", "oneshot", [
             ".venv/bin/python scripts/ops/trace_maintenance.py --apply",
+            ".venv/bin/python scripts/ops/pg_checkpoint_retention.py --apply",
         ], "no"),
     }
     for service, (description, kind, commands, restart) in services.items():

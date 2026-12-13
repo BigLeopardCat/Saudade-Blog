@@ -60,6 +60,9 @@ async fn main() {
     saudade_blog::routes::gallery::start_cleanup(SqlxPostgresConnector::from_sqlx_postgres_pool(
         pool.clone(),
     ));
+    saudade_blog::routes::v1::idempotency::start_cleanup(
+        SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone()),
+    );
     saudade_blog::checkpoint_cleanup::start(SqlxPostgresConnector::from_sqlx_postgres_pool(pool));
     let app_state = AppState {
         db,

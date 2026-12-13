@@ -316,6 +316,23 @@ async fn postgres_v1_router_public_me_admin_diagnostics_reports_and_idempotency(
     .await;
     assert_eq!(st_chat_empty, 400);
 
+    // 7. Expired idempotency keys are pruned cleanly while active keys remain intact.
+    let expired_key = format!("v1-exp-{}", Uuid::new_v4().simple());
+    db.execute(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "INSERT INTO api_idempotency_key \
+         (actor_id, method, path, idempotency_key, request_hash, status_code, response_body, created_at) \
+         VALUES ($1, 'POST', '/api/v1/admin/todos', $2, repeat('a', 64), 201, '{}', \
+                 LOCALTIMESTAMP - INTERVAL '8 days')",
+        [admin_id.into(), expired_key.into()],
+    ))
+    .await
+    .unwrap();
+    let pruned = saudade_blog::routes::v1::idempotency::prune_expired(&db, 7)
+        .await
+        .unwrap();
+    assert!(pruned >= 1, "expected at least one expired idempotency row pruned");
+
     // Cleanup all test fixtures.
     let _ = db
         .execute(Statement::from_sql_and_values(

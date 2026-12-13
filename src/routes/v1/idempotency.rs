@@ -11,10 +11,12 @@ use axum::{
 use sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseConnection, DbErr, FromQueryResult, Statement};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use std::time::Duration;
 
 use super::envelope;
 
 pub const HEADER_NAME: &str = "idempotency-key";
+pub const IDEMPOTENCY_TTL_DAYS: i32 = 7;
 
 #[derive(Debug, Clone)]
 pub struct IdempotencyContext {
@@ -180,12 +182,14 @@ async fn lookup(
         DatabaseBackend::Postgres,
         "SELECT request_hash, status_code, response_body \
          FROM api_idempotency_key \
-         WHERE actor_id = $1 AND method = $2 AND path = $3 AND idempotency_key = $4",
+         WHERE actor_id = $1 AND method = $2 AND path = $3 AND idempotency_key = $4 \
+           AND created_at >= LOCALTIMESTAMP - make_interval(days => $5)",
         vec![
             ctx.actor_id.into(),
             ctx.method.into(),
             ctx.path.clone().into(),
             ctx.key.clone().into(),
+            IDEMPOTENCY_TTL_DAYS.into(),
         ],
     ))
     .one(db)
@@ -201,9 +205,14 @@ async fn store(
     db.execute(Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
         "INSERT INTO api_idempotency_key \
-         (actor_id, method, path, idempotency_key, request_hash, status_code, response_body) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7) \
-         ON CONFLICT (actor_id, method, path, idempotency_key) DO NOTHING",
+         (actor_id, method, path, idempotency_key, request_hash, status_code, response_body, created_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, LOCALTIMESTAMP) \
+         ON CONFLICT (actor_id, method, path, idempotency_key) DO UPDATE \
+         SET request_hash = EXCLUDED.request_hash, \
+             status_code = EXCLUDED.status_code, \
+             response_body = EXCLUDED.response_body, \
+             created_at = LOCALTIMESTAMP \
+         WHERE api_idempotency_key.created_at < LOCALTIMESTAMP - make_interval(days => $8)",
         vec![
             ctx.actor_id.into(),
             ctx.method.into(),
@@ -212,10 +221,48 @@ async fn store(
             ctx.request_hash.clone().into(),
             status_code.into(),
             body.into(),
+            IDEMPOTENCY_TTL_DAYS.into(),
         ],
     ))
     .await?;
     Ok(())
+}
+
+/// Delete expired `api_idempotency_key` rows older than `keep_days` using the created_at index.
+pub async fn prune_expired(db: &DatabaseConnection, keep_days: i32) -> Result<u64, DbErr> {
+    let res = db
+        .execute(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "DELETE FROM api_idempotency_key \
+             WHERE created_at < LOCALTIMESTAMP - make_interval(days => $1)",
+            vec![keep_days.max(1).into()],
+        ))
+        .await?;
+    Ok(res.rows_affected())
+}
+
+/// Spawn a lightweight background loop pruning expired idempotency records every 6 hours.
+pub fn start_cleanup(db: DatabaseConnection) {
+    tokio::spawn(async move {
+        let mut ticks = tokio::time::interval(Duration::from_secs(6 * 3600));
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            ticks.tick().await;
+            match prune_expired(&db, IDEMPOTENCY_TTL_DAYS).await {
+                Ok(0) => {}
+                Ok(deleted) => {
+                    tracing::info!(
+                        deleted,
+                        ttl_days = IDEMPOTENCY_TTL_DAYS,
+                        "pruned expired api_idempotency_key rows"
+                    );
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "failed to prune expired api_idempotency_key rows");
+                }
+            }
+        }
+    });
 }
 
 #[cfg(test)]
