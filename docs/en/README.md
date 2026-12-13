@@ -13,6 +13,6 @@
 
 English guides explain the core execution and development paths. Detailed configuration, business endpoints, migration requirements, and operational contracts remain in their Chinese references. Keep corresponding explanations aligned when behavior changes; avoid copying defaults or historical scores into multiple pages.
 
-The [Agent English guide](https://github.com/BigLeopardCat/saudade-blog-agent/blob/main/docs/en/README.md) owns model execution, runtime memory, context budgets, retrieval, semantic evaluation, and scheduling. This repository owns business authentication, persisted editor state, transactions, and host deployment.
+The [Agent repository guide](https://github.com/BigLeopardCat/saudade-blog-agent/blob/main/README.md) (and [ADR-0040](https://github.com/BigLeopardCat/saudade-blog-agent/blob/main/docs/adr/adr-0040-v2-architecture.md)) owns model execution, LangGraph runtime memory, Hybrid RAG retrieval, evaluation, and DBOS scheduling. This repository owns business authentication, persisted editor state, gallery transactions, dynamic SEO/GEO feeds, and host deployment.
 
 Read documentation at the revision you use. Source, published packages, and production processes can have different versions. Public pages and chat controls share an English/Chinese language switch; authored content is not automatically translated, and the administration interface is not fully translated.

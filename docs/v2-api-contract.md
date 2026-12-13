@@ -1,7 +1,7 @@
 # Saudade v2 双端共享 `/api/v1/` API 契约
 
-- **状态**：M1 实施基线（`v2` 分支）
-- **适用范围**：`Saudade-Blog`（Rust 后端提供）与 `saudade-blog-agent`（Python LangGraph 工具与 RAG 消费）
+- **状态**：已上线生产基线（`main` 分支，覆盖 Stage 1–5）
+- **适用范围**：`Saudade-Blog`（Rust 后端提供）与 `saudade-blog-agent`（Python LangGraph 工具、DBOS Worker 与 RAG 消费）
 
 ---
 
@@ -68,18 +68,27 @@
 - `GET /api/v1/admin/diagnostics`：博客宿主服务器指标（CPU/负载/内存/磁盘/运行时长）与 `blog` / `database` / `agent` 服务健康状态
 - `GET /api/v1/admin/reports?kind=users|notes|daily|week|month|year&limit=12`：用户活跃明细、文章累计排行与近 30 天日趋势、自然周/月/年分期报表
 - `GET /api/v1/admin/articles?q=&status=&category_id=&page=1&page_size=20`：含私密与草稿的聚合文章列表
+- `GET /api/v1/admin/articles/{id}`：读取单篇文章（含草稿与私密文章）完整正文、目录与后台编辑链接
+- `GET /api/v1/admin/gallery?q=&folder_id=&storage=&favorite=&limit=20&before=`：一次返回图库统计（总数/本地/R2/收藏/未分类）、相册目录与图片分页列表
 - `GET /api/v1/admin/moderation?resource=comment|guestbook&status=pending|approved|rejected&limit=20`
 - `GET /api/v1/admin/accounts?q=&role=&status=&limit=20`
 - `GET /api/v1/admin/todos?include_done=false&limit=50`
 - `GET /api/v1/admin/announcements?limit=20`
 
 ### 统一资源写（按 Tier 1 / Tier 2 分级，全量支持 `Idempotency-Key`）
+- `POST /api/v1/admin/articles`：新建文章草稿（强制 `status="draft"`、`is_public=false`，不自动公开发布）
+- `PATCH /api/v1/admin/articles/{id}`：局部更新文章标题、摘要、正文、分类或标签（不改变公开状态；若文章已公开同步触发 RAG Upsert Webhook）
 - `POST /api/v1/admin/articles/actions`：`{ "action": "publish"|"unpublish"|"pin"|"unpin"|"set_tags"|"delete", "article_ids": [42], "tags"?: ["Rust"], "category_id"?: 3 }`
+- `POST /api/v1/admin/gallery/actions`：统一图库动作，支持 `create_folder`、`delete_folder`（非空返回 `409 folder_not_empty`）、`move`、`favorite`、`update_metadata`、`set_article_cover` 与 `delete_images`（引用保护拦截并返回 `409 image_referenced`，未引用图片入队 `image_deletion` 异步清理）
 - `POST /api/v1/admin/moderation/actions`：`{ "resource": "comment"|"guestbook", "action": "approve"|"reject"|"delete", "ids": [10], "reason"?: "" }`
-- `POST /api/v1/admin/taxonomy/{resource}` / `PATCH /api/v1/admin/taxonomy/{resource}/{id}` / `DELETE /api/v1/admin/taxonomy/{resource}/{id}`（`resource = category | tag`）
-- `POST /api/v1/admin/announcements` / `PATCH /api/v1/admin/announcements/{id}` / `DELETE /api/v1/admin/announcements`（`{ "ids": [1] }`）
+- `POST /api/v1/admin/taxonomy/{resource}` / `DELETE /api/v1/admin/taxonomy/{resource}/{id}`（`resource = category | tag`）
+- `POST /api/v1/admin/announcements` / `DELETE /api/v1/admin/announcements`（`{ "ids": [1] }`）
 - `POST /api/v1/admin/todos` / `PATCH /api/v1/admin/todos/{id}` / `DELETE /api/v1/admin/todos`（`{ "ids": [1] }`）
 - `POST /api/v1/admin/accounts/{id}/action`：`{ "action": "freeze"|"unfreeze"|"mute"|"unmute"|"set_role"|"notify", "role"?: "user", "duration_hours"?: 24, "title"?: "", "content"?: "" }`
+
+> **委托令牌作用域边界**（见 `src/auth_jwt/delegation/permissions.rs`）：
+> - `Scope::Tools`（5 分钟）：由交互式 Agent 工具使用，放行上述 `/api/v1/*` 聚合读与受控写接口，但严禁访问 `/api/v1/chat/*` 与 `/api/v1/internal/*`。
+> - `Scope::Background`（30 天）：仅供独立 DBOS Worker 后台巡检使用，仅放行只读 `GET`（排除 `/api/chat/*`）及幂等结果投递 `POST /api/protected/automation-results`，严禁调用任何业务写接口。
 
 ---
 
@@ -108,3 +117,11 @@
 
 - `POST /api/v1/chat/stream`：Rust 验登录态、查配额、签发短期 `X-Agent-Assertion`、落用户消息、透传 Agent SSE 流（`token` / `tool_start` / `tool_end` / `client_action` / `approval_request` / `done` / `error`），在 `done` 时落助手回复。
 - `POST /api/v1/chat/approval`：`{ "conversation_id": 12, "decision": "approve" | "reject", "feedback"?: "..." }` → 转发至 Agent 恢复对应 `thread_id` 的 LangGraph `interrupt()` 并流式返回后续结果。
+
+---
+
+## 7. 动态 SEO / GEO 公开源（无需登录，实时查 PostgreSQL）
+
+- `GET /rss.xml`：标准 RSS 2.0 订阅源（最新 50 篇公开文章，自动适配 `SITE_URL` / `SITE_TITLE` / `SITE_DESCRIPTION`）。
+- `GET /llms.txt`：面向大模型爬虫与检索器的 `llmstxt.org` Markdown 导航索引。
+- `GET /article/{id}.md`：单篇公开文章的 YAML Frontmatter + 原始 Markdown 正文（私密或草稿返回 `404`）。

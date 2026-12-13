@@ -7,21 +7,23 @@
 [![构建与检查](https://github.com/BigLeopardCat/Saudade-Blog/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/BigLeopardCat/Saudade-Blog/actions/workflows/deploy.yml)
 [![最新发行版](https://img.shields.io/github/v/release/BigLeopardCat/Saudade-Blog?label=release&color=2563EB)](https://github.com/BigLeopardCat/Saudade-Blog/releases/latest)
 [![Rust 1.92+](https://img.shields.io/badge/Rust-1.92%2B-CE422B?style=flat&logo=rust&logoColor=white)](Cargo.toml)
+[![React 19 + Vite](https://img.shields.io/badge/React_19-Vite-61DAFB?style=flat&logo=react&logoColor=111827)](frontend/package.json)
 [![代码许可: GPL-2.0-or-later](https://img.shields.io/badge/code-GPL--2.0%2B-64748B?style=flat)](LICENSE)
 
 [![在线演示](https://img.shields.io/badge/-%E5%9C%A8%E7%BA%BF%E6%BC%94%E7%A4%BA-7C3AED?style=for-the-badge)](https://saudade.site/)
 [![项目文档](https://img.shields.io/badge/-%E9%A1%B9%E7%9B%AE%E6%96%87%E6%A1%A3-4F46E5?style=for-the-badge)](docs/README.md)
+[![Wiki 教程](https://img.shields.io/badge/-Wiki_%E6%95%99%E7%A8%8B-0D9488?style=for-the-badge)](https://github.com/BigLeopardCat/Saudade-Blog/wiki)
 [![工程案例](https://img.shields.io/badge/-%E5%B7%A5%E7%A8%8B%E6%A1%88%E4%BE%8B-475569?style=for-the-badge)](docs/engineering-cases.md)
 
 </div>
 
-可独立部署的个人博客与内容管理应用，覆盖写作发布、阅读检索、图库和站内互动；可选接入 Agent 协作与 AI 生图。
+面向单机长期稳定运行的开源个人博客与内容管理平台，覆盖版本化写作发布、动态 SEO/GEO 索引、图床相册管理、站内互动，并可选接入 **LangGraph v2** 智能助手与 DBOS 后台巡检。
 
-后端使用 **Rust / Axum / SeaORM / PostgreSQL**，前端使用 **React / TypeScript / Vite**。业务数据、权限和事务由博客管理，模型执行由独立的 [Saudade Blog Agent](https://github.com/BigLeopardCat/saudade-blog-agent) 提供。
+后端采用 **Rust / Axum / SeaORM / PostgreSQL**，前端采用 **React / TypeScript / Vite / Ant Design**。业务数据、账号权限与数据库事务完全归属博客宿主；模型推理、Hybrid RAG 检索、定时巡检与 Live2D 看板娘组件由独立仓库 [Saudade Blog Agent](https://github.com/BigLeopardCat/saudade-blog-agent) 提供。
 
-在线站点展示实际部署；后台管理和协作编辑需要管理员身份。
+> **开源配置隔离**：站点文案（`VITE_SITE_*`、`SITE_*`）、域名与密钥均在构建或部署期通过环境变量注入，源码零个人硬编码；任意 Fork 与 PR CI 均以中立开源默认配置干净构建。
 
-公开页面与对话框支持中英文界面切换，记住用户选择并同步其他标签页；文章、分类名称和用户内容保留原文。后台管理尚未完整翻译。
+---
 
 ## 界面预览
 
@@ -29,48 +31,67 @@
 
 ![Saudade 博客首页：导航、文章入口与看板娘](docs/assets/readme/blog-home-zh-CN.jpg)
 
-浏览文章、分类和标签，通过搜索查找内容；左下角的泠月喵提供对话入口。
+浏览文章、分类和二级标签，支持全文搜索与中英文界面跨标签页同步切换；左下角的泠月喵提供对话入口。
 
 ### 看板娘对话框
 
 ![泠月喵对话框：会话工具栏、快捷提问与消息输入](docs/assets/readme/lingyue-chat-zh-CN.jpg)
 
-从快捷入口认识博客、查找文章或一起读文，也可直接输入问题。登录后可按权限使用写作协作和管理操作，需要确认的写入会先展示方案。
+游客可直接探索站点与共读文章；登录用户可查看收件箱与收藏；管理员可协作起草/润色文章、整理图库相册、审核评论留言、管理待办公告，或配置 DBOS 定时巡检提醒（高影响操作统一弹出人工确认卡）。
 
-图片为 [saudade.site](https://saudade.site/) 公开界面的实际截图；界面可切换中英文，文章内容保留原文。更多操作见[使用教程](docs/wiki/Home.md)。
+> 截图来自 [saudade.site](https://saudade.site/) 实际公开界面；更多分步教程见 [Wiki 教程](docs/wiki/Home.md)。
+
+---
+
+## 核心特性
+
+| 领域 | 能力说明 |
+| --- | --- |
+| **写作与分类体系** | Markdown 编辑器、草稿/发布版本保护、封面焦点裁剪、分类及主/子二级标签 |
+| **动态 SEO 与 GEO** | 直连 PostgreSQL 动态生成 `/rss.xml`、`/llms.txt` 索引与 `/article/{id}.md` 原文；内置 Schema.org JSON-LD（`WebSite` / `Blog` / `BlogPosting`）、Open Graph 与动态 `robots.txt` |
+| **图床与相册管理** | 本地持久化存储或可选 Cloudflare R2、多级相册目录、引用栅栏防误删、两阶段审阅 AI 生图 |
+| **阅读与社区互动** | 站内检索、文章评论、河灯留言板、全站公告、读者账号、站内通知与私信 |
+| **可选 Agent v2 协同** | 统一 `/api/v1/*` BFF、分作用域委托令牌（`Scope::Tools` / `Scope::Background`）、三级 HITL SSE 代理、HMAC RAG 增量同步与 DBOS 定时任务面板 |
+| **运维与交付保障** | 固定源码 CI 构建、预构建 Docker/原生包、独立最小权限服务账号、标准 `Idempotency-Key` 幂等与备份恢复演练 |
+
+核心博客可**零 AI 依赖独立运行**；Agent、R2 图床、AI 审核、生图、DBOS 定时任务与 IoT 设备均为按需开关。
+
+```mermaid
+flowchart LR
+    Browser["React + Ant Design"] --> Proxy["nginx / TLS"]
+    Proxy --> Host["Rust 宿主 BFF (/api/v1/* + SEO/GEO)"]
+    Host <--> DB[("PostgreSQL")]
+    Host --> Media["本地图库 / 可选 R2"]
+    Host <-->|"X-Agent-Assertion + 分级委托令牌"| Agent["可选 Python Agent v2"]
+    Agent <-->|"DBOS 持久化调度"| Scheduler["可选 DBOS Worker"]
+```
+
+---
+
+## 统一 `/api/v1/*` 契约与跨仓质量门禁
+
+博客后端为 Web 前端与 [Saudade Blog Agent v2](https://github.com/BigLeopardCat/saudade-blog-agent) 提供同一套高内聚 REST / SSE 契约（详见 [v2-api-contract.md](docs/v2-api-contract.md)）：
+
+- **单跳聚合读**：`/api/v1/public/{articles,site-overview}`、`/api/v1/me/{inbox,activity}` 以及 `/api/v1/admin/{overview,diagnostics,reports,articles,gallery,moderation,accounts,todos,announcements}`。
+- **标准幂等与引用安全**：全部写接口由 [0042_api_idempotency.sql](scripts/migration/pg/0042_api_idempotency.sql) 与 `Idempotency-Key` 去重保护，结合 RBAC、分作用域委托白名单（`src/auth_jwt/delegation/permissions.rs`）与图库引用栅栏防误删。
+- **精简 SSE 与 RAG Webhook**：`/api/v1/chat/{stream,approval}` 直接透传 LangGraph v2 原生流式与三级 HITL 事件；公开文章变更实时推送 HMAC-SHA256 签名事件触发 Agent 增量索引刷新。
+- **8 项跨仓 E2E 契约门禁**：每次 CI 都在临时 PostgreSQL 16 中联动编译主站与 Agent，端到端验证聊天落库、HITL 批准/拒绝、RBAC、幂等重放与 409 冲突、并发背压、RAG Webhook、草稿创作编辑与图库引用保护。
+
+---
 
 ## 从这里开始
 
 | 我想做什么 | 入口 |
 | --- | --- |
-| 阅读、写作、用图库或和看板娘对话 | [使用指南](docs/user-guide.md) · [任务教程](docs/wiki/Home.md) |
-| 安装或维护站点 | [部署入口](deploy/README.md) · [配置](docs/configuration.md) · [兼容与升级](docs/compatibility-and-upgrades.md) |
-| 看懂系统或改代码 | [系统架构](docs/architecture.md) · [代码导读](docs/code-reading.md) · [贡献指南](CONTRIBUTING.md) |
+| 阅读、写作、管理图库或和看板娘对话 | [使用指南](docs/user-guide.md) · [Wiki 场景教程](docs/wiki/Home.md) |
+| Docker 或预构建包安装站点 | [部署入口](deploy/README.md) · [预构建安装](deploy/prebuilt.md) · [配置导航](docs/configuration.md) |
+| 看懂架构、契约或参与贡献 | [系统架构](docs/architecture.md) · [代码导读](docs/code-reading.md) · [贡献指南](CONTRIBUTING.md) |
 
-核心博客可独立部署。Agent、AI 审核、生图、R2 和 IoT 按需要接入。[可选能力](docs/architecture.md#可选能力)
+---
 
-### v2 统一 `/api/v1/*` 契约与 Agent 协同
+## 本地开发起步
 
-博客后端作为统一的 **Rust BFF** 为 [Saudade Blog Agent v2](https://github.com/BigLeopardCat/saudade-blog-agent) 提供标准化接口面（契约见 [v2-api-contract.md](docs/v2-api-contract.md)）：
-
-- **统一信封与聚合读取**：`/api/v1/public/{articles,site-overview}`、`/api/v1/me/*`、`/api/v1/admin/*`，单跳返回结构化卡片数据与 Markdown 目录。
-- **标准 HTTP 幂等写与事务通知**：基于数据库迁移 [0042_api_idempotency.sql](scripts/migration/pg/0042_api_idempotency.sql) 与 `Idempotency-Key` 保护所有写操作；公告发布/删除、审核裁决与账号管理复用同一事务链路同步派发站内通知与弹窗提醒，并由真库 PostgreSQL 集成测试覆盖。
-- **精简 SSE 代理与 RAG Webhook**：`/api/v1/chat/stream` 与 `/api/v1/chat/approval` 直接透传 LangGraph v2 原生流式与三级 HITL 事件；文章新建、更新、删除与上架/下架同步推送 HMAC-SHA256 签名事件至 Agent 触发增量 RAG 刷新。
-- **前端统一组件栈**：统一收敛至 Ant Design（已移除混用的 MUI/Emotion/Roboto 与冗余 `lodash`/`@ant-design/charts` 依赖），并优化全局滚动渲染与分块体积。
-
-## 安装与发布验证
-
-从 [最新发行版](https://github.com/BigLeopardCat/Saudade-Blog/releases/latest) 获取 Linux amd64 容器归档或原生安装包。按[预构建安装指南](deploy/prebuilt.md)校验 SHA256SUMS，再按 manifest 固定的版本安装。容器安装需要 Docker Engine 与 Docker Compose 2.30+。
-
-默认安装核心博客并绑定回环地址。公开域名、TLS、首个管理员及可选 Agent 按[容器指南](deploy/docker/README.md)配置。现有 systemd 实例按[部署和升级指南](docs/deployment-and-ops.md)操作。
-
-[公开 PR 检查](https://github.com/BigLeopardCat/Saudade-Blog/actions) 验证 Rust、临时 PostgreSQL、前端类型与组件、Playwright 浏览器，以及容器安装、备份恢复与失败回退。仅博客安装和启用 Agent 的组合分别验证，不依赖维护者服务器或私有密钥。浏览器测试使用真实组件和合成接口数据；隔离验收不等于真实流量表现或所有线上操作已经完成。
-
-配套 Agent 的模型任务通过率、缓存与时延见 [Agent 发布证据](https://github.com/BigLeopardCat/saudade-blog-agent/releases)；这些指标不代替博客自身的功能与部署验收。
-
-## 开发起步
-
-需要 Rust 1.92+、Node 24.22.1（见 `.node-version`）和 PostgreSQL 16。
+环境要求：**Rust 1.92+**、Node（见 [.node-version](.node-version)）和 **PostgreSQL 16**：
 
 ```sh
 git clone https://github.com/BigLeopardCat/Saudade-Blog.git
@@ -78,13 +99,14 @@ cd Saudade-Blog
 cp .env.example .env
 ```
 
-创建开发数据库与应用角色，按[开发指南](CONTRIBUTING.md)应用 PostgreSQL 基线及编号迁移。填写 `DATABASE_URL`、随机 `JWT_SECRET` 和本站地址，再启动：
+1. 创建开发数据库与应用角色，按 [CONTRIBUTING.md](CONTRIBUTING.md) 应用 PostgreSQL 基线及编号迁移。
+2. 在 `.env` 填写 `DATABASE_URL`、随机 `JWT_SECRET` 和 `SITE_URL`，启动后端：
 
 ```sh
 cargo run
 ```
 
-另开终端运行前端：
+3. 另开终端拉取固定版本的看板娘挂件并启动前端：
 
 ```sh
 cd frontend
@@ -94,19 +116,19 @@ npm run vendor:live2d
 npm run dev
 ```
 
-看板娘源码在 Agent 仓库；本仓通过 `frontend/widget.lock.json` 固定提交与子树哈希。组件下载先于 Live2D vendor 准备，构建缺失资源时应失败。
+---
 
-## 文档
+## 文档与社区
 
-- **使用与配置：** [使用指南](docs/user-guide.md) · [Wiki 教程](https://github.com/BigLeopardCat/Saudade-Blog/wiki) · [配置](docs/configuration.md)
-- **开发与排障：** [文档索引](docs/README.md) · [代码导读](docs/code-reading.md) · [排障](docs/troubleshooting.md)
-- **英文与案例：** [English guide](docs/en/README.md) · [中文工程案例](docs/engineering-cases.md) · [English cases](docs/en/engineering-cases.md)
+- **使用与运维**：[使用指南](docs/user-guide.md) · [Wiki 教程](https://github.com/BigLeopardCat/Saudade-Blog/wiki) · [配置导航](docs/configuration.md) · [部署与运维](docs/deployment-and-ops.md) · [排障](docs/troubleshooting.md)
+- **架构与开发**：[文档总索引](docs/README.md) · [v2 统一契约](docs/v2-api-contract.md) · [代码导读](docs/code-reading.md) · [中文工程案例](docs/engineering-cases.md)
+- **配套 Agent**：[Saudade Blog Agent v2](https://github.com/BigLeopardCat/saudade-blog-agent) · [Agent 文档](https://github.com/BigLeopardCat/saudade-blog-agent/blob/main/docs/README.md) · [Agent Wiki](https://github.com/BigLeopardCat/saudade-blog-agent/wiki)
+- **协作规范**：[CONTRIBUTING.md](CONTRIBUTING.md) · [ROADMAP.md](ROADMAP.md) · [CHANGELOG.md](CHANGELOG.md) · [SECURITY.md](SECURITY.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 
-界面、接口、配置与运维说明随源码维护；Wiki 按写作、图库、安装与恢复组织教程，
-[源稿](docs/wiki/Home.md)随 PR 评审。截图使用合成数据，不包含真实账号、私信与密钥。
+提交遵循 Conventional Commits（`type(scope): 说明`，标题 `<= 60` 字符）。欢迎提交 Issue 与 Pull Request。
 
-## 贡献与许可
+---
 
-提交采用 `type(scope): 中文说明`，完整检查见 [CONTRIBUTING.md](CONTRIBUTING.md)。后续方向见 [ROADMAP.md](ROADMAP.md)，用户可见变化见 [CHANGELOG.md](CHANGELOG.md)，安全问题见 [SECURITY.md](SECURITY.md)。
+## 开源许可
 
-博客代码按 [GPL-2.0-or-later](LICENSE) 分发，来源与第三方声明见 [THIRD-PARTY.md](THIRD-PARTY.md)。Agent 聊天组件代码使用 MIT，角色及美术资源另有许可，见 [Agent 资源许可](https://github.com/BigLeopardCat/saudade-blog-agent/blob/main/frontend/ASSETS-LICENSE.md)。
+博客代码按 [GPL-2.0-or-later](LICENSE) 分发，第三方依赖声明见 [THIRD-PARTY.md](THIRD-PARTY.md)。Agent 聊天组件代码遵循 MIT 许可，角色与美术资源许可见 [Agent 资源许可](https://github.com/BigLeopardCat/saudade-blog-agent/blob/main/frontend/ASSETS-LICENSE.md)。
