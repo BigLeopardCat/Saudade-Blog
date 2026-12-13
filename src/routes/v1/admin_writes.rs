@@ -1805,10 +1805,11 @@ mod tests {
 
         let notices = user_notification::Entity::find()
             .filter(user_notification::Column::UserId.eq(author_id))
+            .filter(user_notification::Column::Kind.eq(notice::KIND_NOTICE))
             .all(&state.db)
             .await
             .unwrap();
-        assert!(notices.iter().all(|n| n.kind == notice::KIND_NOTICE));
+        assert_eq!(notices.len(), 5, "expected 5 KIND_NOTICE notifications for author_id");
         assert!(notices
             .iter()
             .any(|n| n.link.as_deref() == Some(format!("/guestbook?lid={lantern_id}").as_str())));
