@@ -93,18 +93,11 @@ METRICS_DAY="$PROJECT_DIR/logs/.health_metrics_day"
 TODAY=$(date +%Y%m%d)
 if [ "$(cat "$METRICS_DAY" 2>/dev/null)" != "$TODAY" ]; then
   echo "$TODAY" > "$METRICS_DAY"     # 先落印再跑：当天失败不重复执行，避免每分钟刷告警
-  AGENT_DIR="$PROJECT_DIR/saudade-blog-agent"
-  dm="$AGENT_DIR/eval/daily_metrics.py"
-  if [ -f "$dm" ]; then
-    dm_out=$(cd "$AGENT_DIR" && timeout 180 .venv/bin/python eval/daily_metrics.py 2>&1)
-    dm_rc=$?
-    if [ "$dm_rc" = "0" ] && [ -n "$dm_out" ]; then
-      echo "$TS METRICS $dm_out" >> "$LOG"
-    else
-      fail "WARN 每日观测没跑出来（rc=$dm_rc）：$(printf '%s' "$dm_out" | tail -2 | tr '\n' ';' | cut -c1-200)"
-    fi
-  else
-    fail "WARN 每日观测脚本不在场（$dm），本轮未采集每日观测"
+  slo_report="/var/lib/saudade-agent/reports/slo/latest.json"
+  if [ -f "$slo_report" ]; then
+    slo_out=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); t=d.get("summary",{}).get("turns",{}); print(f"v2_slo window={d.get(\"dates\",[])[-1] if d.get(\"dates\") else \"?\"} turns={t.get(\"total\",0)} ok_rate={t.get(\"non_error_rate\")}")' "$slo_report" 2>&1) &&
+      echo "$TS METRICS $slo_out" >> "$LOG" ||
+      fail "WARN 读取 v2 SLO 日报失败：$(printf '%s' "$slo_out" | tail -1 | cut -c1-180)"
   fi
 fi
 exit 0

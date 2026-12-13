@@ -4,7 +4,7 @@
 set -u
 
 HOST="${1:-${SITE_HOST:-saudade.site}}"
-PATHS=("/" "/live2d-widgets/boot.js" "/api/login")
+PATHS=("/" "/live2d-widgets/boot.js" "/api/health/ready")
 # 仅在 IoT snippet 存在时检查设备路由；SPA fallback 的 200 响应不能证明功能已启用。
 [ -f /etc/nginx/snippets/blog-iot/iot.conf ] && PATHS+=("/device-console/")
 REQUIRED=(

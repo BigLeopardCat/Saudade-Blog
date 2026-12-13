@@ -78,7 +78,6 @@ fn webhook_secret() -> Option<String> {
 fn agent_internal_base() -> Option<String> {
     let explicit = std::env::var("AGENT_INTERNAL_BASE")
         .ok()
-        .or_else(|| std::env::var("AGENT_URL").ok())
         .map(|s| s.trim().trim_end_matches('/').to_owned())
         .filter(|s| !s.is_empty());
     explicit.or_else(|| {
