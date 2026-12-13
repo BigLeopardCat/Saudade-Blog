@@ -98,8 +98,8 @@ pub async fn overview(
     };
 
     let pending_comments = match note_comment::Entity::find()
-        .filter(note_comment::Column::Approved.eq(0i16))
-        .filter(note_comment::Column::IsDeleted.eq(0i16))
+        .filter(note_comment::Column::Approved.eq(0))
+        .filter(note_comment::Column::IsDeleted.eq(0))
         .count(&state.db)
         .await
     {
@@ -109,7 +109,7 @@ pub async fn overview(
 
     let pending_guestbook = match talk::Entity::find()
         .filter(talk::Column::Src.eq("board"))
-        .filter(talk::Column::Approved.eq(0i16))
+        .filter(talk::Column::Approved.eq(0))
         .count(&state.db)
         .await
     {
@@ -332,15 +332,15 @@ pub async fn list_moderation(
     }
     let resource = query.resource.as_deref().unwrap_or("guestbook");
     let limit = query.limit.unwrap_or(20).clamp(1, 50);
-    let status_code = match query.status.as_deref() {
-        Some("pending") => Some(0i16),
-        Some("approved") => Some(1i16),
-        Some("rejected") => Some(2i16),
+    let status_code: Option<i32> = match query.status.as_deref() {
+        Some("pending") => Some(0),
+        Some("approved") => Some(1),
+        Some("rejected") => Some(2),
         _ => None,
     };
 
     if resource == "comment" {
-        let mut q = note_comment::Entity::find().filter(note_comment::Column::IsDeleted.eq(0i16));
+        let mut q = note_comment::Entity::find().filter(note_comment::Column::IsDeleted.eq(0));
         if let Some(code) = status_code {
             q = q.filter(note_comment::Column::Approved.eq(code));
         }

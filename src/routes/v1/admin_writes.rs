@@ -587,7 +587,7 @@ pub async fn moderation_actions(
                     .map_err(|e| envelope::db_err("v1_mod_comment_approve_txn", &e))?;
                 let rows = note_comment::Entity::find()
                     .filter(note_comment::Column::Id.is_in(body.ids.clone()))
-                    .filter(note_comment::Column::IsDeleted.eq(0i16))
+                    .filter(note_comment::Column::IsDeleted.eq(0))
                     .all(&txn)
                     .await
                     .map_err(|e| envelope::db_err("v1_mod_comment_approve_find", &e))?;

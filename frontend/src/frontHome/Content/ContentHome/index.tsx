@@ -1,7 +1,7 @@
 import {t as tr, useLocale} from '../../../i18n';
 import SeoHelmet from "../../../components/SeoHelmet";
 
-import {SITE_TITLE, SITE_DESCRIPTION} from "../../../utils/siteUrl";
+import {SITE_TITLE, SITE_DESCRIPTION, SITE_URL, SITE_AUTHOR} from "../../../utils/siteUrl";
 import './index.sass'
 // Section styles override the home defaults.
 import '../../../scene.css'
@@ -10,7 +10,7 @@ import FeaturedArticles from './FeaturedArticles'
 import {getPinnedAnnouncements, type AnnouncementItem} from '../../../apis/AnnouncementMethods'
 import {ANNOUNCEMENT_PUBLISHED_EVENT} from '../../../components/AnnouncementModal/pending'
 import SocialButton from "../../../components/Buttons/SocialButton";
-import {useCallback, useEffect, useRef, useState} from "react";
+import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {hasArticleInvalidation} from "../../../components/UserCenter/agentTurn.ts";
 import {useLiveRefresh} from "../../../utils/liveRefresh.ts";
 import {useSelector} from "react-redux";
@@ -237,8 +237,37 @@ const ContentHome = () => {
         return () => observer.disconnect();
     }, [feed, feedState.loaded, feedState.pending, feedState.error, feedState.nextCursor, hasMoreArticles]);
 
+    const homeJsonLd = useMemo(() => {
+        const sameAs = [social?.socialGithub, social?.socialBilibili].filter(
+            (v): v is string => typeof v === 'string' && /^https?:\/\//.test(v)
+        );
+        const authorNode = SITE_AUTHOR
+            ? { '@type': 'Person', name: SITE_AUTHOR, ...(sameAs.length ? { sameAs } : {}) }
+            : undefined;
+        return [
+            {
+                '@context': 'https://schema.org',
+                '@type': 'WebSite',
+                name: SITE_TITLE,
+                description: SITE_DESCRIPTION,
+                url: `${SITE_URL}/`,
+                inLanguage: 'zh-CN',
+                ...(authorNode ? { author: authorNode } : {}),
+            },
+            {
+                '@context': 'https://schema.org',
+                '@type': 'Blog',
+                name: SITE_TITLE,
+                description: SITE_DESCRIPTION,
+                url: `${SITE_URL}/`,
+                inLanguage: 'zh-CN',
+                ...(authorNode ? { author: authorNode } : {}),
+            },
+        ];
+    }, [social?.socialGithub, social?.socialBilibili]);
+
     return <>
-        <SeoHelmet title={SITE_TITLE} description={SITE_DESCRIPTION} url="/" suffix={false} />
+        <SeoHelmet title={SITE_TITLE} description={SITE_DESCRIPTION} url="/" suffix={false} jsonLd={homeJsonLd} />
         <section className="homeFirstScreen" aria-label={tr("首页与置顶内容")}>
         <div className="SelfDescription" ref={heroRef}>
             <div className="SayWords">

@@ -52,7 +52,7 @@ const Times = () => {
     }, []);
 
     return <div className='TimesContainer'>
-            <SeoHelmet title={tr("归档")} url="/times" />
+            <SeoHelmet title={tr("归档")} description={tr("按时间轴浏览站内全部公开文章与过往沉淀。")} url="/times" />
             <div className="timePass">
                 <h2>{tr("归档")}</h2>
                 <h3>{total === undefined ? (isError ? tr("文章数量暂不可用") : tr("正在读取文章数量…")) : tr("共有 {0} 篇文章，再接再厉", {"0": total})}</h3>

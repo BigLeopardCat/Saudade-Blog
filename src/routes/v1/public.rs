@@ -594,7 +594,7 @@ pub async fn site_overview(
     let talks = if includes.contains("talks") {
         match talk::Entity::find()
             .filter(talk::Column::Src.eq("talk"))
-            .filter(talk::Column::Approved.eq(1i16))
+            .filter(talk::Column::Approved.eq(1))
             .order_by_desc(talk::Column::CreatedAt)
             .limit(limit)
             .all(&state.db)
@@ -619,7 +619,7 @@ pub async fn site_overview(
     let guestbook = if includes.contains("guestbook") {
         match talk::Entity::find()
             .filter(talk::Column::Src.eq("board"))
-            .filter(talk::Column::Approved.eq(1i16))
+            .filter(talk::Column::Approved.eq(1))
             .order_by_desc(talk::Column::CreatedAt)
             .limit(limit)
             .all(&state.db)

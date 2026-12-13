@@ -21,6 +21,7 @@ pub mod chat_completions;
 mod chat_context;
 pub mod conversation;
 pub mod monitor;
+pub mod seo;
 pub mod sitemap;
 mod page_links;
 pub mod graph;
@@ -203,6 +204,9 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/public/announcements", get(announcements::list_announcements))
         .route("/api/public/pinned-announcements", get(announcement_pins::list))
         .route("/sitemap.xml", get(sitemap::sitemap_xml))
+        .route("/rss.xml", get(seo::rss_xml))
+        .route("/llms.txt", get(seo::llms_txt))
+        .route("/article/{slug}", get(seo::article_markdown))
         
         
         // Talks（说说）：前台说说页仅展示 src=talk；/api/talk 保留全量（统计口径）

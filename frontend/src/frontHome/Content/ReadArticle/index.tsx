@@ -20,6 +20,7 @@ import {getNoteStats, likeNote, reportNoteView, unlikeNote} from "../../../apis/
 import {CommentIcon, EyeIcon, HeartIcon, HeartOutlineIcon, StarIcon, StarOutlineIcon} from "../../../components/NoteStatIcons/index.tsx";
 import type {NoteStats} from "../../../interface/NoteStatsType";
 import SeoHelmet from "../../../components/SeoHelmet";
+import { SITE_AUTHOR, SITE_TITLE, SITE_URL } from "../../../utils/siteUrl";
 import getToken from "../../../apis/getToken.tsx";
 import {addFavorite, errMsg, ok, removeFavorite} from "../../../apis/ProfileMethods.tsx";
 import { applyLocalFavorite, useFavoriteState } from "../../../components/UserCenter/favorites.ts";
@@ -311,9 +312,48 @@ const ArticleResource = ({id}: {id: string}) => {
         };
     }, []);
 
+    const resolveAbsoluteUrl = (raw?: string): string => {
+        const fallback = `${SITE_URL}/logo.png`;
+        if (!raw) return fallback;
+        try {
+            const parsed = new URL(raw, `${SITE_URL}/`);
+            return ['http:', 'https:'].includes(parsed.protocol) ? parsed.href : fallback;
+        } catch {
+            return fallback;
+        }
+    };
+    const publishedIso = article?.createTime ? dayjs(article.createTime).toISOString() : undefined;
+    const modifiedIso = article?.updateTime ? dayjs(article.updateTime).toISOString() : undefined;
+    const articleAuthor = who.name || SITE_AUTHOR || undefined;
+    const articleJsonLd = !notFound && article ? {
+        '@context': 'https://schema.org',
+        '@type': 'BlogPosting',
+        headline: article.noteTitle,
+        description: article.description || undefined,
+        image: resolveAbsoluteUrl(article.cover),
+        datePublished: publishedIso,
+        dateModified: modifiedIso || publishedIso,
+        inLanguage: 'zh-CN',
+        mainEntityOfPage: { '@type': 'WebPage', '@id': `${SITE_URL}/article/${id}` },
+        ...(articleAuthor ? { author: { '@type': 'Person', name: articleAuthor } } : {}),
+        publisher: { '@type': 'Organization', name: SITE_TITLE, logo: { '@type': 'ImageObject', url: `${SITE_URL}/logo.png` } },
+        ...(article.categoryTitle ? { articleSection: article.categoryTitle } : {}),
+    } : undefined;
+
     return (
         <div className='readContainer'>
-            <SeoHelmet title={notFound ? tr("文章不存在") : (article ? article.noteTitle : tr("文章加载中"))} description={article?.description || undefined} image={article?.cover || undefined} url={`/article/${id}`} type="article" noindex={notFound} />
+            <SeoHelmet
+                title={notFound ? tr("文章不存在") : (article ? article.noteTitle : tr("文章加载中"))}
+                description={article?.description || undefined}
+                image={article?.cover || undefined}
+                url={`/article/${id}`}
+                type="article"
+                noindex={notFound}
+                publishedTime={publishedIso}
+                modifiedTime={modifiedIso}
+                author={articleAuthor}
+                jsonLd={articleJsonLd}
+            />
             {notFound ? (
                 <ArticleNotFound id={id} />
             ) : loadError && !article ? (

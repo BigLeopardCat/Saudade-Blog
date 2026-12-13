@@ -983,7 +983,7 @@ export default function RiverBoard() {
 
     return (
         <>
-            <SeoHelmet title={tr("留言板")} url="/guestbook" /><div className="rz-language-control"><LanguageSwitcher /></div>
+            <SeoHelmet title={tr("留言板")} description={tr("放一盏河灯，留下你的足迹、问候与想说的话。")} url="/guestbook" /><div className="rz-language-control"><LanguageSwitcher /></div>
             <div className="rz-root rz-cinematic" data-scene-paused={!!modal || wishOpen || albumOpen || noticeOpen}>
             <img className="rz-landscape" src={riverImage} alt="" aria-hidden loading="eager" decoding="async" />
             <div className="rz-fog rz-fog-far" aria-hidden /><div className="rz-fog rz-fog-near" aria-hidden />

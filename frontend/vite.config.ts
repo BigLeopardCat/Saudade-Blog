@@ -55,7 +55,9 @@ const siteIdentity = (): Plugin => ({
         this.emitFile({
             type: 'asset',
             fileName: 'robots.txt',
-            source: `User-agent: *\nAllow: /\n${SITE_URL ? `\nSitemap: ${SITE_URL}/sitemap.xml\n` : ''}`,
+            source:
+                'User-agent: *\nAllow: /\nDisallow: /dashboard\nDisallow: /login\nDisallow: /api/\n'
+                + (SITE_URL ? `\nSitemap: ${SITE_URL}/sitemap.xml\n` : ''),
         });
     },
 });

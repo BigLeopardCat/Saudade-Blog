@@ -40,7 +40,7 @@ const TalkList = () => {
         return feed.isFetchNextPageError ? feed.fetchNextPage() : feed.refetch();
     };
     return <div className='TalkContainer'>
-        <SeoHelmet title={tr("说说")} url='/talk' />
+        <SeoHelmet title={tr("说说")} description={tr("记录日常灵感、心绪随笔与不定期的碎碎念。")} url='/talk' />
         <h2>{tr("说说")}</h2>
         {tk > 0 && <Link className='talkBrowseAll' to='/talk'>{tr("查看全部说说")}</Link>}
         {loading && <div className='talkEmpty' role='status'>{tr("正在加载说说…")}</div>}

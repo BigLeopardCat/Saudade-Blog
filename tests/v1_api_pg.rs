@@ -8,7 +8,10 @@ use saudade_blog::{
     auth_jwt::create_token, create_router, rate_limiter::LoginRateLimiter, risk::PostRateLimiter,
     AppState,
 };
-use sea_orm::{ConnectionTrait, Database, DatabaseConnection, DbBackend, Statement};
+use sea_orm::{
+    ColumnTrait, ConnectionTrait, Database, DatabaseConnection, DbBackend, EntityTrait,
+    PaginatorTrait, QueryFilter, Statement,
+};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -182,8 +185,18 @@ async fn postgres_v1_router_public_me_admin_diagnostics_reports_and_idempotency(
     assert_eq!(st, 200, "unfav={unfav}");
 
     // 3. Admin reads, diagnostics, and multi-kind reports enforce admin RBAC.
+    // Warm the sqlx statement cache with i32 bindings (matching legacy profile.rs/comments routes)
+    // to guard against int2/int4 prepared-statement mismatch in `/api/v1/admin/overview`.
+    let _warm_comment_count = saudade_blog::entity::note_comment::Entity::find()
+        .filter(saudade_blog::entity::note_comment::Column::Approved.eq(0))
+        .filter(saudade_blog::entity::note_comment::Column::IsDeleted.eq(0))
+        .count(&db)
+        .await
+        .unwrap();
     for path in [
         "/api/v1/admin/overview",
+        "/api/v1/admin/moderation?resource=comment&status=pending",
+        "/api/v1/admin/moderation?resource=guestbook&status=pending",
         "/api/v1/admin/diagnostics",
         "/api/v1/admin/reports?kind=users",
         "/api/v1/admin/reports?kind=notes",
