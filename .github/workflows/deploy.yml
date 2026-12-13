@@ -239,11 +239,20 @@ jobs:
         working-directory: ./frontend
 
       - name: Detect backend candidate changes
-        if: github.event_name == 'pull_request'
         id: candidate
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
         run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            BASE="$PR_BASE"
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            BASE="$PUSH_BEFORE"
+          else
+            echo 'build=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if git diff --quiet "$BASE" HEAD -- src Cargo.toml Cargo.lock .github/workflows/deploy.yml frontend/widget.lock.json; then
             echo 'build=false' >> "$GITHUB_OUTPUT"
           else
@@ -253,7 +262,7 @@ jobs:
       - name: Build reviewable backend candidate
         if: steps.candidate.outputs.build == 'true'
         env:
-          SOURCE_HEAD: ${{ github.event.pull_request.head.sha }}
+          SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           cargo build --release
           mkdir backend-candidate
@@ -272,7 +281,7 @@ jobs:
         if: steps.candidate.outputs.build == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: backend-candidate-${{ github.event.pull_request.head.sha }}
+          name: backend-candidate-${{ github.sha }}
           path: backend-candidate/
           retention-days: 7
 
@@ -337,40 +346,21 @@ jobs:
         env:
           PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT: 45000
         run: npx --no-install playwright install chromium
-      - name: Checkout fixed Agent stack fixture
+      - name: Checkout pinned v2 Agent contract fixture
         if: needs.check.outputs.backend_candidate == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: BigLeopardCat/saudade-blog-agent
-          ref: 7da21228f6699c9db95bb8c46816f842f4312489
+          ref: c03fbb2c598961e41b249a239873bb914625aa99
           path: _agent-stack
           persist-credentials: false
-      # Pin browser assertions separately so locale support does not upgrade the Python fixture.
-      - name: Checkout locale-explicit stack browser entries
-        if: needs.check.outputs.backend_candidate == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: BigLeopardCat/saudade-blog-agent
-          ref: 474e3f69548c80f1be5eb9d7a8a3095e79869f17
-          path: _widget-browser-fixtures
-          sparse-checkout: |
-            frontend/tests/chat-stack.browser.mjs
-            frontend/tests/image-stack.browser.mjs
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-      - name: Install fixed stack browser entries
-        if: needs.check.outputs.backend_candidate == 'true'
-        working-directory: ${{ github.workspace }}
-        run: |
-          cp _widget-browser-fixtures/frontend/tests/chat-stack.browser.mjs _agent-stack/frontend/tests/chat-stack.browser.mjs
-          cp _widget-browser-fixtures/frontend/tests/image-stack.browser.mjs _agent-stack/frontend/tests/image-stack.browser.mjs
       - name: Setup stack Python
         if: needs.check.outputs.backend_candidate == 'true'
         uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081 # v5
         with:
           enable-cache: true
           cache-dependency-glob: _agent-stack/uv.lock
-      - name: Prepare isolated stack dependencies and candidate
+      - name: Prepare isolated v2 stack dependencies and candidate
         if: needs.check.outputs.backend_candidate == 'true'
         timeout-minutes: 6
         working-directory: ${{ github.workspace }}
@@ -378,14 +368,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          sudo apt-get install --no-install-recommends -y nginx postgresql-client
+          sudo apt-get install --no-install-recommends -y postgresql-client
           gh run download '${{ github.run_id }}' -R '${{ github.repository }}' \
-            -n 'backend-candidate-${{ github.event.pull_request.head.sha }}' \
+            -n 'backend-candidate-${{ github.sha }}' \
             -D '${{ runner.temp }}/chat-stack-bin'
           chmod +x '${{ runner.temp }}/chat-stack-bin/saudade_blog_bin'
           uv sync --locked --no-dev --project _agent-stack
-          npm ci --ignore-scripts --prefix _agent-stack/frontend
-      - name: Real HTTP checkpoint and background completion drill
+      - name: Real v2 cross-repo E2E contract drill
         if: needs.check.outputs.backend_candidate == 'true'
         timeout-minutes: 4
         working-directory: _agent-stack
