@@ -146,6 +146,8 @@ const READS: &[&str] = &[
     "/api/v1/admin/diagnostics",
     "/api/v1/admin/reports",
     "/api/v1/admin/articles",
+    "/api/v1/admin/articles/:id",
+    "/api/v1/admin/gallery",
     "/api/v1/admin/moderation",
     "/api/v1/admin/accounts",
     "/api/v1/admin/todos",
@@ -197,7 +199,9 @@ const POSTS: &[&str] = &[
     "/api/v1/me/favorites/:id",
     "/api/v1/me/notifications/read",
     "/api/v1/me/messages/read",
+    "/api/v1/admin/articles",
     "/api/v1/admin/articles/actions",
+    "/api/v1/admin/gallery/actions",
     "/api/v1/admin/moderation/actions",
     "/api/v1/admin/taxonomy/category",
     "/api/v1/admin/taxonomy/tag",
@@ -206,6 +210,7 @@ const POSTS: &[&str] = &[
     "/api/v1/admin/accounts/:id/action",
 ];
 const PATCHES: &[&str] = &[
+    "/api/v1/admin/articles/:id",
     "/api/v1/admin/todos/:id",
 ];
 const PUTS: &[&str] = &[
@@ -349,11 +354,24 @@ mod tests {
             (Method::GET, "/api/v1/admin/overview"),
             (Method::GET, "/api/v1/admin/diagnostics"),
             (Method::GET, "/api/v1/admin/reports"),
+            (Method::GET, "/api/v1/admin/articles/42"),
+            (Method::POST, "/api/v1/admin/articles"),
+            (Method::PATCH, "/api/v1/admin/articles/42"),
+            (Method::GET, "/api/v1/admin/gallery"),
+            (Method::POST, "/api/v1/admin/gallery/actions"),
             (Method::POST, "/api/v1/admin/articles/actions"),
             (Method::PATCH, "/api/v1/admin/todos/7"),
             (Method::POST, "/api/v1/admin/accounts/9/action"),
         ] {
             assert!(allows(Scope::Tools, &method, path), "{method} {path}");
+        }
+        // Background scope remains read-only + explicit automation-results delivery.
+        for (method, path) in [
+            (Method::POST, "/api/v1/admin/articles"),
+            (Method::PATCH, "/api/v1/admin/articles/42"),
+            (Method::POST, "/api/v1/admin/gallery/actions"),
+        ] {
+            assert!(!allows(Scope::Background, &method, path), "{method} {path}");
         }
         for (method, path) in [
             (Method::POST, "/api/v1/chat/stream"),

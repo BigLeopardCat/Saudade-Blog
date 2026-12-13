@@ -107,13 +107,19 @@ pub async fn service_status() -> Response {
 }
 
 pub async fn list(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
-    let (uid, role, _version) = match actor(&state, &headers).await {
+    let (uid, role, version) = match actor(&state, &headers).await {
         Ok(v) => v,
         Err(r) => return r,
     };
-    // v2 LangGraph manages conversation interrupts per thread and has retired v0.3 DBOS task tables.
+    // v2 LangGraph manages conversation interrupts per thread.
     let paused = json!({"items":[]});
-    let schedules = json!({"items":[]});
+    let schedules = if crate::authz::can_access_console(&role) {
+        call("automations", uid, &role, version, None)
+            .await
+            .unwrap_or_else(|_| json!({"items":[]}))
+    } else {
+        json!({"items":[]})
+    };
     let images = if crate::authz::can_access_console(&role) {
         match crate::routes::image_generation::tasks::list(&state, uid).await {
             Ok(mut items) => {
