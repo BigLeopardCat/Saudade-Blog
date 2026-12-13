@@ -3,6 +3,7 @@
 #![deny(warnings)]
 #![deny(clippy::all)]
 
+pub mod admin_gallery;
 pub mod admin_reads;
 pub mod admin_writes;
 pub mod auth;
@@ -53,7 +54,9 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/v1/admin/accounts", get(admin_reads::list_accounts))
         .route("/api/v1/admin/todos", get(admin_reads::list_todos))
         .route("/api/v1/admin/announcements", get(admin_reads::list_announcements))
+        .route("/api/v1/admin/gallery", get(admin_gallery::list_gallery))
         // Admin unified writes (all support Idempotency-Key)
+        .route("/api/v1/admin/gallery/actions", post(admin_gallery::gallery_actions))
         .route("/api/v1/admin/articles/actions", post(admin_writes::article_actions))
         .route("/api/v1/admin/moderation/actions", post(admin_writes::moderation_actions))
         .route("/api/v1/admin/taxonomy/{resource}", post(admin_writes::create_taxonomy))

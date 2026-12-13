@@ -13,7 +13,7 @@ pub struct Target {
     pub version: String,
 }
 
-pub(super) async fn read_target(db: &DatabaseTransaction, id: i32) -> Result<Target, DbErr> {
+pub(crate) async fn read_target(db: &DatabaseTransaction, id: i32) -> Result<Target, DbErr> {
     let (root, draft) = locked_document(db, id).await?;
     let version = document_version(db, &root, draft.as_ref()).await?;
     Ok(Target {
@@ -43,7 +43,7 @@ pub struct Outcome {
     pub state: Target,
 }
 
-pub(super) async fn apply(
+pub(crate) async fn apply(
     db: &DatabaseTransaction,
     uid: i32,
     id: i32,

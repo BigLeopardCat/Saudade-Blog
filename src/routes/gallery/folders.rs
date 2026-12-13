@@ -51,7 +51,7 @@ pub async fn list(
     response(result)
 }
 
-pub(super) async fn creation_name<C: ConnectionTrait>(
+pub(crate) async fn creation_name<C: ConnectionTrait>(
     db: &C,
     input: &Create,
 ) -> Result<String, DbErr> {
@@ -79,7 +79,7 @@ pub(super) async fn creation_name<C: ConnectionTrait>(
     Ok(name.to_owned())
 }
 
-pub(super) async fn create_in<C: ConnectionTrait>(db: &C, input: Create) -> Result<Folder, DbErr> {
+pub(crate) async fn create_in<C: ConnectionTrait>(db: &C, input: Create) -> Result<Folder, DbErr> {
     let name = creation_name(db, &input).await?;
     Folder::find_by_statement(Statement::from_sql_and_values(
         DatabaseBackend::Postgres,

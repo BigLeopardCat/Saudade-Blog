@@ -427,7 +427,211 @@ async fn postgres_v1_router_public_me_admin_diagnostics_reports_and_idempotency(
     assert_eq!(draft_patched["data"]["status"], "draft");
     assert_eq!(draft_patched["data"]["is_public"], false);
 
+    // 9. Admin gallery read + folder lifecycle + metadata + cover + reference-protected delete.
+    let (st_gal_forbid, _) = call_v1(
+        &app,
+        "GET",
+        "/api/v1/admin/gallery",
+        Some(&user_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st_gal_forbid, 403);
+
+    let img_url = format!("/api/protect/download/v1it-{}.png", Uuid::new_v4().simple());
+    let img_id: i32 = db
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "INSERT INTO images (image_url) VALUES ($1) RETURNING image_key",
+            [img_url.clone().into()],
+        ))
+        .await
+        .unwrap()
+        .unwrap()
+        .try_get("", "image_key")
+        .unwrap();
+
+    let folder_name = format!("v1album_{}", &Uuid::new_v4().simple().to_string()[..8]);
+    let folder_idem = format!("v1it-folder-{}", Uuid::new_v4().simple());
+    let (st_f1, f1) = call_v1(
+        &app,
+        "POST",
+        "/api/v1/admin/gallery/actions",
+        Some(&admin_tok),
+        Some(&folder_idem),
+        Some(json!({"action": "create_folder", "name": folder_name})),
+    )
+    .await;
+    assert_eq!(st_f1, 201, "f1={f1}");
+    let folder_id = f1["data"]["folder"]["id"].as_i64().unwrap() as i32;
+
+    let (st_f2, f2) = call_v1(
+        &app,
+        "POST",
+        "/api/v1/admin/gallery/actions",
+        Some(&admin_tok),
+        Some(&folder_idem),
+        Some(json!({"action": "create_folder", "name": folder_name})),
+    )
+    .await;
+    assert_eq!(st_f2, 201);
+    assert_eq!(f2["meta"]["idempotent_replay"], Value::Bool(true));
+
+    let (st_move, mv) = call_v1(
+        &app,
+        "POST",
+        "/api/v1/admin/gallery/actions",
+        Some(&admin_tok),
+        None,
+        Some(json!({"action": "move", "image_ids": [img_id], "folder_id": folder_id})),
+    )
+    .await;
+    assert_eq!(st_move, 200, "mv={mv}");
+    assert_eq!(mv["data"]["changed"], Value::Bool(true));
+
+    let (st_meta, meta_res) = call_v1(
+        &app,
+        "POST",
+        "/api/v1/admin/gallery/actions",
+        Some(&admin_tok),
+        None,
+        Some(json!({
+            "action": "update_metadata",
+            "image_id": img_id,
+            "display_name": "测试封面图",
+            "description": "自动化集成测试图片",
+            "is_favorite": true
+        })),
+    )
+    .await;
+    assert_eq!(st_meta, 200, "meta_res={meta_res}");
+
+    let (st_list, gal_list) = call_v1(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/gallery?folder_id={folder_id}&favorite=true&q=测试封面图"),
+        Some(&admin_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st_list, 200, "gal_list={gal_list}");
+    assert_eq!(gal_list["data"]["images"][0]["id"].as_i64(), Some(i64::from(img_id)));
+    assert_eq!(gal_list["data"]["images"][0]["display_name"], "测试封面图");
+    assert_eq!(gal_list["data"]["images"][0]["is_favorite"], Value::Bool(true));
+
+    let (st_cover, cover_res) = call_v1(
+        &app,
+        "POST",
+        "/api/v1/admin/gallery/actions",
+        Some(&admin_tok),
+        None,
+        Some(json!({
+            "action": "set_article_cover",
+            "article_id": draft_id,
+            "image_id": img_id,
+            "fit": "cover"
+        })),
+    )
+    .await;
+    assert_eq!(st_cover, 200, "cover_res={cover_res}");
+    assert_eq!(cover_res["data"]["cover_url"], img_url);
+
+    // Deleting an image referenced as an article cover must be blocked with 409 image_referenced.
+    let (st_ref_del, ref_del) = call_v1(
+        &app,
+        "POST",
+        "/api/v1/admin/gallery/actions",
+        Some(&admin_tok),
+        None,
+        Some(json!({"action": "delete_images", "image_ids": [img_id]})),
+    )
+    .await;
+    assert_eq!(st_ref_del, 409, "ref_del={ref_del}");
+    assert_eq!(ref_del["error"]["code"], "image_referenced");
+
+    // Deleting a non-empty folder must be blocked with 409 folder_not_empty.
+    let (st_nonempty, nonempty) = call_v1(
+        &app,
+        "POST",
+        "/api/v1/admin/gallery/actions",
+        Some(&admin_tok),
+        None,
+        Some(json!({"action": "delete_folder", "folder_id": folder_id})),
+    )
+    .await;
+    assert_eq!(st_nonempty, 409, "nonempty={nonempty}");
+    assert_eq!(nonempty["error"]["code"], "folder_not_empty");
+
+    // Detach cover reference, then delete the image and empty folder cleanly.
+    let _ = db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "UPDATE note SET cover = NULL WHERE id = $1",
+            [draft_id.into()],
+        ))
+        .await
+        .unwrap();
+    let (st_del_img, del_img) = call_v1(
+        &app,
+        "POST",
+        "/api/v1/admin/gallery/actions",
+        Some(&admin_tok),
+        None,
+        Some(json!({"action": "delete_images", "image_ids": [img_id]})),
+    )
+    .await;
+    assert_eq!(st_del_img, 200, "del_img={del_img}");
+    assert_eq!(del_img["data"]["cleanup_pending_ids"][0].as_i64(), Some(i64::from(img_id)));
+
+    let (st_del_folder, del_folder) = call_v1(
+        &app,
+        "POST",
+        "/api/v1/admin/gallery/actions",
+        Some(&admin_tok),
+        None,
+        Some(json!({"action": "delete_folder", "folder_id": folder_id})),
+    )
+    .await;
+    assert_eq!(st_del_folder, 200, "del_folder={del_folder}");
+
     // Cleanup all test fixtures.
+    let _ = db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM image_deletion WHERE image_id = $1",
+            [img_id.into()],
+        ))
+        .await;
+    let _ = db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM image_favorite WHERE image_id = $1",
+            [img_id.into()],
+        ))
+        .await;
+    let _ = db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM image_metadata WHERE image_id = $1",
+            [img_id.into()],
+        ))
+        .await;
+    let _ = db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM images WHERE image_key = $1",
+            [img_id.into()],
+        ))
+        .await;
+    let _ = db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM image_folder WHERE id = $1",
+            [folder_id.into()],
+        ))
+        .await;
     let _ = db
         .execute(Statement::from_sql_and_values(
             DbBackend::Postgres,

@@ -102,7 +102,7 @@ pub struct Page {
     pub next_cursor: Option<i32>,
 }
 
-pub(super) async fn page<C: ConnectionTrait>(
+pub(crate) async fn page<C: ConnectionTrait>(
     db: &C,
     uid: i32,
     q: ListQuery,
