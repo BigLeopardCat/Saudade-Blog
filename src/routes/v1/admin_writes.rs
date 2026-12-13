@@ -61,8 +61,8 @@ pub struct CreateArticleBody {
     pub description: Option<String>,
     #[serde(default)]
     pub category_id: Option<i32>,
-    #[serde(default)]
-    pub tags: Option<Vec<String>>,
+    #[serde(default, rename = "tags")]
+    pub tag_names: Option<Vec<String>>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -75,8 +75,8 @@ pub struct UpdateArticleBody {
     pub description: Option<String>,
     #[serde(default)]
     pub category_id: Option<i32>,
-    #[serde(default)]
-    pub tags: Option<Vec<String>>,
+    #[serde(default, rename = "tags")]
+    pub tag_names: Option<Vec<String>>,
 }
 
 #[derive(Serialize)]
@@ -263,7 +263,7 @@ pub async fn create_article(
     run_idempotent(&state.db, ctx, || async move {
         let db = &state_op.db;
         let cat_id = ensure_category_exists(db, body.category_id).await?;
-        let resolved_tags = match body.tags.as_deref() {
+        let resolved_tags = match body.tag_names.as_deref() {
             Some(names) => Some(resolve_tag_names(db, names).await?),
             None => None,
         };
@@ -319,7 +319,7 @@ pub async fn update_article(
         && body.content.is_none()
         && body.description.is_none()
         && body.category_id.is_none()
-        && body.tags.is_none()
+        && body.tag_names.is_none()
     {
         return envelope::err(StatusCode::BAD_REQUEST, "empty_patch", "请至少提供一个要修改的字段");
     }
@@ -372,7 +372,7 @@ pub async fn update_article(
         } else {
             None
         };
-        let resolved_tags = match body.tags.as_deref() {
+        let resolved_tags = match body.tag_names.as_deref() {
             Some(names) => Some(resolve_tag_names(db, names).await?),
             None => None,
         };
