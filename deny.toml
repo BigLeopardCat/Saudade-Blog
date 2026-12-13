@@ -1,2 +1,8 @@
 [advisories]
 unused-ignored-advisory = "deny"
+ignore = [
+    # Transitive unmaintained advisories via sea-orm/sqlx/object_store (no safe upstream upgrade yet).
+    # Review when upgrading sea-orm/sqlx major versions; unused-ignored-advisory=deny flags removal.
+    { id = "RUSTSEC-2026-0542", reason = "humantime unmaintained transitive via object_store; no safe upgrade available" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained transitive via sea-orm/sqlx/object_store; no safe upgrade available" },
+]
