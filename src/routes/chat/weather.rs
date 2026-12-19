@@ -1,8 +1,17 @@
-//! Bounded display context from the browser, never authentication or execution input.
+//! Bounded display context from the browser (with server-side IP fallback),
+//! never authentication or execution input.
 
+use axum::http::HeaderMap;
 use serde::{Deserialize, Deserializer, Serialize};
+use std::{
+    collections::HashMap,
+    net::IpAddr,
+    sync::LazyLock,
+    time::{Duration, Instant},
+};
+use tokio::sync::RwLock;
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WeatherSnapshot {
     city: String,
@@ -81,6 +90,180 @@ pub fn optional<'de, D: Deserializer<'de>>(
 ) -> Result<Option<WeatherSnapshot>, D::Error> {
     let raw = serde_json::Value::deserialize(deserializer)?;
     Ok(parse_value(raw))
+}
+
+const WEATHER_CACHE_HIT_TTL: Duration = Duration::from_secs(600);
+const WEATHER_CACHE_MISS_TTL: Duration = Duration::from_secs(60);
+const WEATHER_CACHE_MAX_ENTRIES: usize = 512;
+
+static IP_WEATHER_CACHE: LazyLock<RwLock<HashMap<IpAddr, (Instant, Option<WeatherSnapshot>)>>> =
+    LazyLock::new(|| RwLock::new(HashMap::new()));
+
+static WEATHER_HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_millis(1800))
+        .timeout(Duration::from_millis(2600))
+        .no_proxy()
+        .user_agent("saudade-blog-weather/1.0")
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new())
+});
+
+fn is_public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            !v4.is_private()
+                && !v4.is_loopback()
+                && !v4.is_link_local()
+                && !v4.is_broadcast()
+                && !v4.is_documentation()
+                && !v4.is_unspecified()
+                && !v4.is_multicast()
+        }
+        IpAddr::V6(v6) => {
+            !v6.is_loopback()
+                && !v6.is_unspecified()
+                && !v6.is_multicast()
+                && (v6.segments()[0] & 0xfe00) != 0xfc00
+                && (v6.segments()[0] & 0xffc0) != 0xfe80
+        }
+    }
+}
+
+pub fn extract_public_client_ip(headers: &HeaderMap) -> Option<IpAddr> {
+    if let Some(raw) = headers.get("x-real-ip").and_then(|v| v.to_str().ok()) {
+        if let Ok(ip) = raw.trim().parse::<IpAddr>() {
+            if is_public_ip(ip) {
+                return Some(ip);
+            }
+        }
+    }
+    if let Some(raw) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
+        for part in raw.split(',') {
+            if let Ok(ip) = part.trim().parse::<IpAddr>() {
+                if is_public_ip(ip) {
+                    return Some(ip);
+                }
+            }
+        }
+    }
+    None
+}
+
+#[derive(Deserialize)]
+struct GeoJsReply {
+    city: Option<String>,
+    region: Option<String>,
+    country: Option<String>,
+    country_code: Option<String>,
+    latitude: Option<String>,
+    longitude: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct OpenMeteoCurrent {
+    time: i64,
+    temperature_2m: f64,
+    relative_humidity_2m: f64,
+    weather_code: u8,
+    wind_speed_10m: f64,
+}
+
+#[derive(Deserialize)]
+struct OpenMeteoReply {
+    current: Option<OpenMeteoCurrent>,
+}
+
+async fn fetch_weather_for_ip(ip: IpAddr) -> Option<WeatherSnapshot> {
+    let geo_url = format!("https://get.geojs.io/v1/ip/geo/{ip}.json");
+    let geo: GeoJsReply = WEATHER_HTTP
+        .get(&geo_url)
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    let city = geo
+        .city
+        .or(geo.region)
+        .or(geo.country)
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())?;
+    let country_code = geo.country_code?.trim().to_ascii_uppercase();
+    let lat: f64 = geo.latitude?.trim().parse().ok()?;
+    let lon: f64 = geo.longitude?.trim().parse().ok()?;
+    if !lat.is_finite() || !lon.is_finite() || !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
+        return None;
+    }
+
+    let meteo_url = format!(
+        "https://api.open-meteo.com/v1/forecast?latitude={lat:.2}&longitude={lon:.2}\
+         &current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m\
+         &temperature_unit=celsius&wind_speed_unit=kmh&timeformat=unixtime&forecast_days=1"
+    );
+    let meteo: OpenMeteoReply = WEATHER_HTTP
+        .get(&meteo_url)
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    let cur = meteo.current?;
+    let snap = WeatherSnapshot {
+        city,
+        country_code,
+        temperature_c: cur.temperature_2m,
+        weather_code: cur.weather_code,
+        humidity_percent: cur.relative_humidity_2m,
+        wind_speed_kmh: cur.wind_speed_10m,
+        valid_at: cur.time,
+        source: "Open-Meteo".to_owned(),
+        location_source: "GeoJS IP".to_owned(),
+    };
+    snap.valid().then_some(snap)
+}
+
+/// Resolve an ephemeral IP-estimated city & weather snapshot when the browser omitted it.
+/// Raw IP addresses remain strictly in RAM cache keys and never enter chat payloads or storage.
+pub async fn lookup_by_client_ip(headers: &HeaderMap) -> Option<WeatherSnapshot> {
+    let ip = extract_public_client_ip(headers)?;
+    let now = Instant::now();
+    {
+        let cache = IP_WEATHER_CACHE.read().await;
+        if let Some((expires_at, cached)) = cache.get(&ip) {
+            if *expires_at > now {
+                if let Some(snap) = cached {
+                    if snap.valid() {
+                        return Some(snap.clone());
+                    }
+                } else {
+                    return None;
+                }
+            }
+        }
+    }
+
+    let fetched = fetch_weather_for_ip(ip).await;
+    let ttl = if fetched.is_some() {
+        WEATHER_CACHE_HIT_TTL
+    } else {
+        WEATHER_CACHE_MISS_TTL
+    };
+    let mut cache = IP_WEATHER_CACHE.write().await;
+    if cache.len() >= WEATHER_CACHE_MAX_ENTRIES {
+        cache.retain(|_, (exp, _)| *exp > now);
+        if cache.len() >= WEATHER_CACHE_MAX_ENTRIES {
+            cache.clear();
+        }
+    }
+    cache.insert(ip, (now + ttl, fetched.clone()));
+    fetched
 }
 
 #[cfg(test)]

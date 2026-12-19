@@ -291,7 +291,7 @@ pub async fn create_run(
 
     let thread_id = format!("u{}:c{}", actor.id, conversation_id);
     let url = format!("{}/v1/threads/{}/runs", agent_base_url(), thread_id);
-    let page_context = super::chat::sanitize_page_context(req.page_context);
+    let page_context = super::chat::enrich_page_context(req.page_context, &headers).await;
     let chat_quota = super::chat::build_quota_fact(&actor, reserved_quota);
     let mut upstream_body = serde_json::json!({
         "message": text,

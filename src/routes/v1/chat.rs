@@ -88,6 +88,33 @@ pub(super) fn sanitize_page_context(
     Some(serde_json::Value::Object(obj))
 }
 
+/// Sanitize browser `page_context` and enrich with server-side IP weather fallback when absent.
+pub(super) async fn enrich_page_context(
+    raw: Option<serde_json::Value>,
+    headers: &HeaderMap,
+) -> Option<serde_json::Value> {
+    let sanitized = sanitize_page_context(raw);
+    let has_weather = sanitized
+        .as_ref()
+        .and_then(|v| v.as_object())
+        .is_some_and(|obj| obj.contains_key("weather"));
+    if has_weather {
+        return sanitized;
+    }
+    let Some(weather) = crate::routes::chat::weather::lookup_by_client_ip(headers).await else {
+        return sanitized;
+    };
+    let Ok(projected) = serde_json::to_value(weather) else {
+        return sanitized;
+    };
+    let mut obj = match sanitized {
+        Some(serde_json::Value::Object(map)) => map,
+        _ => serde_json::Map::new(),
+    };
+    obj.insert("weather".to_owned(), projected);
+    Some(serde_json::Value::Object(obj))
+}
+
 pub(super) fn build_quota_fact(
     actor: &super::auth::Actor,
     consumed_this_turn: bool,
@@ -243,7 +270,7 @@ pub async fn chat_stream(
         tracing::warn!(error = %error, "failed to persist v2 user message");
     }
 
-    let page_context = sanitize_page_context(req.page_context);
+    let page_context = enrich_page_context(req.page_context, &headers).await;
     let chat_quota = build_quota_fact(&actor, consumed_quota);
     let upstream_payload = serde_json::json!({
         "conversation_id": conversation_id,
