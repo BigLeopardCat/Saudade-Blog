@@ -1,6 +1,8 @@
 /** 站点设置页载荷；账号凭据在登录和个人中心维护，模型凭据由服务配置提供。 */
 export interface webInfo{
     blogTitle: string;
+    siteTitle: string;
+    blogDescription: string;
     blogAuthor: string;
     blogIcp: string;
     blogPublicIcp: string;

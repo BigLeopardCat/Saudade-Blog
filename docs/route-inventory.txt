@@ -1,7 +1,8 @@
 # Saudade-Blog HTTP Route Inventory Snapshot (ADR-0041 Decision 6)
 # Auto-verified by `cargo test --test route_inventory`.
-# Total mounted routes: 258
+# Total mounted routes: 259
 
+/_site/index.html  [src/routes/mod.rs]
 /api/category  [src/routes/mod.rs]
 /api/chat  [src/routes/mod.rs]
 /api/chat/completions  [src/routes/mod.rs]

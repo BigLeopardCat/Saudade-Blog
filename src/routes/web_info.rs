@@ -16,6 +16,10 @@ pub struct UserInfoResponse {
     author: String,
     #[serde(rename = "blogTitle")]
     title: String,
+    #[serde(rename = "siteTitle")]
+    site_title: String,
+    #[serde(rename = "blogDescription")]
+    description: String,
     #[serde(rename = "blogIcp")]
     icp: String,
     #[serde(rename = "blogPublicIcp")]
@@ -42,6 +46,10 @@ pub struct SocialInfo {
 pub struct WebSettingPayload {
     #[serde(rename = "blogTitle")]
     pub blog_title: Option<String>,
+    #[serde(rename = "siteTitle")]
+    pub site_title: Option<String>,
+    #[serde(rename = "blogDescription")]
+    pub blog_description: Option<String>,
     #[serde(rename = "blogAuthor")]
     pub blog_author: Option<String>,
     #[serde(rename = "blogIcp")]
@@ -134,6 +142,8 @@ pub async fn get_web_settings(
 
     let payload = WebSettingPayload {
         blog_title: get_val("blog_title"),
+        site_title: get_val("site_title").or_else(|| get_val("siteTitle")),
+        blog_description: get_val("site_description").or_else(|| get_val("blogDescription")),
         blog_author: get_val("author"),
         blog_icp: get_val("icp"),
         blog_public_icp: get_val("publicIcp"),
@@ -210,11 +220,22 @@ pub async fn get_user_info(
 
     let (author, avatar) = site_author(&state.db).await;
 
+    let site_title = {
+        let v = get_val("site_title");
+        if v.trim().is_empty() { get_val("blog_title") } else { v }
+    };
+    let description = {
+        let v = get_val("site_description");
+        if v.trim().is_empty() { get_val("blogDescription") } else { v }
+    };
+
     let data = UserInfoResponse {
         avatar,
         talk: get_val("talk"),
         author,
         title: get_val("blog_title"),
+        site_title,
+        description,
         icp: get_val("icp"),
         public_icp: get_val("publicIcp"),
         copyright: get_val("copyright"),
@@ -289,6 +310,11 @@ pub async fn update_web_info(
     }
 
     if let Some(v) = payload.blog_title { map.insert("blog_title", v); }
+    if let Some(v) = payload.site_title { map.insert("site_title", v); }
+    if let Some(v) = payload.blog_description {
+        map.insert("site_description", v.clone());
+        map.insert("blogDescription", v);
+    }
     if let Some(v) = payload.blog_author { map.insert("author", v); }
     if let Some(v) = payload.blog_icp { map.insert("icp", v); }
     if let Some(v) = payload.blog_public_icp { map.insert("publicIcp", v); }
@@ -339,6 +365,7 @@ pub async fn update_web_info(
     if let Err(e) = save_settings(&state.db, map).await {
         return super::db_error("保存站点设置", &e);
     }
+    super::seo::invalidate_site_meta_cache().await;
 
     Json(ApiResponse::success("Settings updated".to_string()))
 }
@@ -362,6 +389,7 @@ pub async fn update_social_info(
     if let Err(e) = save_settings(&state.db, params).await {
         return super::db_error("保存社交信息", &e);
     }
+    super::seo::invalidate_site_meta_cache().await;
 
     Json(ApiResponse::success("Social info updated".to_string()))
 }

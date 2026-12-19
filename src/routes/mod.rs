@@ -203,6 +203,7 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/public/tagtwo", get(tags::list_tags_two)) 
         .route("/api/public/announcements", get(announcements::list_announcements))
         .route("/api/public/pinned-announcements", get(announcement_pins::list))
+        .route("/_site/index.html", get(seo::serve_index_html))
         .route("/sitemap.xml", get(sitemap::sitemap_xml))
         .route("/rss.xml", get(seo::rss_xml))
         .route("/llms.txt", get(seo::llms_txt))

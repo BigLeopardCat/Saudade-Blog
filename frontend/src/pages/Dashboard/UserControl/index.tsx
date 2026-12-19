@@ -6,11 +6,14 @@ import React, {useEffect, useState} from "react";
 import { webInfo } from "../../../interface/Setting";
 import http from "../../../apis/axios.tsx";
 import {useLocation, useNavigate} from "react-router-dom";
+import { resetPublicProfileCache } from "../../../store/components/user";
 import R2Storage from "./R2Storage";
 
 /** 站点身份、社交链接和图库存储的配置入口。 */
 const EMPTY: webInfo = {
     blogTitle: '',
+    siteTitle: '',
+    blogDescription: '',
     blogAuthor: '',
     blogIcp: '',
     blogPublicIcp: '',
@@ -47,6 +50,8 @@ const UserControl = () => {
                 const pick = (k: keyof webInfo) => (typeof d[k] === 'string' ? d[k] : '')
                 setWebInfo({
                     blogTitle: pick('blogTitle'),
+                    siteTitle: pick('siteTitle'),
+                    blogDescription: pick('blogDescription'),
                     blogAuthor: pick('blogAuthor'),
                     blogIcp: pick('blogIcp'),
                     blogPublicIcp: pick('blogPublicIcp'),
@@ -78,6 +83,7 @@ const UserControl = () => {
             data: webInfo
         }).then((res) => {
             if(res.status === 200 && res.data?.code === 200){
+                resetPublicProfileCache()
                 getSetting()
                 message.success("保存成功")
             } else {
@@ -123,7 +129,9 @@ const UserControl = () => {
             label: <h3>站点信息</h3>,
             children: <>
                 <form className='web_setting' onSubmit={handleSubmit}>
-                    {field('blogTitle', '博客标题')}
+                    {field('blogTitle', '博客标题', { hint: '显示在顶部导航栏左侧（与右侧 Blog 拼接展示）' })}
+                    {field('siteTitle', '站点全称（SEO 标题）', { hint: '实时同步到网页标题、Open Graph、RSS 与 llms.txt，保存即生效' })}
+                    {field('blogDescription', '站点简介（SEO 描述）', { multiline: true, hint: '实时同步到搜索结果摘要、Open Graph、RSS 与 llms.txt，保存即生效，无需重新构建' })}
                     {field('blogAuthor', '博客作者', { hint: '署名优先取个人中心的昵称；昵称为空时才用这里' })}
                     {field('userTalk', '个性签名')}
                     {field('blogIcp', 'ICP 备案号')}
