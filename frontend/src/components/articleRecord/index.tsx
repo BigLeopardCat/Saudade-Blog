@@ -5,7 +5,7 @@ import {useEffect, useState} from "react";
 import {NoteType} from "../../interface/NoteType";
 import dayjs from "dayjs";
 import {renderNoteTags} from "../../apis/TagMethods.tsx";
-import {getAllNotes} from "../../apis/NoteMethods.tsx";
+import {getNoteFeed} from "../../apis/NoteMethods.tsx";
 import {parseNoteTags} from "../../utils/noteTags";
 import {useNavigate} from "react-router-dom";
 import {SocialType} from "../../interface/SocialType";
@@ -33,14 +33,18 @@ const ArticleRecord = ({isDark}: ArticleRecordProps) => {
     const githubUser = githubUserOf(socialGithub)
 
     useEffect(() => {
-        getAllNotes().then((res) => {
-            setNewNotes(res.data.data.map((item: { noteTags: string; }) => {
-                return {
+        const controller = new AbortController();
+        getNoteFeed({ limit: 20 }, controller.signal)
+            .then((res) => {
+                const raw = res?.data?.data?.items;
+                if (!Array.isArray(raw)) return;
+                setNewNotes(raw.map((item: NoteType & { noteTags?: string | number[] }) => ({
                     ...item,
                     noteTags: parseNoteTags(item.noteTags),
-                }
-            }))
-        })
+                })));
+            })
+            .catch(() => { /* Keep existing list on cancelled/failed load. */ });
+        return () => controller.abort();
     }, []);
 
     return <div className={`articleRecord${isDark ? ' is-dark' : ''}`}>

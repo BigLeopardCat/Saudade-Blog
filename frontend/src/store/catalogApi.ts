@@ -13,7 +13,7 @@ export const catalogApi = createApi({
     reducerPath: 'catalogApi',
     baseQuery: fakeBaseQuery<CatalogError>(),
     tagTypes: ['Categories', 'Tags', 'Search'],
-    keepUnusedDataFor: 60,
+    keepUnusedDataFor: 300,
     invalidationBehavior: 'delayed',
     endpoints: build => ({
         categories: build.query<CategoriesType[], void>({

@@ -144,8 +144,8 @@ function getNotePage(data?:page){
     })
 }
 
-export function getNoteFeed(params: { limit: number; cursor?: string }) {
-    return http({ url: '/api/public/notes/feed', method: 'GET', params })
+export function getNoteFeed(params: { limit: number; cursor?: string }, signal?: AbortSignal) {
+    return http({ url: '/api/public/notes/feed', method: 'GET', params, signal })
 }
 
 function getTopNotes(){

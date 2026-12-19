@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { AGENT_TURN_DONE_EVENT } from '../components/UserCenter/agentTurn.ts'
 
-export const DEFAULT_POLL_MS = 20 * 1000
+export const DEFAULT_POLL_MS = 45 * 1000
 export const MIN_GAP_MS = 2000
 
 export type LiveRefreshOptions = {

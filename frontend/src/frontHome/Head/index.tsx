@@ -58,8 +58,8 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
     useEffect(() => {
         dispatch<any>(fetchCategories())
         dispatch<any>(fetchTags())
-        dispatch<any>(fetchUserInfo())
-        dispatch<any>(fetchSocial())
+        dispatch<any>(fetchUserInfo({ ttlMs: 5 * 60 * 1000 }))
+        dispatch<any>(fetchSocial({ ttlMs: 5 * 60 * 1000 }))
         const status = localStorage.getItem('tokenKey')
         if (status !== null) {
             setLogin(1)

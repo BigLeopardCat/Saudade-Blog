@@ -15,13 +15,11 @@ import ArticleAnalytics from "../../../components/articleAnalytics";
 import Typed from 'typed.js';
 import { useViewerProfile } from '../../../components/UserCenter/identity';
 import MainContext from "../../../components/conText.tsx";
-import {useDispatch, useSelector} from "react-redux";
+import {useSelector} from "react-redux";
 import UserState from "../../../interface/UserState";
 import {getTodos, saveTodos, ok, errMsg} from "../../../apis/DashboardMethods.tsx";
 import {useNavigate} from "react-router-dom";
 import type {DashboardTodo} from "../../../interface/DashboardType";
-import {fetchCategories} from "../../../store/components/categories.tsx";
-import {fetchTags} from "../../../store/components/tags.tsx";
 import {useUnread} from "../../../components/UserCenter/unread";
 import {AGENT_TURN_DONE_EVENT} from "../../../components/UserCenter/agentTurn";
 const zhCN = cjsDefault(zhCNDefault)
@@ -57,11 +55,6 @@ const Home = () => {
     const typedRef = useRef(null);
     const avatar = useViewerProfile().avatar;
     const signature = useSelector((state: { user: UserState }) => state.user.talk || '').trim();
-    const dispatch = useDispatch();
-    useEffect(() => {
-        dispatch<any>(fetchCategories());
-        dispatch<any>(fetchTags());
-    }, [dispatch]);
     const [listTitle, setListTitle] = useState(() => localStorage.getItem('dashboard_list_title') || '开发进度');
     const [todos, setTodos] = useState<Todo[]>([]);
     const [loaded, setLoaded] = useState(false);

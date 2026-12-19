@@ -27,6 +27,7 @@ import { applyLocalFavorite, useFavoriteState } from "../../../components/UserCe
 import {useLiveRefresh} from "../../../utils/liveRefresh.ts";
 import CommentSection from "../../../components/CommentSection";
 import {createRequestScope} from "../../../utils/requestScope";
+import {clearArticleCache, evictCachedArticle, readCachedArticle, writeCachedArticle} from "./articleCache";
 
 import { Viewer } from '@bytemd/react'
 import gfm from '@bytemd/plugin-gfm'
@@ -110,9 +111,10 @@ const ArticleResource = ({id}: {id: string}) => {
     const scope = useRef(createRequestScope()).current
     const likeLock = useRef(false)
     const favoriteLock = useRef(false)
+    const cachedInitial = id ? readCachedArticle(id) : null
     const [loadError, setLoadError] = useState(false)
-    const [isLoading, setLoading] = useState(true)
-    const [article, setArticle] = useState<NoteType|null>(null)
+    const [isLoading, setLoading] = useState(!cachedInitial)
+    const [article, setArticle] = useState<NoteType|null>(cachedInitial)
     const [notFound, setNotFound] = useState(false)
     const [favBusy, setFavBusy] = useState(false)
     const faved = useFavoriteState(Number(id))
@@ -141,20 +143,24 @@ const ArticleResource = ({id}: {id: string}) => {
     // Lock ref to prevent TOC auto-scroll during manual click
 
     // Background refreshes retain the article; a verified 404 still removes it.
-    const loadArticle = (opts?: { silent?: boolean }) => {
+    const loadArticle = (opts?: { silent?: boolean; invalidate?: boolean }) => {
         if (!id) return;
+        if (opts?.invalidate) clearArticleCache();
         // A foreground request owns the initial loading and not-found state.
         if (!opts?.silent) { setLoading(true); setNotFound(false); }
         setLoadError(false);
         return scope.run('body', signal => getNoteById(id, signal), {
             success: (res) => {
                 if (!ok(res) || !res.data.data) throw new Error(errMsg(res));
-                setArticle({ ...res.data.data });
+                const fresh = { ...res.data.data };
+                writeCachedArticle(id, fresh);
+                setArticle(fresh);
                 setNotFound(false);
                 reportReadOnce(id);
             },
             error: (err) => {
                 if ((err as {response?: {status?: number}})?.response?.status === 404) {
+                    evictCachedArticle(id);
                     setNotFound(true);
                     setArticle(null);
                 } else {
@@ -225,13 +231,13 @@ const ArticleResource = ({id}: {id: string}) => {
         setComments(null)
         setLiked(false)
         statsLoadedRef.current = false
-        loadArticle();
+        loadArticle({ silent: !!cachedInitial });
         scrollToTop();
         return () => scope.dispose();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [id]);
 
-    useLiveRefresh(() => loadArticle({ silent: true }), { poll: false });
+    useLiveRefresh((invalidate) => loadArticle({ silent: true, invalidate }), { poll: false });
     
     const toggleFavorite = async () => {
         if (!id || favoriteLock.current) return

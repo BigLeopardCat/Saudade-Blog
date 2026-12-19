@@ -64,49 +64,82 @@ const fetchToken = (data: UserData) => {
     };
 };
 
-const fetchUserInfo = () => {
+let userInfoFetchedAt = 0;
+let userInfoInflight: Promise<boolean> | null = null;
+let socialFetchedAt = 0;
+let socialInflight: Promise<void> | null = null;
+
+export function resetPublicProfileCache() {
+    userInfoFetchedAt = 0;
+    userInfoInflight = null;
+    socialFetchedAt = 0;
+    socialInflight = null;
+}
+
+const fetchUserInfo = (opts?: { ttlMs?: number }) => {
     return async (dispatch: Dispatch<PayloadAction<{avatar:string,talk:string}>>) => {
-        try{
-            const userinfo = await http({
-                url: '/api/public/user',
-                method: "GET"
-            })
-            if (userinfo.status !== 200 || userinfo.data?.code !== 200
-                || !userinfo.data.data || typeof userinfo.data.data !== 'object'
-                || Array.isArray(userinfo.data.data)) return false;
-            // 后端这些键是 `Option<String>`，没配过就是 **null**（不是空串）。
-            // 统一归一成空串：消费者（页脚/首页）判的是"空 ⇒ 不渲染"，
-            // 让 null 漏进去会让 `{v}` 渲染成空白但仍占位、`if (v)` 却又是假，两处判断打架。
-            const s = (v: unknown) => (typeof v === 'string' ? v : '')
-            const res = {
-                avatar: s(userinfo.data.data.userAvatar),
-                talk: s(userinfo.data.data.userTalk),
-                name: s(userinfo.data.data.blogAuthor),
-                blogTitle: s(userinfo.data.data.blogTitle),
-                blogIcp: s(userinfo.data.data.blogIcp),
-                blogPublicIcp: s(userinfo.data.data.blogPublicIcp),
-                blogCopyright: s(userinfo.data.data.blogCopyright),
-            }
-            dispatch(setUserInfo(res))
+        const ttlMs = opts?.ttlMs ?? 0;
+        if (ttlMs > 0 && userInfoFetchedAt > 0 && Date.now() - userInfoFetchedAt < ttlMs) {
             return true;
-        }catch{
-            // Public site metadata failing does not invalidate the visitor's credentials.
-            return false;
         }
+        if (userInfoInflight) return userInfoInflight;
+        userInfoInflight = (async () => {
+            try {
+                const userinfo = await http({
+                    url: '/api/public/user',
+                    method: "GET"
+                })
+                if (userinfo.status !== 200 || userinfo.data?.code !== 200
+                    || !userinfo.data.data || typeof userinfo.data.data !== 'object'
+                    || Array.isArray(userinfo.data.data)) return false;
+                const s = (v: unknown) => (typeof v === 'string' ? v : '')
+                const res = {
+                    avatar: s(userinfo.data.data.userAvatar),
+                    talk: s(userinfo.data.data.userTalk),
+                    name: s(userinfo.data.data.blogAuthor),
+                    blogTitle: s(userinfo.data.data.blogTitle),
+                    blogIcp: s(userinfo.data.data.blogIcp),
+                    blogPublicIcp: s(userinfo.data.data.blogPublicIcp),
+                    blogCopyright: s(userinfo.data.data.blogCopyright),
+                }
+                dispatch(setUserInfo(res))
+                userInfoFetchedAt = Date.now();
+                return true;
+            } catch {
+                // Public site metadata failing does not invalidate the visitor's credentials.
+                return false;
+            } finally {
+                userInfoInflight = null;
+            }
+        })();
+        return userInfoInflight;
     }
 }
 
-const fetchSocial = () => {
+const fetchSocial = (opts?: { ttlMs?: number }) => {
     return async (dispatch: Dispatch<PayloadAction<SocialType>>) => {
-        try {
-            const social = await http({
-                url: '/api/public/social',
-                method: "GET"
-            })
-            dispatch(setSocial(social.data.data))
-        }catch{
-            console.error('Failed to fetch social');
+        const ttlMs = opts?.ttlMs ?? 0;
+        if (ttlMs > 0 && socialFetchedAt > 0 && Date.now() - socialFetchedAt < ttlMs) {
+            return;
         }
+        if (socialInflight) return socialInflight;
+        socialInflight = (async () => {
+            try {
+                const social = await http({
+                    url: '/api/public/social',
+                    method: "GET"
+                })
+                if (social.status === 200 && social.data?.code === 200 && social.data.data) {
+                    dispatch(setSocial(social.data.data))
+                    socialFetchedAt = Date.now();
+                }
+            } catch {
+                console.error('Failed to fetch social');
+            } finally {
+                socialInflight = null;
+            }
+        })();
+        return socialInflight;
     }
 }
 

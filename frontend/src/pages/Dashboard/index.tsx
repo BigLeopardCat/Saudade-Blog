@@ -15,6 +15,7 @@ import { readDarkMode, recordUserChoice } from "../../theme";
 import Live2dAgent from "../../components/Live2dAgent";
 import { useViewerProfile } from "../../components/UserCenter/identity";
 import AnnouncementModal from "../../components/AnnouncementModal";
+import { DASHBOARD_NAV_ITEMS } from "./navItems";
 
 const NAV_FILL_SVG: Record<string, { viewBox: string; body: ReactNode }> = {
     'svg-announcement': {
@@ -27,6 +28,12 @@ const NAV_FILL_SVG: Record<string, { viewBox: string; body: ReactNode }> = {
         viewBox: '0 0 1024 1024',
         body: (
             <path d="M144 192c26.24 0 48 21.76 48 48s-21.76 48-48 48H48C21.76 288 0 266.24 0 240S21.76 192 48 192h96z m452.48 64c-30.08 0-16.64 10.88-30.08 12.16-12.16 0-38.4 3.2-49.28 8.96-53.12 28.16-61.44 69.76-60.16 125.44 0 10.24-10.88 5.12-10.88 21.12 0 15.36 5.76 46.72 21.76 67.84 16.64 20.48 21.76 25.6 32.64 41.6 11.52 15.36 16.64 32.64 16.64 46.72 0 52.48-92.16 56.32-145.28 88.96l-5.76 3.84A53.696 53.696 0 0 0 400 768h365.44a53.76 53.76 0 0 0 28.16-99.2l-8.32-4.48c-53.76-28.8-136.96-34.56-136.96-84.48 0-14.08 5.76-31.36 16.64-46.72s16.64-21.12 33.28-42.24 21.76-51.84 21.76-67.84c0-15.36-10.88-10.24-10.88-21.12 0-10.24-1.92-53.76-21.76-93.44-19.2-39.68-60.8-52.48-90.88-52.48z m-452.48 448c26.24 0 48 21.76 48 48s-21.76 48-48 48H48c-26.24 0-48-21.76-48-48S21.76 704 48 704h96zM896 0c70.4 0 128 57.6 128 128v768c0 70.4-57.6 128-128 128H256c-70.4 0-128-57.6-128-128v-32h16c62.08 0 112-49.92 112-112S206.08 640 144 640H128V352h16C206.08 352 256 302.08 256 240S206.08 128 144 128H128c0-70.4 57.6-128 128-128h640z" />
+        ),
+    },
+    'svg-support-desk': {
+        viewBox: '0 0 24 24',
+        body: (
+            <path d="M12 3a8 8 0 0 0-8 8v5a2.5 2.5 0 0 0 2.5 2.5H8a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1H6.05A6 6 0 0 1 12 5a6 6 0 0 1 5.95 6.5H16a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1h1.5v.5a1.5 1.5 0 0 1-1.5 1.5h-2.1a1.5 1.5 0 1 0 0 2H16a3.5 3.5 0 0 0 3.5-3.5v-.55A2.5 2.5 0 0 0 20 16v-5a8 8 0 0 0-8-8Z" />
         ),
     },
 };
@@ -73,8 +80,8 @@ const Dashboard = () => {
     const siteName = useSelector((state: { user: UserState }) => state.user.name);
     const viewer = useViewerProfile();
     useEffect(() => {
-        dispatch<any>(fetchUserInfo())
-        dispatch<any>(fetchSocial())
+        dispatch<any>(fetchUserInfo({ ttlMs: 5 * 60 * 1000 }))
+        dispatch<any>(fetchSocial({ ttlMs: 5 * 60 * 1000 }))
         dispatch<any>(fetchCategories())
         dispatch<any>(fetchTags())
         setLoading(true);
@@ -145,84 +152,7 @@ const Dashboard = () => {
         recordUserChoice(!isDarkMode ? 'dark' : 'light');
         try { window.dispatchEvent(new CustomEvent('darkmode-change', { detail: !isDarkMode })); } catch { /* ignore */ }
     };
-    const sidebar = [
-        {
-            index: 1,
-            name: '主页',
-            icon: 'icon-shouyefill',
-            to: '',
-            active: false
-        },
-        {
-            index: 2,
-            name: '笔记',
-            icon: 'icon-bianji2',
-            to: 'notes',
-            active: false,
-            children: [
-                {
-                    index: 201,
-                    name: '全部文章',
-                    to: 'allnotes',
-                },
-                {
-                    index: 202,
-                    name: '编辑文章',
-                    to: 'newnote',
-                },{
-                    index: 203,
-                    name: '全部分类',
-                    to: 'allcategorize',
-                },{
-                    index: 204,
-                    name: '全部标签',
-                    to: 'alltags',
-                },
-            ]
-        },
-        {
-            index: 3,
-            name: '说说',
-            icon: 'icon-pinglun2',
-            to: 'comments',
-            active: false
-        },
-        {
-            index: 4,
-            name: '图库',
-            icon: 'icon-xiangce',
-            to: 'albums',
-            active: false
-        },
-        {
-            index: 5,
-            name: '公告',
-            icon: 'svg-announcement',
-            to: 'announcement',
-            active: false
-        },
-        {
-            index: 6,
-            name: '用户管理',
-            icon: 'svg-user-list',
-            to: 'users',
-            active: false
-        },
-        {
-            index: 7,
-            name: '数据板',
-            icon: 'icon-zhexiantu',
-            to: 'analytics',
-            active: false
-        },
-        {
-            index: 9,
-            name: '客服工作台',
-            icon: 'icon-pinglun2',
-            to: 'support',
-            active: false
-        }
-    ]
+    const sidebar = DASHBOARD_NAV_ITEMS;
 
     const seg = pathname.replace(/^\/dashboard\/?/, '').split('/')[0];
     const activeIndex = seg === 'usercontrol' ? 8 : (sidebar.find(i => i.to === seg)?.index ?? 1);

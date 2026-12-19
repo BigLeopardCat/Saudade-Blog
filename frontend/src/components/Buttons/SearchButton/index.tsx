@@ -1,16 +1,14 @@
 import './index.css'
-import {useState} from "react";
+import {type CSSProperties, useState} from "react";
 
 interface SearchButtonProps {
-    style: { marginLeft: string }
+    style?: CSSProperties
 }
 
 const SearchButton = ({style}: SearchButtonProps) => {
     const [isChecked, setChecked] = useState(true);
 
-
-
-    return <div className="search_container" style={{marginLeft: style.marginLeft}}>
+    return <div className="search_container" style={style}>
         <input className="checkbox" type="checkbox" checked={isChecked} onChange={() => setChecked(!isChecked)}/>
             <div className="mainbox">
                 <div className="iconContainer">
