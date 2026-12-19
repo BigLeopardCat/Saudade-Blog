@@ -1,0 +1,719 @@
+//! Thin Rust gateway for ADR-0041 Agent-side Run runtime (`/api/v1/chat/runs*`).
+//!
+//! Responsibilities narrowed strictly to:
+//! 1. Caller authentication & conversation ownership checks.
+//! 2. Short-lived `X-Agent-Assertion` signing and zero-buffered SSE proxying.
+//! 3. Quota reservation on run creation and idempotent commit/refund on settlement callback.
+
+use async_stream::stream;
+use axum::{
+    body::Bytes,
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{
+        sse::{Event, KeepAlive, Sse},
+        IntoResponse, Response,
+    },
+    Json,
+};
+use eventsource_stream::Eventsource;
+use futures::StreamExt;
+use sea_orm::{
+    ColumnTrait, ConnectionTrait, DatabaseBackend, DatabaseConnection, EntityTrait,
+    FromQueryResult, QueryFilter, Statement,
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    convert::Infallible,
+    sync::{Arc, LazyLock},
+    time::Duration,
+};
+use tokio::sync::OnceCell;
+
+use crate::{
+    auth_jwt,
+    entity::conversation,
+    quota,
+    routes::{conversation::resolve_conversation_id, AppState},
+};
+
+use super::{
+    auth::{now_local, require_user},
+    envelope, rag_webhook,
+};
+
+const UPSTREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(150);
+
+static RUN_HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .no_proxy()
+        .build()
+        .unwrap_or_else(|e| {
+            tracing::error!(error = %e, "failed to build pooled v2.1 run HTTP client");
+            reqwest::Client::new()
+        })
+});
+
+static SETTLEMENT_TABLE_READY: OnceCell<()> = OnceCell::const_new();
+
+fn agent_base_url() -> String {
+    std::env::var("AGENT_INTERNAL_BASE")
+        .ok()
+        .map(|s| s.trim().trim_end_matches('/').to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(crate::ai_services::agent_base_url)
+}
+
+async fn ensure_settlement_table(db: &DatabaseConnection) -> Result<(), sea_orm::DbErr> {
+    SETTLEMENT_TABLE_READY
+        .get_or_try_init(|| async {
+            let sql = r#"
+                CREATE TABLE IF NOT EXISTS chat_run_quota_settlement (
+                    run_id          TEXT PRIMARY KEY,
+                    user_id         INTEGER NOT NULL,
+                    conversation_id INTEGER NOT NULL DEFAULT 0,
+                    reserved        BOOLEAN NOT NULL DEFAULT FALSE,
+                    status          TEXT NOT NULL DEFAULT 'pending',
+                    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+                    settled_at      TIMESTAMPTZ
+                )
+            "#;
+            db.execute(Statement::from_string(DatabaseBackend::Postgres, sql))
+                .await?;
+            Ok(())
+        })
+        .await
+        .map(|_| ())
+}
+
+#[derive(Deserialize)]
+pub struct CreateChatRunRequest {
+    pub message: String,
+    #[serde(default)]
+    pub conversation_id: Option<i32>,
+    #[serde(default)]
+    pub client_turn_id: Option<String>,
+    #[serde(default)]
+    pub multitask_strategy: Option<String>,
+    #[serde(default)]
+    pub page_context: Option<serde_json::Value>,
+    #[serde(default)]
+    pub images: Option<Vec<String>>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct ResumeChatRunRequest {
+    pub proposal_id: String,
+    pub decision: String,
+    #[serde(default)]
+    pub feedback: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct RewindConversationRequest {
+    pub before_message_id: String,
+}
+
+#[derive(Default, Deserialize)]
+pub struct RunEventsQuery {
+    pub after: Option<i64>,
+}
+
+#[derive(Default, Deserialize)]
+pub struct ListMessagesQuery {
+    pub before: Option<String>,
+    pub limit: Option<u32>,
+}
+
+#[derive(Deserialize)]
+pub struct SettleRunPayload {
+    pub outcome: String,
+    #[serde(default)]
+    pub conversation_id: i32,
+    #[serde(default)]
+    pub preview: String,
+}
+
+#[derive(FromQueryResult)]
+struct SettledRow {
+    user_id: i32,
+    reserved: bool,
+}
+
+fn valid_run_id(run_id: &str) -> bool {
+    let s = run_id.trim();
+    (4..=64).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+async fn sign_assertion(
+    db: &DatabaseConnection,
+    actor: &super::auth::Actor,
+) -> Result<String, Response> {
+    let assertion = auth_jwt::create_chat_assertion(
+        db,
+        actor.id,
+        Some(actor.role.as_str()),
+        actor.token_version,
+    )
+    .await;
+    if assertion.is_empty() {
+        return Err(envelope::err(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "assertion_unavailable",
+            "无法签发 Agent 身份断言，请检查服务端配置",
+        ));
+    }
+    Ok(assertion)
+}
+
+async fn touch_conversation(db: &DatabaseConnection, conversation_id: i32, first_text: Option<&str>) {
+    let now = now_local();
+    let _ = conversation::Entity::update_many()
+        .col_expr(conversation::Column::UpdatedAt, sea_orm::sea_query::Expr::value(now))
+        .filter(conversation::Column::Id.eq(conversation_id))
+        .exec(db)
+        .await;
+    if let Some(raw) = first_text {
+        let title: String = raw.trim().chars().take(40).collect();
+        if !title.is_empty() {
+            let _ = conversation::Entity::update_many()
+                .col_expr(conversation::Column::Title, sea_orm::sea_query::Expr::value(title))
+                .filter(conversation::Column::Id.eq(conversation_id))
+                .filter(conversation::Column::Title.is_null())
+                .exec(db)
+                .await;
+        }
+    }
+}
+
+async fn record_quota_reservation(
+    db: &DatabaseConnection,
+    run_id: &str,
+    user_id: i32,
+    conversation_id: i32,
+    reserved: bool,
+) {
+    if let Err(err) = ensure_settlement_table(db).await {
+        tracing::warn!(error = %err, "failed to ensure chat_run_quota_settlement table");
+        return;
+    }
+    let stmt = Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "INSERT INTO chat_run_quota_settlement (run_id, user_id, conversation_id, reserved, status) \
+         VALUES ($1, $2, $3, $4, 'pending') ON CONFLICT (run_id) DO NOTHING",
+        [
+            run_id.into(),
+            user_id.into(),
+            conversation_id.into(),
+            reserved.into(),
+        ],
+    );
+    if let Err(err) = db.execute(stmt).await {
+        tracing::warn!(run_id, error = %err, "failed to record run quota reservation");
+    }
+}
+
+async fn forward_json_response(upstream: reqwest::Response) -> Response {
+    let status = StatusCode::from_u16(upstream.status().as_u16())
+        .unwrap_or(StatusCode::BAD_GATEWAY);
+    let body = upstream.bytes().await.unwrap_or_default();
+    (
+        status,
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+        body,
+    )
+        .into_response()
+}
+
+/// `POST /api/v1/chat/runs`
+pub async fn create_run(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<CreateChatRunRequest>,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    let text = req.message.trim().to_owned();
+    if text.is_empty() {
+        return envelope::err(StatusCode::BAD_REQUEST, "empty_message", "消息内容不能为空");
+    }
+
+    let conversation_id =
+        match resolve_conversation_id(&state.db, actor.id, req.conversation_id, true).await {
+            Ok(Some(cid)) => cid,
+            Ok(None) => {
+                return envelope::err(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "conversation_create_failed",
+                    "会话创建失败，请稍后重试",
+                );
+            }
+            Err(()) => {
+                return envelope::err(StatusCode::NOT_FOUND, "conversation_not_found", "会话不存在");
+            }
+        };
+
+    let mut reserved_quota = false;
+    if !quota::is_unlimited(Some(actor.role.as_str())) {
+        let limit = quota::limit();
+        match quota::try_consume(&state.db, actor.id, limit).await {
+            quota::ConsumeOutcome::Consumed => reserved_quota = true,
+            quota::ConsumeOutcome::Exhausted => {
+                return envelope::err(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "quota_exhausted",
+                    "当前账号对话额度已用完，请联系管理员重置",
+                );
+            }
+            quota::ConsumeOutcome::Degraded => {}
+        }
+    }
+
+    let assertion = match sign_assertion(&state.db, &actor).await {
+        Ok(tok) => tok,
+        Err(resp) => {
+            if reserved_quota {
+                quota::try_refund(&state.db, actor.id).await;
+            }
+            return resp;
+        }
+    };
+
+    let thread_id = format!("u{}:c{}", actor.id, conversation_id);
+    let url = format!("{}/v1/threads/{}/runs", agent_base_url(), thread_id);
+    let mut upstream_body = serde_json::json!({
+        "message": text,
+        "page_context": req.page_context,
+        "images": req.images,
+    });
+    if let Some(turn_id) = req.client_turn_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        upstream_body["client_turn_id"] = serde_json::Value::String(turn_id.to_owned());
+    }
+    if let Some(strategy) = req.multitask_strategy.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        upstream_body["multitask_strategy"] = serde_json::Value::String(strategy.to_owned());
+    }
+
+    let upstream = match RUN_HTTP
+        .post(&url)
+        .header("X-Agent-Assertion", assertion)
+        .json(&upstream_body)
+        .send()
+        .await
+    {
+        Ok(resp) => resp,
+        Err(e) => {
+            if reserved_quota {
+                quota::try_refund(&state.db, actor.id).await;
+            }
+            tracing::warn!(error = %e, url = %url, "v2.1 agent run connection failed");
+            return envelope::err(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "agent_unavailable",
+                "无法连接到 Agent 服务",
+            );
+        }
+    };
+
+    let status = StatusCode::from_u16(upstream.status().as_u16())
+        .unwrap_or(StatusCode::BAD_GATEWAY);
+    let raw = upstream.bytes().await.unwrap_or_default();
+    if !status.is_success() {
+        if reserved_quota {
+            quota::try_refund(&state.db, actor.id).await;
+        }
+        return (
+            status,
+            [(axum::http::header::CONTENT_TYPE, "application/json")],
+            raw,
+        )
+            .into_response();
+    }
+
+    let mut parsed: serde_json::Value =
+        serde_json::from_slice(&raw).unwrap_or_else(|_| serde_json::json!({}));
+    let created = parsed.get("created").and_then(|v| v.as_bool()).unwrap_or(true);
+    let run_id = parsed
+        .get("run")
+        .and_then(|r| r.get("run_id"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_owned();
+
+    if !created {
+        if reserved_quota {
+            quota::try_refund(&state.db, actor.id).await;
+        }
+    } else {
+        if !run_id.is_empty() {
+            record_quota_reservation(&state.db, &run_id, actor.id, conversation_id, reserved_quota)
+                .await;
+        }
+        touch_conversation(&state.db, conversation_id, Some(&text)).await;
+    }
+
+    if let Some(obj) = parsed.as_object_mut() {
+        obj.insert("conversation_id".to_owned(), serde_json::json!(conversation_id));
+        obj.insert("thread_id".to_owned(), serde_json::json!(thread_id));
+    }
+    (status, Json(parsed)).into_response()
+}
+
+/// `GET /api/v1/chat/runs/{run_id}`
+pub async fn get_run(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(run_id): Path<String>,
+) -> Response {
+    if !valid_run_id(&run_id) {
+        return envelope::err(StatusCode::BAD_REQUEST, "invalid_run_id", "无效的 run_id");
+    }
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    let assertion = match sign_assertion(&state.db, &actor).await {
+        Ok(tok) => tok,
+        Err(resp) => return resp,
+    };
+    let url = format!("{}/v1/runs/{}", agent_base_url(), run_id);
+    match RUN_HTTP
+        .get(&url)
+        .header("X-Agent-Assertion", assertion)
+        .send()
+        .await
+    {
+        Ok(resp) => forward_json_response(resp).await,
+        Err(e) => {
+            tracing::warn!(error = %e, run_id, "failed to fetch run status");
+            envelope::err(StatusCode::SERVICE_UNAVAILABLE, "agent_unavailable", "无法连接到 Agent 服务")
+        }
+    }
+}
+
+/// `GET /api/v1/chat/runs/{run_id}/events`
+pub async fn stream_run_events(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(run_id): Path<String>,
+    Query(query): Query<RunEventsQuery>,
+) -> Response {
+    if !valid_run_id(&run_id) {
+        return envelope::err(StatusCode::BAD_REQUEST, "invalid_run_id", "无效的 run_id");
+    }
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    let assertion = match sign_assertion(&state.db, &actor).await {
+        Ok(tok) => tok,
+        Err(resp) => return resp,
+    };
+
+    let after = query.after.unwrap_or(0).max(0);
+    let url = format!("{}/v1/runs/{}/events?after={}", agent_base_url(), run_id, after);
+    let mut req_builder = RUN_HTTP.get(&url).header("X-Agent-Assertion", assertion);
+    if let Some(last_id) = headers.get("last-event-id").and_then(|v| v.to_str().ok()) {
+        req_builder = req_builder.header("Last-Event-ID", last_id);
+    }
+
+    let upstream = match req_builder.send().await {
+        Ok(resp) if resp.status().is_success() => resp,
+        Ok(resp) => return forward_json_response(resp).await,
+        Err(e) => {
+            tracing::warn!(error = %e, run_id, "failed to connect run event stream");
+            return envelope::err(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "agent_unavailable",
+                "无法连接到 Agent 服务",
+            );
+        }
+    };
+
+    let sse_stream = stream! {
+        let mut events = upstream.bytes_stream().eventsource();
+        loop {
+            let item = match tokio::time::timeout(UPSTREAM_IDLE_TIMEOUT, events.next()).await {
+                Ok(Some(item)) => item,
+                Ok(None) => break,
+                Err(_) => {
+                    let err_json = serde_json::json!({
+                        "code": "stream_timeout",
+                        "message": "事件流超时，请重新连接"
+                    })
+                    .to_string();
+                    yield Ok::<Event, Infallible>(Event::default().event("error").data(err_json));
+                    break;
+                }
+            };
+            match item {
+                Ok(ev) => {
+                    let mut out = Event::default().data(ev.data);
+                    if !ev.event.is_empty() {
+                        out = out.event(ev.event);
+                    }
+                    if !ev.id.is_empty() {
+                        out = out.id(ev.id);
+                    }
+                    yield Ok::<Event, Infallible>(out);
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, "v2.1 SSE event proxy interrupted");
+                    break;
+                }
+            }
+        }
+    };
+
+    let mut resp = Sse::new(sse_stream)
+        .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+        .into_response();
+    resp.headers_mut().insert(
+        axum::http::header::HeaderName::from_static("x-accel-buffering"),
+        axum::http::HeaderValue::from_static("no"),
+    );
+    resp
+}
+
+/// `POST /api/v1/chat/runs/{run_id}/cancel`
+pub async fn cancel_run(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(run_id): Path<String>,
+) -> Response {
+    if !valid_run_id(&run_id) {
+        return envelope::err(StatusCode::BAD_REQUEST, "invalid_run_id", "无效的 run_id");
+    }
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    let assertion = match sign_assertion(&state.db, &actor).await {
+        Ok(tok) => tok,
+        Err(resp) => return resp,
+    };
+    let url = format!("{}/v1/runs/{}/cancel", agent_base_url(), run_id);
+    match RUN_HTTP
+        .post(&url)
+        .header("X-Agent-Assertion", assertion)
+        .send()
+        .await
+    {
+        Ok(resp) => forward_json_response(resp).await,
+        Err(e) => {
+            tracing::warn!(error = %e, run_id, "failed to cancel run");
+            envelope::err(StatusCode::SERVICE_UNAVAILABLE, "agent_unavailable", "无法连接到 Agent 服务")
+        }
+    }
+}
+
+/// `POST /api/v1/chat/runs/{run_id}/resume`
+pub async fn resume_run(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(run_id): Path<String>,
+    Json(req): Json<ResumeChatRunRequest>,
+) -> Response {
+    if !valid_run_id(&run_id) {
+        return envelope::err(StatusCode::BAD_REQUEST, "invalid_run_id", "无效的 run_id");
+    }
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    let assertion = match sign_assertion(&state.db, &actor).await {
+        Ok(tok) => tok,
+        Err(resp) => return resp,
+    };
+    let url = format!("{}/v1/runs/{}/resume", agent_base_url(), run_id);
+    match RUN_HTTP
+        .post(&url)
+        .header("X-Agent-Assertion", assertion)
+        .json(&req)
+        .send()
+        .await
+    {
+        Ok(resp) => forward_json_response(resp).await,
+        Err(e) => {
+            tracing::warn!(error = %e, run_id, "failed to resume run");
+            envelope::err(StatusCode::SERVICE_UNAVAILABLE, "agent_unavailable", "无法连接到 Agent 服务")
+        }
+    }
+}
+
+/// `GET /api/v1/chat/conversations/{id}/messages`
+pub async fn list_messages(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(conversation_id): Path<i32>,
+    Query(query): Query<ListMessagesQuery>,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    if resolve_conversation_id(&state.db, actor.id, Some(conversation_id), false)
+        .await
+        .ok()
+        .flatten()
+        .is_none()
+    {
+        return envelope::err(StatusCode::NOT_FOUND, "conversation_not_found", "会话不存在");
+    }
+    let assertion = match sign_assertion(&state.db, &actor).await {
+        Ok(tok) => tok,
+        Err(resp) => return resp,
+    };
+    let limit = query.limit.unwrap_or(50).clamp(1, 200);
+    let mut url = format!(
+        "{}/v1/threads/u{}:c{}/messages?limit={}",
+        agent_base_url(),
+        actor.id,
+        conversation_id,
+        limit
+    );
+    if let Some(before) = query.before.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        url.push_str("&before=");
+        url.push_str(before);
+    }
+    match RUN_HTTP
+        .get(&url)
+        .header("X-Agent-Assertion", assertion)
+        .send()
+        .await
+    {
+        Ok(resp) => forward_json_response(resp).await,
+        Err(e) => {
+            tracing::warn!(error = %e, conversation_id, "failed to list thread messages");
+            envelope::err(StatusCode::SERVICE_UNAVAILABLE, "agent_unavailable", "无法连接到 Agent 服务")
+        }
+    }
+}
+
+/// `POST /api/v1/chat/conversations/{id}/rewind`
+pub async fn rewind_conversation(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(conversation_id): Path<i32>,
+    Json(req): Json<RewindConversationRequest>,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    if resolve_conversation_id(&state.db, actor.id, Some(conversation_id), false)
+        .await
+        .ok()
+        .flatten()
+        .is_none()
+    {
+        return envelope::err(StatusCode::NOT_FOUND, "conversation_not_found", "会话不存在");
+    }
+    let assertion = match sign_assertion(&state.db, &actor).await {
+        Ok(tok) => tok,
+        Err(resp) => return resp,
+    };
+    let url = format!(
+        "{}/v1/threads/u{}:c{}/rewind",
+        agent_base_url(),
+        actor.id,
+        conversation_id
+    );
+    match RUN_HTTP
+        .post(&url)
+        .header("X-Agent-Assertion", assertion)
+        .json(&req)
+        .send()
+        .await
+    {
+        Ok(resp) => forward_json_response(resp).await,
+        Err(e) => {
+            tracing::warn!(error = %e, conversation_id, "failed to rewind thread");
+            envelope::err(StatusCode::SERVICE_UNAVAILABLE, "agent_unavailable", "无法连接到 Agent 服务")
+        }
+    }
+}
+
+/// `POST /api/v1/internal/runs/{run_id}/settle` — HMAC-signed idempotent quota settlement callback.
+pub async fn settle_run(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(run_id): Path<String>,
+    body: Bytes,
+) -> Response {
+    if !valid_run_id(&run_id) {
+        return envelope::err(StatusCode::BAD_REQUEST, "invalid_run_id", "无效的 run_id");
+    }
+    if !rag_webhook::verify_internal_signature(&headers, &body) {
+        return envelope::err(StatusCode::UNAUTHORIZED, "invalid_signature", "内部结算签名无效");
+    }
+    let payload: SettleRunPayload = match serde_json::from_slice(&body) {
+        Ok(p) => p,
+        Err(_) => {
+            return envelope::err(StatusCode::BAD_REQUEST, "invalid_payload", "无效的结算载荷");
+        }
+    };
+    let target_status = match payload.outcome.as_str() {
+        "commit" => "committed",
+        "refund" => "refunded",
+        _ => {
+            return envelope::err(
+                StatusCode::BAD_REQUEST,
+                "invalid_outcome",
+                "outcome 仅支持 commit 或 refund",
+            );
+        }
+    };
+
+    if let Err(err) = ensure_settlement_table(&state.db).await {
+        return envelope::db_err("settle_run_ensure_table", &err);
+    }
+
+    let stmt = Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "UPDATE chat_run_quota_settlement \
+         SET status = $1, settled_at = now() \
+         WHERE run_id = $2 AND status = 'pending' \
+         RETURNING user_id, reserved",
+        [target_status.into(), run_id.clone().into()],
+    );
+    let transitioned = match SettledRow::find_by_statement(stmt).one(&state.db).await {
+        Ok(row) => row,
+        Err(err) => return envelope::db_err("settle_run_update", &err),
+    };
+
+    let mut refunded = false;
+    if let Some(row) = transitioned {
+        if target_status == "refunded" && row.reserved {
+            refunded = quota::try_refund(&state.db, row.user_id).await;
+        }
+    }
+
+    if payload.conversation_id > 0 && target_status == "committed" {
+        touch_conversation(&state.db, payload.conversation_id, None).await;
+    }
+
+    let _ = &payload.preview;
+    envelope::ok(serde_json::json!({
+        "run_id": run_id,
+        "status": target_status,
+        "refunded": refunded,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn valid_run_id_enforces_safe_ascii() {
+        assert!(valid_run_id("run_0123456789abcdef1234"));
+        assert!(!valid_run_id("../etc/passwd"));
+        assert!(!valid_run_id("ab"));
+        assert!(!valid_run_id("run with space"));
+    }
+}

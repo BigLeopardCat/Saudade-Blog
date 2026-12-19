@@ -14,6 +14,7 @@ pub mod idempotency;
 pub mod me;
 pub mod public;
 pub mod rag_webhook;
+pub mod runs;
 pub mod support;
 
 use axum::{
@@ -101,7 +102,22 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/v1/admin/accounts/{id}/action", post(admin_writes::account_action))
         // Internal RAG incremental export
         .route("/api/v1/internal/rag/articles", get(rag_webhook::export_incremental))
-        // Simplified v2 SSE chat & HITL approval proxy
+        // Simplified v2 SSE chat & HITL approval proxy (legacy compatibility)
         .route("/api/v1/chat/stream", post(chat::chat_stream))
         .route("/api/v1/chat/approval", post(chat::chat_approval))
+        // ADR-0041 Agent-side Run thin gateway & idempotent settlement callback
+        .route("/api/v1/chat/runs", post(runs::create_run))
+        .route("/api/v1/chat/runs/{run_id}", get(runs::get_run))
+        .route("/api/v1/chat/runs/{run_id}/events", get(runs::stream_run_events))
+        .route("/api/v1/chat/runs/{run_id}/cancel", post(runs::cancel_run))
+        .route("/api/v1/chat/runs/{run_id}/resume", post(runs::resume_run))
+        .route(
+            "/api/v1/chat/conversations/{id}/messages",
+            get(runs::list_messages),
+        )
+        .route(
+            "/api/v1/chat/conversations/{id}/rewind",
+            post(runs::rewind_conversation),
+        )
+        .route("/api/v1/internal/runs/{run_id}/settle", post(runs::settle_run))
 }

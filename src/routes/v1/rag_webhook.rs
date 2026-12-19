@@ -75,6 +75,27 @@ fn webhook_secret() -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+/// Verify `X-Internal-Signature: sha256=<hex>` in constant time over SHA-256 digests.
+pub(super) fn verify_internal_signature(headers: &HeaderMap, body: &[u8]) -> bool {
+    let Some(secret) = webhook_secret() else {
+        return false;
+    };
+    let Some(given) = headers
+        .get("x-internal-signature")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .and_then(|s| s.strip_prefix("sha256="))
+        .map(|s| s.trim().to_ascii_lowercase())
+    else {
+        return false;
+    };
+    if given.len() != 64 || !given.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return false;
+    }
+    let expected = hmac_sha256_hex(secret.as_bytes(), body);
+    Sha256::digest(given.as_bytes()) == Sha256::digest(expected.as_bytes())
+}
+
 fn agent_internal_base() -> Option<String> {
     let explicit = std::env::var("AGENT_INTERNAL_BASE")
         .ok()

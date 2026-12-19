@@ -109,6 +109,27 @@ pub async fn try_consume(db: &DatabaseConnection, uid: i32, limit: i32) -> Consu
     }
 }
 
+/// 退还一轮已预占额度——原子单语句，钳在 0 以上不产生负数。
+pub async fn try_refund(db: &DatabaseConnection, uid: i32) -> bool {
+    let res = user::Entity::update_many()
+        .col_expr(
+            user::Column::ChatQuotaUsed,
+            Expr::col(user::Column::ChatQuotaUsed).sub(1),
+        )
+        .filter(user::Column::Id.eq(uid))
+        .filter(user::Column::ChatQuotaUsed.gt(0))
+        .exec(db)
+        .await;
+
+    match res {
+        Ok(r) => r.rows_affected > 0,
+        Err(e) => {
+            warn!(uid = uid, error = %e, "额度退还失败");
+            false
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
