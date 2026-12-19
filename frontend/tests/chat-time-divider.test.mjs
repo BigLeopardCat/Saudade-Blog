@@ -139,7 +139,14 @@ globalThis.fetch = async (url, opts) => {
     return { ok: true, json: async () => ({ id: 1 }) };
   }
   if (String(url).includes('/api/monitor/log')) return { ok: true, json: async () => ({}) };
-  if (String(url).includes('/api/v1/chat/stream') || String(url).includes('/api/chat/stream')) {
+  if (String(url) === '/api/v1/chat/runs') {
+    if (streamMode === 'fetch-fail') throw new TypeError('Failed to fetch');
+    return { ok: true, status: 202, json: async () => ({ created: true, run: { run_id: 'run_td_1', status: 'queued' } }) };
+  }
+  if (String(url).includes('/api/v1/chat/runs/') && String(url).endsWith('/cancel')) {
+    return { ok: true, json: async () => ({ cancelled: true }) };
+  }
+  if ((String(url).includes('/api/v1/chat/runs/') && String(url).includes('/events')) || String(url).includes('/api/v1/chat/stream') || String(url).includes('/api/chat/stream')) {
     if (streamMode === 'fetch-fail') throw new TypeError('Failed to fetch'); // 连接层失败（contentSpan 未建）
     if (streamMode === 'error-frame') {
       // agent 重启：Rust 上游断开 → 发 __ERROR__ 帧（chat.rs:546 真实格式：裸前缀 + JSON 字符串）
@@ -290,8 +297,10 @@ console.log('\n== 场景 3：storage 触发 pullHistory（60s 窗口内 → l �
   const localInputs = msgs.filter(msg => msg.dataset.mid?.startsWith('l'));
   assert(msgs.length === 52 && localInputs.length === 2, '50 条历史和两轮未确认的本地输入', msgs.length);
   assert(earlier?.querySelector('.msg-delivery')?.textContent === '已读', '服务器历史保留原轮已读状态');
-  assert(localInputs.every(msg => msg.querySelector('.msg-delivery')?.textContent === '未确认送达'),
-         '两轮失败请求各自保留未确认送达');
+  assert(localInputs[0]?.querySelector('.msg-delivery')?.textContent === '已读'
+         && localInputs[1]?.querySelector('.msg-delivery')?.textContent === '未确认送达',
+         '已受理后断流的轮次标已读，连接级失败保留未确认送达',
+         localInputs.map(msg => msg.querySelector('.msg-delivery')?.textContent));
   assert(last.dataset.mid.startsWith('l'), 'l 轮仍在', last.dataset.mid);
   assert(!(last.previousSibling && last.previousSibling.classList.contains('chat-time-divider')), 'user 上方无 TD（与 1895 间隔 <5min）');
   const tds = tdsOf();

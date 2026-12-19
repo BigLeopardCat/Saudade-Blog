@@ -86,14 +86,26 @@ globalThis.fetch = async (url, opts) => {
     if (idx >= 0) DB = DB.slice(0, idx);
     return { ok: true, json: async () => ({ success: true }) };
   }
-  if (u.includes('/api/v1/chat/stream') || u.includes('/api/chat/stream')) {
-    streamCalls++;
+  const pendingRunBodies = globalThis.__stoppedPendingRuns || (globalThis.__stoppedPendingRuns = new Map());
+  if (u === '/api/v1/chat/runs') {
     const body = JSON.parse(opts.body);
+    const runId = 'run_stopped_' + (++dbSeq);
+    pendingRunBodies.set(runId, body);
+    return { ok: true, status: 202, json: async () => ({ created: true, run: { run_id: runId, status: 'queued' } }) };
+  }
+  if (u.includes('/api/v1/chat/runs/') && u.endsWith('/cancel')) {
+    return { ok: true, json: async () => ({ cancelled: true }) };
+  }
+  if ((u.includes('/api/v1/chat/runs/') && u.includes('/events')) || u.includes('/api/v1/chat/stream') || u.includes('/api/chat/stream')) {
+    streamCalls++;
+    const runId = u.includes('/api/v1/chat/runs/') ? u.split('/api/v1/chat/runs/')[1].split('/')[0] : null;
+    const body = runId && pendingRunBodies.has(runId) ? pendingRunBodies.get(runId) : JSON.parse(opts.body);
+    if (runId) pendingRunBodies.delete(runId);
     const isResume = Boolean(body.resume_task) || body.message === '';
     seq.push(['stream', body.message, body]);
     if (!isResume) {
       dbSeq++;
-      DB = DB.concat([{ id: dbSeq, role: 'user', turn_id: body.turn_id, content: body.message, time: Date.now() }]);
+      DB = DB.concat([{ id: dbSeq, role: 'user', turn_id: body.client_turn_id || body.turn_id, content: body.message, time: Date.now() }]);
     }
     const mode = nextMode;
     nextMode = 'abortable';

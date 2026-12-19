@@ -68,7 +68,13 @@ globalThis.fetch = async (url, opts) => {
   if (String(url).includes('/api/chat/discard')) {
     return { ok: true, json: async () => ({}) };
   }
-  if (String(url).includes('/api/v1/chat/stream') || String(url).includes('/api/chat/stream')) {
+  if (String(url) === '/api/v1/chat/runs') {
+    return { ok: true, status: 202, json: async () => ({ created: true, run: { run_id: 'run_smoke_1', status: 'queued' } }) };
+  }
+  if (String(url).includes('/api/v1/chat/runs/') && String(url).endsWith('/cancel')) {
+    return { ok: true, json: async () => ({ cancelled: true }) };
+  }
+  if ((String(url).includes('/api/v1/chat/runs/') && String(url).includes('/events')) || String(url).includes('/api/v1/chat/stream') || String(url).includes('/api/chat/stream')) {
     streamCount++;
     const enc = new TextEncoder();
     let i = 0;

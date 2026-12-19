@@ -32,10 +32,48 @@ export function runtime({ respond = () => sse(frame('done', {})), clock, steerin
     Object.assign(win, { TextDecoder, TextEncoder, AbortController });
     if (clock) win.Date = clock;
     const calls = [], broadcasts = [], reports = [], settlements = [];
+    const pendingRuns = new Map();
+    let runSeq = 0;
     win.fetch = async (url, options = {}) => {
-        const request = { url, ...options, body: options.body ? JSON.parse(options.body) : undefined };
+        const u = String(url);
+        const request = { url: u, ...options, body: options.body ? JSON.parse(options.body) : undefined };
+        if (u.startsWith('/api/v1/chat/runs/') && u.includes('/events')) {
+            const runId = u.split('/api/v1/chat/runs/')[1].split('/')[0];
+            if (pendingRuns.has(runId)) {
+                const resp = pendingRuns.get(runId);
+                pendingRuns.delete(runId);
+                return resp;
+            }
+            return new Response('', { status: 502 });
+        }
+        if (u.startsWith('/api/v1/chat/runs/') && u.endsWith('/cancel')) {
+            return Response.json({ cancelled: true });
+        }
         calls.push(request);
-        return respond(request);
+        const resp = await respond(request);
+        if (u === '/api/v1/chat/runs' && resp && resp.ok) {
+            const ct = (resp.headers?.get('content-type') || '').toLowerCase();
+            if (!ct.includes('application/json')) {
+                const runId = `run_fixture_${++runSeq}`;
+                pendingRuns.set(runId, resp);
+                return Response.json({ created: true, run: { run_id: runId, status: 'queued' } }, { status: 202 });
+            }
+            const cloned = resp.clone();
+            try {
+                const data = await cloned.json();
+                const hasRunId = Boolean(data?.run?.run_id || data?.data?.run_id || data?.run_id);
+                if (!hasRunId) {
+                    const runId = `run_fixture_${++runSeq}`;
+                    pendingRuns.set(runId, resp);
+                    return Response.json({ created: true, run: { run_id: runId, status: 'queued' } }, { status: 202 });
+                }
+            } catch {
+                const runId = `run_fixture_${++runSeq}`;
+                pendingRuns.set(runId, resp);
+                return Response.json({ created: true, run: { run_id: runId, status: 'queued' } }, { status: 202 });
+            }
+        }
+        return resp;
     };
     win.__reportError = value => reports.push(value);
     if (steering) win.__waifuSteering = () => steering;
@@ -79,7 +117,14 @@ export function runtime({ respond = () => sse(frame('done', {})), clock, steerin
     stream.init();
     return { win, doc, ctx, engine, approval, calls, broadcasts, reports, settlements, browserErrors,
         async send(text = '测试') { ctx.dom.input.value = text; ctx.dom.sendBtn.click(); await this.idle(); },
-        async idle() { for (let i = 0; i < 100; i++) { await flush(); if (!ctx.state.isSending && calls.length) return; } throw new Error('Widget did not settle'); },
+        async idle() {
+            const deadline = Date.now() + 2500;
+            while (Date.now() < deadline) {
+                await new Promise(resolve => setTimeout(resolve, 10));
+                if (!ctx.state.isSending && calls.length) return;
+            }
+            throw new Error('Widget did not settle');
+        },
         async choose(value) { ctx.dom.askBtns.querySelector(`[data-ask-value="${value}"]`).click(); await flush(); },
         close() {
             win.close();

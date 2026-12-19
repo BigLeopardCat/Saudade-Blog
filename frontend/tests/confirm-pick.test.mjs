@@ -75,7 +75,7 @@ for (const accepted of [true, false]) {
 const ordinary = runtime();
 try {
     await ordinary.send('普通发言');
-    assert.equal(ordinary.calls[0].url, '/api/v1/chat/stream');
+    assert.equal(ordinary.calls[0].url, '/api/v1/chat/runs');
     assert.equal(ordinary.calls[0].body.decision, undefined);
     assert.equal(ordinary.calls[0].body.confirm_token, undefined);
 } finally { ordinary.close(); }
