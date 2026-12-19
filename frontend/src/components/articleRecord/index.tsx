@@ -43,54 +43,39 @@ const ArticleRecord = ({isDark}: ArticleRecordProps) => {
         })
     }, []);
 
-    return <div className="articleRecord">
-        <div className="articleRecordImg">
-            {githubUser && (
+    return <div className={`articleRecord${isDark ? ' is-dark' : ''}`}>
+        {githubUser && (
+            <div className="articleRecordImg">
                 <img src={`https://ghchart.rshah.org/409ba5/${githubUser}`} alt={`${githubUser} 的 GitHub 贡献图`} />
-            )}
-        </div>
-        <div className="articleRecordBox" style={{overflowY:"auto"}}>
-            <h3>最新文章</h3>
-            {newNotes.map(item => (
-                <div 
-                    className="articleRecordCard in" 
-                    key={item.key} 
-                    style={{
-                        background: isDark ? 'rgba(0,0,0,0.33)' : 'rgba(255,255,255,0.33)',
-                        cursor: 'pointer'
-                    }}
-                    onClick={() => navigate('/article/' + item.key)}
-                >
-                    <div className="post-date">
-                        <span><i className="iconfont icon-naozhong icon" style={{ fontSize: 22, display: 'inline',verticalAlign: 'middle' }}></i>
-                                         {dayjs(item.updateTime).format('YYYY-MM-DD')}</span>
-                    </div>
-                    <div className="article_cord">
-                        <h3>" {item.noteTitle} "</h3>
-                        <div style={{
-                            textAlign: "left",
-                            marginLeft: 25,
-                            marginTop: 8,
-                            marginRight: 60,
-                            textIndent: '2em',
-                            whiteSpace: "normal",
-                            maxHeight: '2.5em',
-                            lineHeight: '1.3em', /* 行高 */
-                            overflow: 'hidden',
-                            fontWeight: 500,
-                            textOverflow: 'ellipsis'
-                        }}>
-                            <p>{item.description}</p>
+            </div>
+        )}
+        <div className="articleRecordBox">
+            <h3 className="articleRecordHeading">最新文章</h3>
+            <div className="articleRecordList">
+                {newNotes.map(item => (
+                    <div
+                        className="articleRecordCard in"
+                        key={item.key}
+                        onClick={() => navigate('/article/' + item.key)}
+                    >
+                        <div className="articleRecordTop">
+                            <h4 className="articleRecordTitle" title={item.noteTitle}>{item.noteTitle}</h4>
+                            <div className="post-date">
+                                <i className="iconfont icon-naozhong icon" aria-hidden="true"></i>
+                                <span>{dayjs(item.updateTime).format('YYYY-MM-DD')}</span>
+                            </div>
                         </div>
-
+                        {item.description && (
+                            <p className="articleRecordDesc">{item.description}</p>
+                        )}
                         <div className="tags">
-                            <Space size={[0, 8]} wrap>
-                            {renderNoteTags(item.noteTags,tagList,item.noteTagRefs)}
+                            <Space size={[6, 6]} wrap>
+                                {renderNoteTags(item.noteTags, tagList, item.noteTagRefs)}
                             </Space>
                         </div>
                     </div>
-                </div>
-            ))}
+                ))}
+            </div>
         </div>
     </div>
 }

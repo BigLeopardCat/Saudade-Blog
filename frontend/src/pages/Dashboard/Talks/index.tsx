@@ -161,18 +161,20 @@ const Comments = () => {
             <div className="action">
                 <NewButton onClick={showModal}/>
                 <div style={{ display: "flex", flexDirection: 'row', alignItems: 'center' }}>
-                    <h2> <i className="iconfont icon-pinglun4" style={{ fontWeight: '100', fontSize: 50, color: 'var(--washi-sky, #8fd3ea)' }} /> 说说  </h2>
+                    <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <i className="iconfont icon-pinglun4" style={{ fontWeight: '100', fontSize: 34, color: 'var(--washi-sky, #8fd3ea)' }} /> 说说
+                    </h2>
                 </div>
-                <SearchButton style={{marginLeft: '50px'}}/>
+                <SearchButton />
             </div>
             <Row gutter={16} className="talkGrid" style={{ display: 'grid',
-                gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
-                gridGap: 30 }}>
+                gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
+                gap: 18 }}>
                 {talks.map((talk:Talk) => (
-                    <Col key={talk.talkKey}>
+                    <Col key={talk.talkKey} style={{ maxWidth: '100%' }}>
                         <Card
                             hoverable
-                            style={{ width: 300, marginTop: 25 ,fontWeight:600}}
+                            style={{ width: '100%', fontWeight: 600 }}
                             className='talkCard'
                             actions={[
                                 <EditOutlined key="edit" onClick={()=>change_comment(talk)}/>,

@@ -51,17 +51,27 @@
     &.talk-hit
       animation: talkHit 1.8s ease-out
     position: relative
-    width: 90%
-    max-width: 400px
-    padding: 20px
-    margin-bottom: 10px
+    width: min(560px, 88vw)
+    padding: 18px 20px
+    margin-bottom: 14px
     background-color: var(--washi-paper-2, #fff6fa)
+    border: 1px solid var(--washi-line-2, rgba(198, 152, 192, 0.28))
     color: var(--font-title-color)
-    color: var(--font-title-color)
-    color: var(--font-title-color)
-    transition: 0.3s
-    @media only screen and (max-width: 800px)
-      max-width: 300px
+    transition: 0.25s
+    @media only screen and (max-width: 768px)
+      width: min(560px, 92vw)
+      padding: 14px 16px
+      &:before,
+      &:after
+        display: none
+      .talkTime
+        position: static
+        transform: none
+        margin-bottom: 8px
+        font-size: 12px
+        .talkTime-year,
+        .talkTime-day
+          font-size: 13px
     &:before
       content: ""
       position: absolute

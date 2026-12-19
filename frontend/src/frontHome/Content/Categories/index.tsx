@@ -61,29 +61,28 @@ const CategoryResource = ({id, categoryTitle}: {id: string, categoryTitle?: stri
             {categoryTitle && !loading && !failed && articleList.length === 0 && <p>{tr("这个分类还没有公开文章。")}</p>}
             <ul className='ArticleList'>
                 {articleList.map((item: NoteType,index) =>
-                    <motion.div
+                    <motion.li
                         key={item.noteKey}
-                        initial={{ opacity: 0, y: -20 }}
+                        initial={{ opacity: 0, y: -14 }}
                         animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.1, delay: Math.min(index, 6) * 0.06 ,ease: "linear"}}
-                        className="article"
+                        transition={{ duration: 0.14, delay: Math.min(index, 6) * 0.05, ease: "easeOut" }}
+                        className="categoryCardItem"
                         onClick={() => navigate(`/article/${item.noteKey}`)}
                     >
-                    <li>
                         <AssetImage pending={<SweepLoading/>} alt={item.noteTitle} src={item.cover}/>
                         <div className='article'>
                             <div className="articleTop">
-                                <h2>{item.noteTitle}</h2>
-                                {item.isTop===1&&<span><i
-                                    className="iconfont icon-tuding" style={{fontSize: 23,color:'var(--washi-pink-deep)'}}></i></span>}
+                                <h2 title={item.noteTitle}>{item.noteTitle}</h2>
+                                {item.isTop===1&&<span className="articlePin"><i
+                                    className="iconfont icon-tuding" style={{fontSize: 20,color:'var(--washi-pink-deep)'}}></i></span>}
                             </div>
-                            <p>{item.description}</p>
-                            <div className='articleFooter'><span style={{fontSize:13,color:'var(--font-p-color)'}} className='post-date'><i className="iconfont icon-naozhong icon" style={{fontSize: 22, display: 'inline',verticalAlign: 'sub'}}></i>{tr("发布于")} {dayjs(item.updateTime).format('YYYY-MM-DD')}</span>
-                                <span style={{color:'var(--washi-pink-deep)',float:'right'}}>{tr("阅读全文→")}</span>
+                            {item.description && <p className="articleDesc">{item.description}</p>}
+                            <div className='articleFooter'>
+                                <span className='post-date'><i className="iconfont icon-naozhong icon" aria-hidden="true"></i>{tr("发布于")} {dayjs(item.updateTime).format('YYYY-MM-DD')}</span>
+                                <span className='readMore'>{tr("阅读全文→")}</span>
                             </div>
                         </div>
-                    </li>
-                </motion.div>)}
+                    </motion.li>)}
             </ul>
         </div>
     );
