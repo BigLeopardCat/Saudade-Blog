@@ -5,23 +5,18 @@
 [English](README.md) · **简体中文**
 
 [![构建与检查](https://github.com/BigLeopardCat/Saudade-Blog/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/BigLeopardCat/Saudade-Blog/actions/workflows/deploy.yml)
-[![最新发行版](https://img.shields.io/github/v/release/BigLeopardCat/Saudade-Blog?label=release&color=2563EB)](https://github.com/BigLeopardCat/Saudade-Blog/releases/latest)
-[![Rust 1.92+](https://img.shields.io/badge/Rust-1.92%2B-CE422B?style=flat&logo=rust&logoColor=white)](Cargo.toml)
-[![React 19 + Vite](https://img.shields.io/badge/React_19-Vite-61DAFB?style=flat&logo=react&logoColor=111827)](frontend/package.json)
-[![代码许可: GPL-2.0-or-later](https://img.shields.io/badge/code-GPL--2.0%2B-64748B?style=flat)](LICENSE)
+[![Rust 1.92+ / React 19](https://img.shields.io/badge/Rust_1.92%2B-React_19-CE422B?style=flat&logo=rust&logoColor=white)](Cargo.toml)
+[![代码许可: GPL-2.0+](https://img.shields.io/badge/license-GPL--2.0%2B-64748B?style=flat)](LICENSE)
 
-[![在线演示](https://img.shields.io/badge/-%E5%9C%A8%E7%BA%BF%E6%BC%94%E7%A4%BA-7C3AED?style=for-the-badge)](https://saudade.site/)
-[![项目文档](https://img.shields.io/badge/-%E9%A1%B9%E7%9B%AE%E6%96%87%E6%A1%A3-4F46E5?style=for-the-badge)](docs/README.md)
-[![Wiki 教程](https://img.shields.io/badge/-Wiki_%E6%95%99%E7%A8%8B-0D9488?style=for-the-badge)](https://github.com/BigLeopardCat/Saudade-Blog/wiki)
-[![工程案例](https://img.shields.io/badge/-%E5%B7%A5%E7%A8%8B%E6%A1%88%E4%BE%8B-475569?style=for-the-badge)](docs/engineering-cases.md)
+[在线演示](https://saudade.site/) · [项目文档](docs/README.md) · [工程案例](docs/engineering-cases.md) · [Wiki 教程](https://github.com/BigLeopardCat/Saudade-Blog/wiki)
 
 </div>
 
-面向单机长期稳定运行的开源个人博客与内容管理平台，覆盖版本化写作发布、动态 SEO/GEO 索引、图床相册管理、站内互动，并可选接入 **LangGraph v2** 智能助手与 DBOS 后台巡检。
+面向单机长期稳定运行的开源个人博客与内容管理平台，覆盖版本化写作发布、数据库单源动态 SEO/GEO、公开读缓存、图床相册管理、站内互动，并可选接入 **LangGraph v2.1** 智能助手与 OAuth 2.1 MCP 运营工作流。
 
-后端采用 **Rust / Axum / SeaORM / PostgreSQL**，前端采用 **React / TypeScript / Vite / Ant Design**。业务数据、账号权限与数据库事务完全归属博客宿主；模型推理、Hybrid RAG 检索、定时巡检与 Live2D 看板娘组件由独立仓库 [Saudade Blog Agent](https://github.com/BigLeopardCat/saudade-blog-agent) 提供。
+后端采用 **Rust / Axum / SeaORM / PostgreSQL**，前端采用 **React / TypeScript / Vite / Ant Design**。业务数据、账号权限与数据库事务完全归属博客宿主；异步 Run 运行时、Hybrid RAG、MCP Server、DBOS 定时巡检与 Live2D 看板娘组件由独立仓库 [Saudade Blog Agent](https://github.com/BigLeopardCat/saudade-blog-agent) 提供。
 
-> **开源配置隔离**：站点文案（`VITE_SITE_*`、`SITE_*`）、域名与密钥均在构建或部署期通过环境变量注入，源码零个人硬编码；任意 Fork 与 PR CI 均以中立开源默认配置干净构建。
+> **运行时单一事实源**：站点全称、简介与署名统一存于 PostgreSQL（`web_info`），请求期动态注入 `index.html`、`/rss.xml` 与 `/llms.txt`（后台保存即时生效，无需重编前端；`SITE_*` / `VITE_SITE_*` 仅作回退），源码零个人硬编码。
 
 ---
 
@@ -48,11 +43,11 @@
 | 领域 | 能力说明 |
 | --- | --- |
 | **写作与分类体系** | Markdown 编辑器、草稿/发布版本保护、封面焦点裁剪、分类及主/子二级标签 |
-| **动态 SEO 与 GEO** | 直连 PostgreSQL 动态生成 `/rss.xml`、`/llms.txt` 索引与 `/article/{id}.md` 原文；内置 Schema.org JSON-LD（`WebSite` / `Blog` / `BlogPosting`）、Open Graph 与动态 `robots.txt` |
+| **动态 SEO 与 GEO** | 请求期由 PostgreSQL `web_info` 动态注入 `index.html` 元信息与 JSON 引导（`GET /_site/index.html`，后台修改即时生效）、规范 `Link` 响应头、`/rss.xml`、`/llms.txt`、`/article/{id}.md` 与 Schema.org JSON-LD |
 | **图床与相册管理** | 本地持久化存储或可选 Cloudflare R2、多级相册目录、引用栅栏防误删、两阶段审阅 AI 生图 |
-| **阅读与社区互动** | 站内检索、文章评论、河灯留言板、全站公告、读者账号、站内通知与私信 |
-| **可选 Agent v2 协同** | 统一 `/api/v1/*` BFF、分作用域委托令牌（`Scope::Tools` / `Scope::Background`）、三级 HITL SSE 代理、HMAC RAG 增量同步与 DBOS 定时任务面板 |
-| **运维与交付保障** | 固定源码 CI 构建、预构建 Docker/原生包、独立最小权限服务账号、标准 `Idempotency-Key` 幂等与备份恢复演练 |
+| **阅读与社区互动** | 站内检索、文章评论（含管理员直复）、河灯留言板、说说动态、全站公告、读者账号、站内通知与私信 |
+| **可选 Agent v2.1 协同** | 统一 `/api/v1/*` BFF、异步 `/api/v1/chat/runs*` 可续传 SSE 网关、Outbox `/api/v1/internal/events` 增量索引源、分作用域委托与 MCP 令牌签发、DBOS 定时任务面板 |
+| **性能与交付保障** | `/api/public/*` 弱 ETag `304 Not Modified` 缓存、图表与 Mermaid 按需分包、路由快照契约测试、独立最小权限服务账号与标准 `Idempotency-Key` 幂等 |
 
 核心博客可**零 AI 依赖独立运行**；Agent、R2 图床、AI 审核、生图、DBOS 定时任务与 IoT 设备均为按需开关。
 
@@ -74,7 +69,7 @@ flowchart LR
 
 - **单跳聚合读**：`/api/v1/public/{articles,site-overview}`、`/api/v1/me/{inbox,activity}` 以及 `/api/v1/admin/{overview,diagnostics,reports,articles,gallery,moderation,accounts,todos,announcements}`。
 - **标准幂等与引用安全**：全部写接口由 [0042_api_idempotency.sql](scripts/migration/pg/0042_api_idempotency.sql) 与 `Idempotency-Key` 去重保护，结合 RBAC、分作用域委托白名单（`src/auth_jwt/delegation/permissions.rs`）与图库引用栅栏防误删。
-- **精简 SSE 与 RAG Webhook**：`/api/v1/chat/{stream,approval}` 直接透传 LangGraph v2 原生流式与三级 HITL 事件；公开文章变更实时推送 HMAC-SHA256 签名事件触发 Agent 增量索引刷新。
+- **异步 Run 流式与 Outbox 事件**：`/api/v1/chat/runs*` 透传 ADR-0041 异步 Run 生命周期（`202 Accepted`、`Last-Event-ID` 续传、取消与审批恢复）并经 `/api/v1/internal/runs/{id}/settle` 终态落库；公开文章变更写入 Outbox 事件（`/api/v1/internal/events`）驱动 Agent 增量更新 `pgvector`。
 - **8 项跨仓 E2E 契约门禁**：每次 CI 都在临时 PostgreSQL 16 中联动编译主站与 Agent，端到端验证聊天落库、HITL 批准/拒绝、RBAC、幂等重放与 409 冲突、并发背压、RAG Webhook、草稿创作编辑与图库引用保护。
 
 ---

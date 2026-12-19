@@ -5,23 +5,18 @@
 **English** · [简体中文](README.zh-CN.md)
 
 [![Build and checks](https://github.com/BigLeopardCat/Saudade-Blog/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/BigLeopardCat/Saudade-Blog/actions/workflows/deploy.yml)
-[![Latest release](https://img.shields.io/github/v/release/BigLeopardCat/Saudade-Blog?label=release&color=2563EB)](https://github.com/BigLeopardCat/Saudade-Blog/releases/latest)
-[![Rust 1.92+](https://img.shields.io/badge/Rust-1.92%2B-CE422B?style=flat&logo=rust&logoColor=white)](Cargo.toml)
-[![React 19 + Vite](https://img.shields.io/badge/React_19-Vite-61DAFB?style=flat&logo=react&logoColor=111827)](frontend/package.json)
-[![Code license: GPL-2.0-or-later](https://img.shields.io/badge/code-GPL--2.0%2B-64748B?style=flat)](LICENSE)
+[![Rust 1.92+ / React 19](https://img.shields.io/badge/Rust_1.92%2B-React_19-CE422B?style=flat&logo=rust&logoColor=white)](Cargo.toml)
+[![License: GPL-2.0+](https://img.shields.io/badge/license-GPL--2.0%2B-64748B?style=flat)](LICENSE)
 
-[![Live demo](https://img.shields.io/badge/-Live_demo-7C3AED?style=for-the-badge)](https://saudade.site/)
-[![Documentation](https://img.shields.io/badge/-Documentation-4F46E5?style=for-the-badge)](docs/en/README.md)
-[![Wiki tutorials](https://img.shields.io/badge/-Wiki_Tutorials-0D9488?style=for-the-badge)](https://github.com/BigLeopardCat/Saudade-Blog/wiki)
-[![Engineering cases](https://img.shields.io/badge/-Engineering_cases-475569?style=for-the-badge)](docs/en/engineering-cases.md)
+[Live Demo](https://saudade.site/) · [Documentation](docs/en/README.md) · [Engineering Cases](docs/en/engineering-cases.md) · [Wiki](https://github.com/BigLeopardCat/Saudade-Blog/wiki)
 
 </div>
 
-A self-hosted personal blog and content platform built for single-host production reliability — combining version-aware publishing, media & album management, dynamic SEO/GEO feeds, reader interactions, and optional **LangGraph v2** agent workflows.
+A self-hosted personal blog and content platform built for single-host production reliability — combining version-aware publishing, media & album management, database-backed dynamic SEO/GEO, public read caching, reader interactions, and optional **LangGraph v2.1** agent & MCP workflows.
 
-The backend uses **Rust / Axum / SeaORM / PostgreSQL**; the frontend uses **React / TypeScript / Vite / Ant Design**. The blog owns all business data, authentication, RBAC, and database transactions; the separate [Saudade Blog Agent](https://github.com/BigLeopardCat/saudade-blog-agent) supplies model execution, Hybrid RAG, DBOS background scheduling, and the Live2D chat widget.
+The backend uses **Rust / Axum / SeaORM / PostgreSQL**; the frontend uses **React / TypeScript / Vite / Ant Design**. The blog owns all business data, authentication, RBAC, and database transactions; the companion [Saudade Blog Agent](https://github.com/BigLeopardCat/saudade-blog-agent) supplies the async Run runtime, Hybrid RAG, OAuth 2.1 MCP server, DBOS background scheduling, and Live2D chat widget.
 
-> **Open-source isolation**: All site-specific branding (`VITE_SITE_*`, `SITE_*`), domains, and credentials are injected strictly at build/runtime via environment variables — never hardcoded in source, so forks and contributor PRs build cleanly with neutral defaults.
+> **Runtime single source of truth**: Site title, description, and author live in PostgreSQL (`web_info`) and are injected dynamically into `index.html`, `/rss.xml`, and `/llms.txt` at request time (with `SITE_*` / `VITE_SITE_*` fallbacks), keeping source code free of hardcoded branding.
 
 ---
 
@@ -48,11 +43,11 @@ Use suggested prompts to explore the site or read articles together. Signed-in r
 | Area | Highlights |
 | --- | --- |
 | **Publishing & Taxonomy** | Markdown editor, version-aware drafts/publish flows, cover focal cropping, categories, and two-level tags |
-| **Dynamic SEO & GEO** | PostgreSQL-backed `/rss.xml`, `/llms.txt` index, `/article/{id}.md` raw Markdown endpoints, Schema.org JSON-LD (`WebSite` / `Blog` / `BlogPosting`), Open Graph, and dynamic `robots.txt` |
+| **Dynamic SEO & GEO** | Runtime DB-backed `index.html` metadata & JSON bootstrap (`GET /_site/index.html`, editable in Dashboard without rebuilds), canonical `Link` headers, `/rss.xml`, `/llms.txt`, `/article/{id}.md`, and Schema.org JSON-LD |
 | **Media & Gallery** | Local persistent storage or optional Cloudflare R2, nested folders, reference-fenced safe deletion, and two-stage approved AI image generation |
-| **Reading & Community** | Full-text search, comments, guestbook (River Board), announcements, reader accounts, notifications, and private messages |
-| **Optional Agent v2** | Unified `/api/v1/*` BFF, scoped delegation tokens (`Scope::Tools` / `Scope::Background`), 3-tier HITL SSE proxy, HMAC RAG webhooks, and live DBOS schedule controls |
-| **Operations & Security** | Reproducible CI releases, prebuilt Docker/native bundles, isolated service accounts, `Idempotency-Key` deduplication, and automated backup/recovery drills |
+| **Reading & Community** | Full-text search, comments (with admin reply), guestbook (River Board), talks, announcements, reader accounts, notifications, and private messages |
+| **Optional Agent v2.1** | Unified `/api/v1/*` BFF, async `/api/v1/chat/runs*` resumable SSE gateway, Outbox `/api/v1/internal/events` for incremental `pgvector` RAG, scoped delegation & MCP minting, and DBOS schedule controls |
+| **Performance & Ops** | Weak-ETag `304 Not Modified` public read cache, lazy-split charts & Mermaid bundles, route-inventory contract tests, isolated service accounts, and `Idempotency-Key` deduplication |
 
 The core blog runs standalone with zero AI dependencies. Agent, R2, moderation, image generation, DBOS scheduling, and IoT are strictly opt-in.
 
@@ -74,7 +69,7 @@ The Rust backend exposes a consistent REST & SSE surface shared by the web app a
 
 - **Aggregated single-hop reads**: `/api/v1/public/{articles,site-overview}`, `/api/v1/me/{inbox,activity}`, and `/api/v1/admin/{overview,diagnostics,reports,articles,gallery,moderation,accounts,todos,announcements}`.
 - **Idempotent writes & transactional safety**: All `/api/v1/*` writes enforce `Idempotency-Key` deduplication ([0042_api_idempotency.sql](scripts/migration/pg/0042_api_idempotency.sql)), RBAC, scoped delegation checks (`src/auth_jwt/delegation/permissions.rs`), and reference-fenced gallery deletion.
-- **Native SSE & RAG webhooks**: `/api/v1/chat/{stream,approval}` proxy LangGraph v2 SSE streams and HITL resume flows; public article mutations emit HMAC-SHA256 webhooks for sub-second RAG refresh.
+- **Async Run SSE & Outbox events**: `/api/v1/chat/runs*` proxy the ADR-0041 decoupled Run lifecycle (`202 Accepted`, `Last-Event-ID` replay, `/cancel`, `/resume`) and settle completed turns via `/api/v1/internal/runs/{id}/settle`; public article changes emit Outbox events (`/api/v1/internal/events`) for incremental `pgvector` indexing.
 - **8-contract cross-repo E2E gate**: Every CI run builds both services against disposable PostgreSQL 16 and verifies chat streaming, HITL approve/reject, RBAC, idempotency replay/409, concurrency backpressure, RAG HMAC webhooks, article draft/edit, and gallery reference protection.
 
 ---
