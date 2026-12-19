@@ -89,6 +89,7 @@ async fn ensure_settlement_table(db: &DatabaseConnection) -> Result<(), sea_orm:
 
 #[derive(Deserialize)]
 pub struct CreateChatRunRequest {
+    #[serde(default)]
     pub message: String,
     #[serde(default)]
     pub conversation_id: Option<i32>,
@@ -239,7 +240,11 @@ pub async fn create_run(
         Err(resp) => return *resp,
     };
     let text = req.message.trim().to_owned();
-    if text.is_empty() {
+    let images = match super::chat::validate_chat_images(req.images.as_deref()) {
+        Ok(imgs) => imgs,
+        Err(msg) => return envelope::err(StatusCode::BAD_REQUEST, "invalid_images", msg),
+    };
+    if text.is_empty() && images.is_empty() {
         return envelope::err(StatusCode::BAD_REQUEST, "empty_message", "消息内容不能为空");
     }
 
@@ -286,10 +291,13 @@ pub async fn create_run(
 
     let thread_id = format!("u{}:c{}", actor.id, conversation_id);
     let url = format!("{}/v1/threads/{}/runs", agent_base_url(), thread_id);
+    let page_context = super::chat::sanitize_page_context(req.page_context);
+    let chat_quota = super::chat::build_quota_fact(&actor, reserved_quota);
     let mut upstream_body = serde_json::json!({
         "message": text,
-        "page_context": req.page_context,
-        "images": req.images,
+        "page_context": page_context,
+        "chat_quota": chat_quota,
+        "images": if images.is_empty() { None } else { Some(images) },
     });
     if let Some(turn_id) = req.client_turn_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         upstream_body["client_turn_id"] = serde_json::Value::String(turn_id.to_owned());

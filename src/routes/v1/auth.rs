@@ -16,6 +16,7 @@ pub struct Actor {
     pub id: i32,
     pub role: String,
     pub token_version: i32,
+    pub chat_quota_used: i32,
 }
 
 /// Return current `+08:00` local wall-clock time matching all database timestamp columns.
@@ -70,6 +71,7 @@ pub async fn require_user(
         id: row.id,
         role: row.role,
         token_version: row.token_version,
+        chat_quota_used: row.chat_quota_used,
     })
 }
 

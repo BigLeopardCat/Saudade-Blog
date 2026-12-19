@@ -70,13 +70,17 @@ impl WeatherSnapshot {
     }
 }
 
+pub fn parse_value(raw: serde_json::Value) -> Option<WeatherSnapshot> {
+    serde_json::from_value::<WeatherSnapshot>(raw)
+        .ok()
+        .filter(WeatherSnapshot::valid)
+}
+
 pub fn optional<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<WeatherSnapshot>, D::Error> {
     let raw = serde_json::Value::deserialize(deserializer)?;
-    Ok(serde_json::from_value::<WeatherSnapshot>(raw)
-        .ok()
-        .filter(WeatherSnapshot::valid))
+    Ok(parse_value(raw))
 }
 
 #[cfg(test)]

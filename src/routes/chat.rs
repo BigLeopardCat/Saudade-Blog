@@ -3,7 +3,7 @@ pub use task_manager::{
     cancel as cancel_task_handler, cancel_schedule as cancel_schedule_handler,
     list as tasks_handler, service_status,
 };
-mod weather;
+pub(crate) mod weather;
 pub use weather::WeatherSnapshot;
 mod context;
 mod execution_history;

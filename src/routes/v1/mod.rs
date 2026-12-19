@@ -104,11 +104,17 @@ pub fn router() -> Router<Arc<AppState>> {
         // Internal RAG incremental export & unified domain_event outbox feed
         .route("/api/v1/internal/rag/articles", get(rag_webhook::export_incremental))
         .route("/api/v1/internal/events", get(domain_events::list_events))
-        // Simplified v2 SSE chat & HITL approval proxy (legacy compatibility)
-        .route("/api/v1/chat/stream", post(chat::chat_stream))
+        // Simplified v2 SSE chat & HITL approval proxy (8 MiB body limit for inline images)
+        .route(
+            "/api/v1/chat/stream",
+            post(chat::chat_stream).layer(chat::body_limit_layer()),
+        )
         .route("/api/v1/chat/approval", post(chat::chat_approval))
         // ADR-0041 Agent-side Run thin gateway & idempotent settlement callback
-        .route("/api/v1/chat/runs", post(runs::create_run))
+        .route(
+            "/api/v1/chat/runs",
+            post(runs::create_run).layer(chat::body_limit_layer()),
+        )
         .route("/api/v1/chat/runs/{run_id}", get(runs::get_run))
         .route("/api/v1/chat/runs/{run_id}/events", get(runs::stream_run_events))
         .route("/api/v1/chat/runs/{run_id}/cancel", post(runs::cancel_run))
