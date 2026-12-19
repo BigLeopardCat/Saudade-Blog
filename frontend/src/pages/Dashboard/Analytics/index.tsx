@@ -1,5 +1,4 @@
-import {Line} from '@ant-design/plots';
-import React, {useCallback, useEffect, useState} from "react";
+import React, {Suspense, lazy, useCallback, useEffect, useState} from "react";
 import {Button, Card, Collapse, Empty, Segmented, Spin, Statistic, Table, Tag, Tabs} from "antd";
 import type {TabsProps} from "antd";
 import type {ColumnsType} from 'antd/es/table';
@@ -22,6 +21,7 @@ import {useIsDarkMode} from "../../../theme";
 
 // 规范化 react-countup 的 CommonJS 默认导出。
 const CountUp = cjsDefault(CountUpDefault)
+const TrendChart = lazy(() => import('./TrendChart'))
 
 /** 后端字段逐个过一道类型闸。`GET` 回来的是运行时数据，直接 `.map()`
  *  会在形状不对时把整棵子树炸掉（后台页面宁可少渲染一块，也不能白屏）。 */
@@ -174,17 +174,6 @@ const NoteData = () => {
         {date: d.date, type: '收藏量', value: num(d.favorites)},
         {date: d.date, type: '讨论量', value: num(d.comments)},
     ])
-    const trendConfig = {
-        data: trendData,
-        xField: 'date',
-        yField: 'value',
-        colorField: 'type',
-        theme: isDarkMode ? {type: 'classicDark'} : {type: 'classic'},
-        height: 360,
-        smooth: true,
-        // 30 个日期横着排会糊成一片，只留「月-日」
-        axis: {x: {labelFormatter: (v: string) => String(v).slice(5)}},
-    }
 
     return (
         <div className="akPane">
@@ -238,7 +227,11 @@ const NoteData = () => {
                         <div className="akChart">
                             {trendData.length === 0
                                 ? <Empty description="还没有数据" image={Empty.PRESENTED_IMAGE_SIMPLE}/>
-                                : <Line {...trendConfig} />}
+                                : (
+                                    <Suspense fallback={<div className="akLoading"><Spin/></div>}>
+                                        <TrendChart data={trendData} isDarkMode={isDarkMode}/>
+                                    </Suspense>
+                                )}
                         </div>
                     </div>
 

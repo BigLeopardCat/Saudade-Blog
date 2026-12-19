@@ -1,6 +1,6 @@
 import {t as tr, useLocale} from '../../../i18n';
 import './index.sass'
-import {useEffect, useState, useRef} from "react";
+import {useEffect, useMemo, useState, useRef} from "react";
 import {useParams} from "react-router-dom";
 import {NoteType} from "../../../interface/NoteType";
 import { motion } from 'framer-motion';
@@ -35,7 +35,7 @@ import breaks from "@bytemd/plugin-breaks";
 import frontmatter from "@bytemd/plugin-frontmatter";
 import gemoji from "@bytemd/plugin-gemoji";
 import highlight from "@bytemd/plugin-highlight";
-import mermaid from '@bytemd/plugin-mermaid'
+import type { BytemdPlugin } from "bytemd";
 import { MERMAID_CONFIG } from '../../../utils/mermaidTheme'
 import math from "@bytemd/plugin-math";
 import { initZoomDelegation } from "./zoomOverlay";
@@ -82,17 +82,18 @@ const releaseTodayRead = (noteId: string) => {
     } catch { /* Local persistence is optional. */ }
 };
 
-const plugins = [
+const BASE_PLUGINS: BytemdPlugin[] = [
     gfm({ singleTilde: false }),
     breaks(),
     frontmatter(),
     gemoji(),
     highlight(),
-    // The article and chat renderer share Mermaid configuration.
-    mermaid(MERMAID_CONFIG),
     math(),
     bytemdStickers
 ]
+
+let cachedMermaidPlugin: BytemdPlugin | null = null
+const MERMAID_FENCE_RE = /```[\t ]*mermaid\b/i
 
 const ArticleNotFound = ({id}: {id: string}) => (
     <div role="status" style={{minHeight:'70vh',display:'flex',flexDirection:'column',
@@ -115,6 +116,22 @@ const ArticleResource = ({id}: {id: string}) => {
     const [loadError, setLoadError] = useState(false)
     const [isLoading, setLoading] = useState(!cachedInitial)
     const [article, setArticle] = useState<NoteType|null>(cachedInitial)
+    const [mermaidPlugin, setMermaidPlugin] = useState<BytemdPlugin | null>(() => cachedMermaidPlugin)
+    const needsMermaid = MERMAID_FENCE_RE.test(article?.noteContent || '')
+    useEffect(() => {
+        if (!needsMermaid || mermaidPlugin) return
+        let cancelled = false
+        void import('@bytemd/plugin-mermaid').then((mod) => {
+            const loaded = mod.default(MERMAID_CONFIG)
+            cachedMermaidPlugin = loaded
+            if (!cancelled) setMermaidPlugin(loaded)
+        }).catch(() => { /* Keep base markdown rendering if diagram engine fails to load. */ })
+        return () => { cancelled = true }
+    }, [needsMermaid, mermaidPlugin])
+    const plugins = useMemo(
+        () => (needsMermaid && mermaidPlugin ? [...BASE_PLUGINS, mermaidPlugin] : BASE_PLUGINS),
+        [needsMermaid, mermaidPlugin],
+    )
     const [notFound, setNotFound] = useState(false)
     const [favBusy, setFavBusy] = useState(false)
     const faved = useFavoriteState(Number(id))

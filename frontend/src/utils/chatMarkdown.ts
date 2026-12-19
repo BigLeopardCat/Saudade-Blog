@@ -21,7 +21,6 @@ import gfm from 'remark-gfm'
 import breaks from 'remark-breaks'
 import gemoji from 'remark-gemoji'
 import math from 'remark-math'
-import mermaid from '@bytemd/plugin-mermaid'
 import { MERMAID_CONFIG } from './mermaidTheme'
 import { remarkStickers } from './stickers'
 import { remarkMathElements } from './remarkMathElements'
@@ -49,13 +48,24 @@ const processor = unified()
   .use(rehypeSanitize, schema)
   .use(rehypeStringify)
 
-// 插件声明的入参是完整 BytemdViewerContext（含 file），但实现只解构 markdownBody
-//（@bytemd/plugin-mermaid dist 里 viewerEffect({ markdownBody })）⇒ 按实际使用面收窄签名，
-// 不伪造一个 file 去迎合类型
-// 配色走 `utils/mermaidTheme.ts` 那一份（**必须**与文章页传同一个值：mermaid 是全局单例，
-// 谁先渲染谁定调）。裸 `mermaid()` 会让对话框里的图和文章页不同款。
-const mermaidViewerEffect = mermaid(MERMAID_CONFIG).viewerEffect as
-  ((ctx: { markdownBody: HTMLElement }) => void) | undefined
+type MermaidEffect = (ctx: { markdownBody: HTMLElement }) => void
+let cachedMermaidEffect: MermaidEffect | null = null
+let mermaidLoadPromise: Promise<MermaidEffect | null> | null = null
+
+const loadMermaidEffect = (): Promise<MermaidEffect | null> => {
+  if (cachedMermaidEffect) return Promise.resolve(cachedMermaidEffect)
+  if (!mermaidLoadPromise) {
+    mermaidLoadPromise = import('@bytemd/plugin-mermaid')
+      .then((mod) => {
+        const plugin = mod.default
+        const effect = plugin(MERMAID_CONFIG).viewerEffect as MermaidEffect | undefined
+        cachedMermaidEffect = effect ?? null
+        return cachedMermaidEffect
+      })
+      .catch(() => null)
+  }
+  return mermaidLoadPromise
+}
 
 /** HTML 转义（只给下面那条回退路径用）。
  *
@@ -218,9 +228,13 @@ export const enhanceChatContent = (root: HTMLElement): void => {
   try {
     decorateColorSwatches(root)
   } catch { /* 装饰失败不影响正文 */ }
-  try {
-    mermaidViewerEffect?.({ markdownBody: root })
-  } catch { /* Mermaid 单图失败不影响正文 */ }
+  if (root.querySelector('pre>code.language-mermaid')) {
+    void loadMermaidEffect().then((effect) => {
+      try {
+        effect?.({ markdownBody: root })
+      } catch { /* Mermaid 单图失败不影响正文 */ }
+    })
+  }
   // 代码高亮
   if (root.querySelector('pre>code')) {
     import('highlight.js').then((m) => {

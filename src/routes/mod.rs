@@ -433,6 +433,7 @@ pub fn create_router(state: AppState) -> Router {
     let app = public_routes
         .merge(protected_routes)
         .merge(v1::router())
+        .layer(middleware::from_fn(crate::middleware::public_read_cache))
         .layer(middleware::from_fn(crate::auth_jwt::delegation::boundary))
         .layer(cors)
         .with_state(state_arc);
