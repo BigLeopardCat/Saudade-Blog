@@ -736,6 +736,121 @@ async fn notify_approved_comments<C: sea_orm::ConnectionTrait>(
 }
 
 #[derive(Deserialize, Serialize)]
+pub struct AdminCommentReplyBody {
+    pub content: String,
+}
+
+#[derive(Serialize)]
+pub struct AdminCommentReplyResult {
+    pub id: i32,
+    pub note_id: i32,
+    pub parent_id: i32,
+    pub root_id: i32,
+    pub url: String,
+}
+
+/// `POST /api/v1/admin/comments/{id}/reply`
+pub async fn reply_comment(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(comment_id): Path<i32>,
+    Json(body): Json<AdminCommentReplyBody>,
+) -> Response {
+    let actor = match require_admin(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    if comment_id <= 0 {
+        return envelope::err(StatusCode::BAD_REQUEST, "invalid_comment_id", "评论编号无效");
+    }
+    let content = body.content.trim().to_owned();
+    if content.is_empty() || content.chars().count() > 300 || content.contains('\0') {
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "invalid_reply",
+            "回复正文不能为空，且不能超过 300 字",
+        );
+    }
+    let key = match parse_key(&headers) {
+        Ok(k) => k,
+        Err(resp) => return *resp,
+    };
+    let ctx = key.map(|k| IdempotencyContext {
+        actor_id: actor.id,
+        method: "POST",
+        path: format!("/api/v1/admin/comments/{comment_id}/reply"),
+        key: k,
+        request_hash: hash_payload(&body),
+    });
+    let db = &state.db;
+    run_idempotent(&state.db, ctx, || async move {
+        let Some(parent) = note_comment::Entity::find_by_id(comment_id)
+            .filter(note_comment::Column::IsDeleted.eq(0))
+            .one(db)
+            .await
+            .map_err(|e| envelope::db_err("v1_reply_find_comment", &e))?
+        else {
+            return Err(envelope::err(
+                StatusCode::NOT_FOUND,
+                "not_found",
+                "目标评论不存在或已被删除",
+            ));
+        };
+        let root_id = parent.root_id.unwrap_or(parent.id);
+        let now = now_local();
+        let saved = note_comment::ActiveModel {
+            note_id: Set(parent.note_id),
+            user_id: Set(actor.id),
+            content: Set(content.clone()),
+            root_id: Set(Some(root_id)),
+            parent_id: Set(Some(parent.id)),
+            reply_to_uid: Set(Some(parent.user_id)),
+            approved: Set(1),
+            is_deleted: Set(0),
+            created_at: Set(now),
+            updated_at: Set(now),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .map_err(|e| envelope::db_err("v1_reply_insert_comment", &e))?;
+
+        let url = format!("/article/{}#comment-{}", saved.note_id, saved.id);
+        if parent.user_id > 0 && parent.user_id != actor.id {
+            let brief = talks::talk_brief(&content);
+            let _ = notice::push_notice_checked(
+                db,
+                parent.user_id,
+                "站长回复了你的评论",
+                Some(format!("站长回复：{brief}")),
+                Some(url.clone()),
+            )
+            .await;
+        }
+        super::domain_events::record(
+            db,
+            "comment.replied",
+            "comment",
+            saved.id,
+            Some(actor.id),
+            serde_json::json!({"note_id": saved.note_id, "parent_id": parent.id}),
+        )
+        .await;
+        Ok((
+            StatusCode::CREATED,
+            AdminCommentReplyResult {
+                id: saved.id,
+                note_id: saved.note_id,
+                parent_id: parent.id,
+                root_id,
+                url,
+            },
+        ))
+    })
+    .await
+}
+
+#[derive(Deserialize, Serialize)]
 pub struct TaxonomyCreateBody {
     pub name: String,
     #[serde(default)]

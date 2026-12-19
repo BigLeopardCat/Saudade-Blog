@@ -464,7 +464,7 @@ async fn proxy_sse(
         .into_response()
 }
 
-async fn save_message(
+pub(super) async fn save_message(
     db: &DatabaseConnection,
     uid: i32,
     conversation_id: i32,

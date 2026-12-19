@@ -32,7 +32,7 @@ use tokio::sync::OnceCell;
 
 use crate::{
     auth_jwt,
-    entity::conversation,
+    entity::{conversation, user},
     quota,
     routes::{conversation::resolve_conversation_id, AppState},
 };
@@ -134,12 +134,20 @@ pub struct SettleRunPayload {
     pub conversation_id: i32,
     #[serde(default)]
     pub preview: String,
+    #[serde(default)]
+    pub reply: String,
 }
 
 #[derive(FromQueryResult)]
 struct SettledRow {
     user_id: i32,
+    conversation_id: i32,
     reserved: bool,
+}
+
+fn parse_conversation_from_thread_id(thread_id: &str) -> Option<i32> {
+    let (_, cid_part) = thread_id.split_once(":c")?;
+    cid_part.parse::<i32>().ok().filter(|&cid| cid > 0)
 }
 
 fn valid_run_id(run_id: &str) -> bool {
@@ -293,14 +301,21 @@ pub async fn create_run(
     let url = format!("{}/v1/threads/{}/runs", agent_base_url(), thread_id);
     let page_context = super::chat::enrich_page_context(req.page_context, &headers).await;
     let chat_quota = super::chat::build_quota_fact(&actor, reserved_quota);
+    let image_count = images.len();
+    let turn_id = req
+        .client_turn_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 64)
+        .map(ToOwned::to_owned);
     let mut upstream_body = serde_json::json!({
         "message": text,
         "page_context": page_context,
         "chat_quota": chat_quota,
         "images": if images.is_empty() { None } else { Some(images) },
     });
-    if let Some(turn_id) = req.client_turn_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        upstream_body["client_turn_id"] = serde_json::Value::String(turn_id.to_owned());
+    if let Some(ref tid) = turn_id {
+        upstream_body["client_turn_id"] = serde_json::Value::String(tid.clone());
     }
     if let Some(strategy) = req.multitask_strategy.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         upstream_body["multitask_strategy"] = serde_json::Value::String(strategy.to_owned());
@@ -361,7 +376,25 @@ pub async fn create_run(
             record_quota_reservation(&state.db, &run_id, actor.id, conversation_id, reserved_quota)
                 .await;
         }
-        touch_conversation(&state.db, conversation_id, Some(&text)).await;
+        let stored_user_text = if text.is_empty() {
+            format!("[图片 x{}]", image_count)
+        } else {
+            text.clone()
+        };
+        if let Err(err) = super::chat::save_message(
+            &state.db,
+            actor.id,
+            conversation_id,
+            &actor.role,
+            turn_id.as_deref(),
+            "user",
+            &stored_user_text,
+        )
+        .await
+        {
+            tracing::warn!(error = %err, "failed to persist v2.1 run user message");
+        }
+        touch_conversation(&state.db, conversation_id, Some(&stored_user_text)).await;
     }
 
     if let Some(obj) = parsed.as_object_mut() {
@@ -545,7 +578,35 @@ pub async fn resume_run(
         .send()
         .await
     {
-        Ok(resp) => forward_json_response(resp).await,
+        Ok(resp) => {
+            let status = StatusCode::from_u16(resp.status().as_u16())
+                .unwrap_or(StatusCode::BAD_GATEWAY);
+            let raw = resp.bytes().await.unwrap_or_default();
+            if status.is_success() {
+                if let Ok(parsed) = serde_json::from_slice::<serde_json::Value>(&raw) {
+                    let new_run_id = parsed
+                        .get("run")
+                        .and_then(|r| r.get("run_id"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    let cid = parsed
+                        .get("run")
+                        .and_then(|r| r.get("thread_id"))
+                        .and_then(|v| v.as_str())
+                        .and_then(parse_conversation_from_thread_id)
+                        .unwrap_or(0);
+                    if !new_run_id.is_empty() {
+                        record_quota_reservation(&state.db, new_run_id, actor.id, cid, false).await;
+                    }
+                }
+            }
+            (
+                status,
+                [(axum::http::header::CONTENT_TYPE, "application/json")],
+                raw,
+            )
+                .into_response()
+        }
         Err(e) => {
             tracing::warn!(error = %e, run_id, "failed to resume run");
             envelope::err(StatusCode::SERVICE_UNAVAILABLE, "agent_unavailable", "无法连接到 Agent 服务")
@@ -686,7 +747,7 @@ pub async fn settle_run(
         "UPDATE chat_run_quota_settlement \
          SET status = $1, settled_at = now() \
          WHERE run_id = $2 AND status = 'pending' \
-         RETURNING user_id, reserved",
+         RETURNING user_id, conversation_id, reserved",
         [target_status.into(), run_id.clone().into()],
     );
     let transitioned = match SettledRow::find_by_statement(stmt).one(&state.db).await {
@@ -698,6 +759,35 @@ pub async fn settle_run(
     if let Some(row) = transitioned {
         if target_status == "refunded" && row.reserved {
             refunded = quota::try_refund(&state.db, row.user_id).await;
+        } else if target_status == "committed" {
+            let cid = if row.conversation_id > 0 {
+                row.conversation_id
+            } else {
+                payload.conversation_id
+            };
+            let reply_text = payload.reply.trim();
+            if cid > 0 && !reply_text.is_empty() {
+                let source_role = user::Entity::find_by_id(row.user_id)
+                    .one(&state.db)
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(|u| u.role)
+                    .unwrap_or_else(|| "user".to_owned());
+                if let Err(err) = super::chat::save_message(
+                    &state.db,
+                    row.user_id,
+                    cid,
+                    &source_role,
+                    Some(&run_id),
+                    "assistant",
+                    reply_text,
+                )
+                .await
+                {
+                    tracing::warn!(run_id, error = %err, "failed to persist v2.1 assistant reply");
+                }
+            }
         }
     }
 
@@ -723,5 +813,12 @@ mod tests {
         assert!(!valid_run_id("../etc/passwd"));
         assert!(!valid_run_id("ab"));
         assert!(!valid_run_id("run with space"));
+    }
+
+    #[test]
+    fn parse_conversation_from_thread_id_extracts_positive_id() {
+        assert_eq!(parse_conversation_from_thread_id("u7:c42"), Some(42));
+        assert_eq!(parse_conversation_from_thread_id("u1:c0"), None);
+        assert_eq!(parse_conversation_from_thread_id("invalid"), None);
     }
 }

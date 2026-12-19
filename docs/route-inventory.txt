@@ -213,6 +213,7 @@
 /api/v1/admin/articles  [src/routes/v1/mod.rs]
 /api/v1/admin/articles/actions  [src/routes/v1/mod.rs]
 /api/v1/admin/articles/{id}  [src/routes/v1/mod.rs]
+/api/v1/admin/comments/{id}/reply  [src/routes/v1/mod.rs]
 /api/v1/admin/diagnostics  [src/routes/v1/mod.rs]
 /api/v1/admin/gallery  [src/routes/v1/mod.rs]
 /api/v1/admin/gallery/actions  [src/routes/v1/mod.rs]

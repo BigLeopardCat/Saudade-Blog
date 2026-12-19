@@ -198,6 +198,7 @@ pub struct AdminArticleCard {
     pub card: ArticleCard,
     pub status: Option<String>,
     pub is_public: bool,
+    pub has_cover: bool,
 }
 
 /// `GET /api/v1/admin/articles`
@@ -269,6 +270,7 @@ pub async fn list_articles(
             card: build_card(row, &cat_map, &tag_map, &stats_map),
             status: row.status.clone(),
             is_public: row.is_public,
+            has_cover: row.cover.as_deref().is_some_and(|s| !s.trim().is_empty()),
         })
         .collect();
     envelope::ok_paged(items, total, page, page_size)

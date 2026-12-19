@@ -88,6 +88,10 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/v1/admin/articles/actions", post(admin_writes::article_actions))
         .route("/api/v1/admin/moderation/actions", post(admin_writes::moderation_actions))
         .route(
+            "/api/v1/admin/comments/{id}/reply",
+            post(admin_writes::reply_comment),
+        )
+        .route(
             "/api/v1/admin/quota-requests/{id}/review",
             post(admin_writes::review_quota_request),
         )
