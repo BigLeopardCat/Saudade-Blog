@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 pub enum Scope {
     Tools,
     Background,
+    Steward,
 }
 
 #[derive(Serialize, Deserialize)]

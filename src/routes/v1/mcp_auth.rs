@@ -26,12 +26,15 @@ use super::{envelope, rag_webhook};
 #[derive(Debug, Deserialize)]
 struct MintRequest {
     uid: i32,
+    #[serde(default)]
+    scope: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
 struct MintResponse {
     uid: i32,
     role: String,
+    scope: String,
     token: String,
     expires_in: u64,
 }
@@ -72,14 +75,23 @@ pub async fn mint_delegation(
         );
     }
 
+    let scope = match req.scope.as_deref().map(str::trim) {
+        None | Some("") | Some("tools") => Scope::Tools,
+        Some("steward") => Scope::Steward,
+        Some("background") => Scope::Background,
+        Some(_) => {
+            return envelope::err(StatusCode::BAD_REQUEST, "invalid_scope", "不支持的委托作用域");
+        }
+    };
+    let scope_label = match scope {
+        Scope::Tools => "tools",
+        Scope::Steward => "steward",
+        Scope::Background => "background",
+    };
+
     let now = chrono::Utc::now().timestamp() as usize;
-    let Some(token) = delegation::issue(
-        actor.id,
-        &actor.role,
-        actor.token_version,
-        Scope::Tools,
-        now,
-    ) else {
+    let Some(token) = delegation::issue(actor.id, &actor.role, actor.token_version, scope, now)
+    else {
         return envelope::err(
             StatusCode::SERVICE_UNAVAILABLE,
             "delegation_unavailable",
@@ -90,7 +102,12 @@ pub async fn mint_delegation(
     envelope::ok(MintResponse {
         uid: actor.id,
         role: actor.role,
+        scope: scope_label.to_owned(),
         token,
-        expires_in: 300,
+        expires_in: if scope == Scope::Background {
+            30 * 86400
+        } else {
+            300
+        },
     })
 }

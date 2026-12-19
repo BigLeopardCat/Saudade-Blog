@@ -16,6 +16,19 @@ pub(super) fn allows(scope: Scope, method: &Method, path: &str) -> bool {
                     | "/api/protected/catalog/search"
             );
     }
+    if scope == Scope::Steward {
+        // ADR-0042 hard isolation: Steward may ONLY deliver automation/steward notices
+        // and maintain reversible admin todos. Every delete, publish, sanction, announcement,
+        // image-gen, or raw console write is hard-rejected with 403 at the Rust boundary.
+        return match method.as_str() {
+            "POST" => matches!(
+                path,
+                "/api/protected/automation-results" | "/api/v1/admin/todos"
+            ),
+            "PATCH" => matches("/api/v1/admin/todos/:id", path),
+            _ => false,
+        };
+    }
     let paths = match method.as_str() {
         "POST" => POSTS,
         "PUT" => PUTS,
@@ -416,6 +429,34 @@ mod tests {
         ] {
             assert!(!allows(Scope::Tools, &method, path), "{method} {path}");
             assert!(!allows(Scope::Background, &method, path), "{method} {path}");
+            assert!(!allows(Scope::Steward, &method, path), "{method} {path}");
+        }
+        // ADR-0042 Scope::Steward hard boundary: reads + todos + automation-results only.
+        assert!(allows(Scope::Steward, &Method::GET, "/api/v1/admin/overview"));
+        assert!(allows(Scope::Steward, &Method::GET, "/api/v1/admin/diagnostics"));
+        assert!(allows(Scope::Steward, &Method::GET, "/api/v1/admin/talks"));
+        assert!(allows(Scope::Steward, &Method::POST, "/api/v1/admin/todos"));
+        assert!(allows(Scope::Steward, &Method::PATCH, "/api/v1/admin/todos/7"));
+        assert!(allows(
+            Scope::Steward,
+            &Method::POST,
+            "/api/protected/automation-results"
+        ));
+        for (method, path) in [
+            (Method::POST, "/api/v1/admin/articles"),
+            (Method::POST, "/api/v1/admin/articles/actions"),
+            (Method::POST, "/api/v1/admin/announcements"),
+            (Method::DELETE, "/api/v1/admin/announcements"),
+            (Method::DELETE, "/api/v1/admin/todos"),
+            (Method::DELETE, "/api/v1/admin/talks"),
+            (Method::POST, "/api/v1/admin/accounts/9/action"),
+            (Method::POST, "/api/v1/admin/moderation/actions"),
+            (Method::POST, "/api/protect/image-generation/jobs"),
+        ] {
+            assert!(
+                !allows(Scope::Steward, &method, path),
+                "Steward must block {method} {path}"
+            );
         }
     }
 }
