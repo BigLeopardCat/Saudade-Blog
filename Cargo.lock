@@ -2513,7 +2513,7 @@ dependencies = [
 
 [[package]]
 name = "saudade_blog"
-version = "0.3.0"
+version = "1.0.0"
 dependencies = [
  "argon2",
  "async-stream",

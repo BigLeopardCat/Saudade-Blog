@@ -4,8 +4,15 @@
 
 ## 未发布
 
-- 公开页面和看板娘对话框支持中英文界面，提供持久语言选择、浏览器语言初始匹配与跨标签页同步。文章、留言与聊天正文保留原文。
-- 修复置顶公告复用通用弹窗样式后的标题、正文贴边和长内容裁切，统一公告与看板娘的弹层层级。
+## [1.0.0](https://github.com/BigLeopardCat/Saudade-Blog/releases/tag/v1.0.0)（2026-12-20）
+
+首个生产稳定正式版本（配套 [Saudade Blog Agent v1.0.0](https://github.com/BigLeopardCat/saudade-blog-agent/releases/tag/v1.0.0)）：
+
+- **统一 `/api/v1/*` 宿主网关与异步 Run 代理**：新增 `/api/v1/chat/runs*` 可续传 SSE 网关（`202 Accepted`、`Last-Event-ID` 续传、取消与审批恢复）与终态回写 `/api/v1/internal/runs/{id}/settle`；开放 Outbox 领域事件 `/api/v1/internal/events`、MCP 委托签发 `/api/v1/internal/mcp/mint-delegation` 与管理员评论直复 `/api/v1/admin/comments/{id}/reply`。
+- **数据库单源动态 SEO 与规范链接**：站点全称、简介与署名统一存于 PostgreSQL `web_info`，由 Rust `GET /_site/index.html` 请求期动态注入 `index.html` 元信息与 JSON 引导，后台「站点设置」保存即实时同步至网页、`/rss.xml` 与 `/llms.txt`（无需重编前端）；补齐规范 `Link: rel="canonical"` 响应头与 `www`/尾斜杠 301 归一化。
+- **全栈性能与缓存优化**：Rust 新增 `/api/public/*` 弱 ETag + `304 Not Modified` 缓存中间件；前端实现统计图表与 Mermaid 插件按需分包（统计页主包 `1,403 KB → 13 KB`）、文章阅读 LRU/SWR 缓存与全局站点元数据并发去重 TTL 缓存。
+- **后台与前端体验修复**：修复 `/dashboard/comments` 渲染崩溃、后台文章列表与说说布局重叠、侧边栏客服工作台图标重复、置顶公告弹窗裁切；公开页面与看板娘支持中英文切换与跨标签页同步。
+- **质量与交付门禁**：60 组前端契约测试 + 40 组 Vitest 单测（278/278）+ Playwright 浏览器测试 + Rust 路由快照与 PostgreSQL 集成测试 + `npm audit` 0 漏洞全绿。
 
 ## [0.3.0](https://github.com/BigLeopardCat/Saudade-Blog/releases/tag/v0.3.0)（2026-11-19）
 
