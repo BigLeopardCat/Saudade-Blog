@@ -251,6 +251,15 @@ pub async fn open_my_case(
         )
         .await
         .map_err(map_failure)?;
+        super::domain_events::record(
+            &state_op.db,
+            super::domain_events::EV_SUPPORT_CASE_CREATED,
+            "support_case",
+            case.id,
+            Some(actor.id),
+            serde_json::json!({ "kind": case.kind, "subject": case.subject }),
+        )
+        .await;
         Ok((StatusCode::CREATED, case))
     })
     .await

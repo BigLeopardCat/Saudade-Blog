@@ -36,7 +36,7 @@ use super::{
     envelope,
     idempotency::{hash_payload, parse_key, run_idempotent, IdempotencyContext},
     me::{AffectedResult, IdsBody},
-    rag_webhook::{notify_article_change, RagEventKind},
+    rag_webhook::{emit_article_change, RagEventKind},
 };
 
 #[derive(Deserialize, Serialize)]
@@ -408,7 +408,7 @@ pub async fn update_article(
             .await
             .map_err(|e| envelope::db_err("v1_admin_update_article_commit", &e))?;
         if updated.is_public {
-            notify_article_change(RagEventKind::Upsert, updated.id, now);
+            emit_article_change(db, RagEventKind::Upsert, updated.id, now).await;
         }
         Ok((StatusCode::OK, build_draft_result(updated)))
     })
@@ -457,7 +457,7 @@ pub async fn article_actions(
                     .await
                     .map_err(|e| envelope::db_err("v1_admin_article_publish", &e))?;
                 for id in &ids {
-                    notify_article_change(RagEventKind::Upsert, *id, now);
+                    emit_article_change(db, RagEventKind::Upsert, *id, now).await;
                 }
                 res.rows_affected
             }
@@ -472,7 +472,7 @@ pub async fn article_actions(
                     .await
                     .map_err(|e| envelope::db_err("v1_admin_article_unpublish", &e))?;
                 for id in &ids {
-                    notify_article_change(RagEventKind::Delete, *id, now);
+                    emit_article_change(db, RagEventKind::Delete, *id, now).await;
                 }
                 res.rows_affected
             }
@@ -513,7 +513,7 @@ pub async fn article_actions(
                     .await
                     .map_err(|e| envelope::db_err("v1_admin_set_tags_commit", &e))?;
                 for id in &ids {
-                    notify_article_change(RagEventKind::Upsert, *id, now);
+                    emit_article_change(db, RagEventKind::Upsert, *id, now).await;
                 }
                 ids.len() as u64
             }
@@ -524,7 +524,7 @@ pub async fn article_actions(
                     .await
                     .map_err(|e| envelope::db_err("v1_admin_article_delete", &e))?;
                 for id in &ids {
-                    notify_article_change(RagEventKind::Delete, *id, now);
+                    emit_article_change(db, RagEventKind::Delete, *id, now).await;
                 }
                 res.rows_affected
             }

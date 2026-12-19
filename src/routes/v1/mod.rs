@@ -9,6 +9,7 @@ pub mod admin_reads;
 pub mod admin_writes;
 pub mod auth;
 pub mod chat;
+pub mod domain_events;
 pub mod envelope;
 pub mod idempotency;
 pub mod me;
@@ -100,8 +101,9 @@ pub fn router() -> Router<Arc<AppState>> {
         )
         .route("/api/v1/admin/todos/{id}", patch(admin_writes::patch_todo))
         .route("/api/v1/admin/accounts/{id}/action", post(admin_writes::account_action))
-        // Internal RAG incremental export
+        // Internal RAG incremental export & unified domain_event outbox feed
         .route("/api/v1/internal/rag/articles", get(rag_webhook::export_incremental))
+        .route("/api/v1/internal/events", get(domain_events::list_events))
         // Simplified v2 SSE chat & HITL approval proxy (legacy compatibility)
         .route("/api/v1/chat/stream", post(chat::chat_stream))
         .route("/api/v1/chat/approval", post(chat::chat_approval))

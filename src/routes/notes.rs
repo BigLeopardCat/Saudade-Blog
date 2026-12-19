@@ -689,11 +689,13 @@ pub async fn create_note(
     match txn.commit().await {
         Ok(_) => {
             if inserted.is_public && inserted.draft_of.is_none() {
-                super::v1::rag_webhook::notify_article_change(
+                super::v1::rag_webhook::emit_article_change(
+                    &state.db,
                     super::v1::rag_webhook::RagEventKind::Upsert,
                     inserted.id,
                     inserted.updated_at,
-                );
+                )
+                .await;
             }
             Json(ApiResponse::success(
                 "Note created successfully".to_string(),
@@ -876,11 +878,13 @@ pub async fn update_note(
                     } else {
                         super::v1::rag_webhook::RagEventKind::Delete
                     };
-                    super::v1::rag_webhook::notify_article_change(
+                    super::v1::rag_webhook::emit_article_change(
+                        &state.db,
                         kind,
                         updated.id,
                         updated.updated_at,
-                    );
+                    )
+                    .await;
                 }
                 Json(ApiResponse::success(
                     "Note updated successfully".to_string(),
@@ -911,11 +915,13 @@ pub async fn delete_note(
         Ok(value) => {
             let now = chrono::Local::now().naive_local();
             for id in &keys {
-                super::v1::rag_webhook::notify_article_change(
+                super::v1::rag_webhook::emit_article_change(
+                    &state.db,
                     super::v1::rag_webhook::RagEventKind::Delete,
                     *id,
                     now,
-                );
+                )
+                .await;
             }
             Json(ApiResponse::success(value))
         }

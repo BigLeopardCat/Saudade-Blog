@@ -107,6 +107,31 @@ fn agent_internal_base() -> Option<String> {
     })
 }
 
+/// Persist article change to `domain_event` outbox AND fire non-blocking RAG webhook.
+pub async fn emit_article_change(
+    db: &sea_orm::DatabaseConnection,
+    event: RagEventKind,
+    article_id: i32,
+    updated_at: NaiveDateTime,
+) {
+    let ev_type = match event {
+        RagEventKind::Upsert => super::domain_events::EV_ARTICLE_UPSERTED,
+        RagEventKind::Delete => super::domain_events::EV_ARTICLE_DELETED,
+    };
+    super::domain_events::record(
+        db,
+        ev_type,
+        "article",
+        article_id,
+        None,
+        serde_json::json!({
+            "updated_at": updated_at.format("%Y-%m-%dT%H:%M:%S+08:00").to_string(),
+        }),
+    )
+    .await;
+    notify_article_change(event, article_id, updated_at);
+}
+
 /// Fire-and-forget notification after an article mutation commits.
 /// Never blocks the HTTP response if the Agent service is restarting or disabled.
 pub fn notify_article_change(event: RagEventKind, article_id: i32, updated_at: NaiveDateTime) {
@@ -186,7 +211,7 @@ pub struct RagExportPage {
     pub has_more: bool,
 }
 
-fn verify_internal_token(headers: &HeaderMap) -> bool {
+pub(super) fn verify_internal_token(headers: &HeaderMap) -> bool {
     let Some(expected) = webhook_secret() else {
         return false;
     };

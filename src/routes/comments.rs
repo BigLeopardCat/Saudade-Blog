@@ -443,6 +443,15 @@ pub async fn create_comment(
             if let (Some(target), Some(src)) = (reply_target, notice_src.as_deref()) {
                 notify_comment_reply(&state.db, target, note_id, id, uid, src).await;
             }
+            super::v1::domain_events::record(
+                &state.db,
+                super::v1::domain_events::EV_COMMENT_CREATED,
+                "comment",
+                id,
+                Some(uid),
+                serde_json::json!({ "article_id": note_id, "approved": approved }),
+            )
+            .await;
             Json(ApiResponse::success(CreateCommentResult { id, approved }))
         }
         Err(e) => {

@@ -661,6 +661,15 @@ pub async fn apply_quota(
         .insert(db)
         .await
         .map_err(|e| envelope::db_err("v1_me_quota_insert", &e))?;
+        super::domain_events::record(
+            db,
+            super::domain_events::EV_QUOTA_REQUEST_CREATED,
+            "quota_request",
+            inserted.id,
+            Some(actor.id),
+            serde_json::json!({ "reason": inserted.reason }),
+        )
+        .await;
         Ok((
             StatusCode::CREATED,
             PendingQuotaRequestDto {
