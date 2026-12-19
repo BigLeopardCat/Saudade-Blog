@@ -6,12 +6,14 @@
 
 pub mod admin_gallery;
 pub mod admin_reads;
+pub mod admin_talks;
 pub mod admin_writes;
 pub mod auth;
 pub mod chat;
 pub mod domain_events;
 pub mod envelope;
 pub mod idempotency;
+pub mod mcp_auth;
 pub mod me;
 pub mod public;
 pub mod rag_webhook;
@@ -74,6 +76,13 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/v1/admin/todos", get(admin_reads::list_todos))
         .route("/api/v1/admin/announcements", get(admin_reads::list_announcements))
         .route("/api/v1/admin/gallery", get(admin_gallery::list_gallery))
+        .route(
+            "/api/v1/admin/talks",
+            get(admin_talks::list_talks)
+                .post(admin_talks::create_talk)
+                .delete(admin_talks::delete_talks),
+        )
+        .route("/api/v1/admin/talks/{id}", patch(admin_talks::update_talk))
         // Admin unified writes (all support Idempotency-Key)
         .route("/api/v1/admin/gallery/actions", post(admin_gallery::gallery_actions))
         .route("/api/v1/admin/articles/actions", post(admin_writes::article_actions))
@@ -128,4 +137,8 @@ pub fn router() -> Router<Arc<AppState>> {
             post(runs::rewind_conversation),
         )
         .route("/api/v1/internal/runs/{run_id}/settle", post(runs::settle_run))
+        .route(
+            "/api/v1/internal/mcp/mint-delegation",
+            post(mcp_auth::mint_delegation),
+        )
 }

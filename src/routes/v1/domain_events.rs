@@ -32,7 +32,8 @@ pub const EV_SUPPORT_CASE_CREATED: &str = "support_case.created";
 pub async fn ensure_table(db: &DatabaseConnection) -> Result<(), sea_orm::DbErr> {
     DOMAIN_EVENT_TABLE_READY
         .get_or_try_init(|| async {
-            let ddl = r#"
+            let statements = [
+                r#"
                 CREATE TABLE IF NOT EXISTS domain_event (
                     seq         BIGSERIAL PRIMARY KEY,
                     event_type  TEXT NOT NULL,
@@ -42,12 +43,17 @@ pub async fn ensure_table(db: &DatabaseConnection) -> Result<(), sea_orm::DbErr>
                     version     BIGINT NOT NULL DEFAULT 1,
                     payload     JSONB NOT NULL DEFAULT '{}'::jsonb,
                     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
-                );
+                )
+                "#,
+                r#"
                 CREATE INDEX IF NOT EXISTS domain_event_type_seq_idx
-                    ON domain_event (event_type, seq ASC);
-            "#;
-            db.execute(Statement::from_string(DatabaseBackend::Postgres, ddl))
-                .await?;
+                    ON domain_event (event_type, seq ASC)
+                "#,
+            ];
+            for ddl in statements {
+                db.execute(Statement::from_string(DatabaseBackend::Postgres, ddl))
+                    .await?;
+            }
             Ok(())
         })
         .await

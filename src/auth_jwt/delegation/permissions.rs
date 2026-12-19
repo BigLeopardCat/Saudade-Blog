@@ -101,6 +101,7 @@ const READS: &[&str] = &[
     "/api/protect/gallery/articles/:id/cover",
     "/api/protect/image-generation/options",
     "/api/protect/image-generation/articles/:id",
+    "/api/protect/image-generation/jobs",
     "/api/protect/image-generation/jobs/:job",
     "/api/protect/image-generation/jobs/:job/events",
     "/api/protected/articles",
@@ -159,6 +160,7 @@ const READS: &[&str] = &[
     "/api/v1/admin/accounts",
     "/api/v1/admin/todos",
     "/api/v1/admin/announcements",
+    "/api/v1/admin/talks",
 ];
 const POSTS: &[&str] = &[
     "/api/protected/catalog/search",
@@ -202,6 +204,8 @@ const POSTS: &[&str] = &[
     "/api/protect/image-generation/jobs/:job/approve",
     "/api/protect/image-generation/jobs/:job/revision",
     "/api/protect/image-generation/jobs/:job/accept",
+    "/api/protect/image-generation/jobs/:job/reject",
+    "/api/protect/image-generation/jobs/:job/retry",
     // v2 unified /api/v1/ writes
     "/api/v1/me/favorites/:id",
     "/api/v1/me/notifications/read",
@@ -219,11 +223,13 @@ const POSTS: &[&str] = &[
     "/api/v1/admin/taxonomy/tag",
     "/api/v1/admin/announcements",
     "/api/v1/admin/todos",
+    "/api/v1/admin/talks",
     "/api/v1/admin/accounts/:id/action",
 ];
 const PATCHES: &[&str] = &[
     "/api/v1/admin/articles/:id",
     "/api/v1/admin/todos/:id",
+    "/api/v1/admin/talks/:id",
 ];
 const PUTS: &[&str] = &[
     "/api/protect/gallery/images/:id",
@@ -240,6 +246,8 @@ const DELETES: &[&str] = &[
     "/api/v1/admin/taxonomy/tag/:id",
     "/api/v1/admin/announcements",
     "/api/v1/admin/todos",
+    "/api/v1/admin/talks",
+    "/api/protect/image-generation/jobs/:job",
 ];
 
 #[cfg(test)]
