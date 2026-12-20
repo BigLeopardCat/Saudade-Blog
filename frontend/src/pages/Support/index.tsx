@@ -304,9 +304,13 @@ function Thread({token, base, id, staff, compact, back}: {token: string; base: s
                         <div className="support-approve-bar">
                             <div className="support-approve-head">
                                 <strong>{t('管理员审核处理')}</strong>
-                                {record.category && (
+                                {record.category ? (
                                     <span className="support-muted">
-                                        {t('批准通过后若关联外部自动履约服务，结果将自动下发至申请人私密通知。')}
+                                        {t('已绑定分类')} <code className="support-inline-code">{record.category}</code> · {t('批准通过后若关联外部自动履约服务，结果将自动下发至申请人私密通知。')}
+                                    </span>
+                                ) : (
+                                    <span className="support-muted">
+                                        {t('普通工单（未绑定业务分类）：批准通过仅结单并通知用户，不会触发外部自动履约。')}
                                     </span>
                                 )}
                             </div>
