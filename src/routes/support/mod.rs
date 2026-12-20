@@ -87,6 +87,8 @@ pub(crate) struct Window {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Opening {
     pub(crate) kind: String,
+    #[serde(default)]
+    pub(crate) category: Option<String>,
     pub(crate) subject: String,
     pub(crate) body: String,
     pub(crate) request_id: String,
@@ -146,6 +148,23 @@ pub(crate) fn bounded(raw: &str, max: usize, message: &'static str) -> Result<St
         return Err(bad(message));
     }
     Ok(value.to_owned())
+}
+
+pub(crate) fn normalize_category(raw: Option<&str>) -> Result<Option<String>> {
+    let Some(text) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    let lower = text.to_ascii_lowercase();
+    if lower.len() > 48
+        || !lower
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+    {
+        return Err(bad(
+            "工单分类标识须为 1 至 48 位小写字母、数字、下划线或连字符",
+        ));
+    }
+    Ok(Some(lower))
 }
 
 async fn private_headers(mut res: Response) -> Response {
@@ -233,8 +252,153 @@ pub(crate) const TOPICS: &[Topic] = &[
         keywords: &["登录", "账号", "注册", "收藏", "通知", "login", "account"],
     },
 ];
-async fn topics() -> Json<ApiResponse<&'static [Topic]>> {
-    Json(ApiResponse::success(TOPICS))
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct TopicItem {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    pub question: String,
+    pub answer: String,
+    #[serde(default)]
+    pub href: String,
+    #[serde(default)]
+    pub keywords: Vec<String>,
+}
+
+fn builtin_topics() -> Vec<TopicItem> {
+    TOPICS
+        .iter()
+        .map(|t| TopicItem {
+            id: t.id.to_owned(),
+            category: None,
+            question: t.question.to_owned(),
+            answer: t.answer.to_owned(),
+            href: t.href.to_owned(),
+            keywords: t.keywords.iter().map(|kw| (*kw).to_owned()).collect(),
+        })
+        .collect()
+}
+
+fn parse_extension_topics(raw: &str, seen_ids: &mut std::collections::HashSet<String>) -> Vec<TopicItem> {
+    let parsed: Vec<TopicItem> = match serde_json::from_str(raw) {
+        Ok(items) => items,
+        Err(err) => {
+            tracing::warn!(error = %err, "failed to parse SUPPORT_EXTENSIONS_FILE JSON");
+            return Vec::new();
+        }
+    };
+    let mut out = Vec::new();
+    for item in parsed {
+        let id = item.id.trim().to_owned();
+        let question = item.question.trim().to_owned();
+        let answer = item.answer.trim().to_owned();
+        if id.is_empty()
+            || id.chars().count() > 64
+            || question.is_empty()
+            || question.chars().count() > 200
+            || answer.is_empty()
+            || answer.chars().count() > 4000
+        {
+            tracing::warn!(topic_id = %id, "skipping invalid support extension topic");
+            continue;
+        }
+        let category = match normalize_category(item.category.as_deref()) {
+            Ok(cat) => cat,
+            Err(_) => {
+                tracing::warn!(topic_id = %id, "skipping support extension topic with invalid category");
+                continue;
+            }
+        };
+        if !seen_ids.insert(id.clone()) {
+            tracing::warn!(topic_id = %id, "skipping duplicate support extension topic id");
+            continue;
+        }
+        let href = item.href.trim();
+        let clean_href = if href.starts_with('/') && !href.starts_with("//") {
+            href.to_owned()
+        } else {
+            "/support".to_owned()
+        };
+        let keywords = item
+            .keywords
+            .into_iter()
+            .map(|k| k.trim().to_owned())
+            .filter(|k| !k.is_empty() && k.chars().count() <= 40)
+            .take(32)
+            .collect();
+        out.push(TopicItem {
+            id,
+            category,
+            question,
+            answer,
+            href: clean_href,
+            keywords,
+        });
+    }
+    out
+}
+
+pub(crate) fn load_topics_from_path(path: Option<&std::path::Path>) -> Vec<TopicItem> {
+    let mut items = builtin_topics();
+    let Some(file_path) = path else {
+        return items;
+    };
+    let raw = match std::fs::read_to_string(file_path) {
+        Ok(content) => content,
+        Err(err) => {
+            tracing::warn!(path = %file_path.display(), error = %err, "unable to read SUPPORT_EXTENSIONS_FILE");
+            return items;
+        }
+    };
+    let mut seen: std::collections::HashSet<String> = items.iter().map(|t| t.id.clone()).collect();
+    items.extend(parse_extension_topics(&raw, &mut seen));
+    items
+}
+
+struct CachedTopics {
+    path: std::path::PathBuf,
+    mtime: Option<std::time::SystemTime>,
+    items: Vec<TopicItem>,
+}
+
+/// Load built-in support topics merged with optional `SUPPORT_EXTENSIONS_FILE` (cached by mtime).
+pub(crate) fn load_topics() -> Vec<TopicItem> {
+    use std::sync::{LazyLock, RwLock};
+    static CACHE: LazyLock<RwLock<Option<CachedTopics>>> = LazyLock::new(|| RwLock::new(None));
+
+    let path = std::env::var("SUPPORT_EXTENSIONS_FILE")
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .map(std::path::PathBuf::from);
+    let Some(file_path) = path else {
+        return builtin_topics();
+    };
+    let mtime = std::fs::metadata(&file_path)
+        .ok()
+        .and_then(|meta| meta.modified().ok());
+
+    if let Ok(guard) = CACHE.read() {
+        if let Some(cached) = guard.as_ref() {
+            if cached.path == file_path && cached.mtime == mtime {
+                return cached.items.clone();
+            }
+        }
+    }
+
+    let merged = load_topics_from_path(Some(&file_path));
+    if let Ok(mut guard) = CACHE.write() {
+        *guard = Some(CachedTopics {
+            path: file_path,
+            mtime,
+            items: merged.clone(),
+        });
+    }
+    merged
+}
+
+async fn topics() -> Json<ApiResponse<Vec<TopicItem>>> {
+    Json(ApiResponse::success(load_topics()))
 }
 
 async fn list(
@@ -280,6 +444,7 @@ async fn open(
     }
     p.subject = bounded(&p.subject, 120, "主题须为 1 至 120 字")?;
     p.body = bounded(&p.body, 4000, "问题描述须为 1 至 4000 字")?;
+    p.category = normalize_category(p.category.as_deref())?;
     p.request_id = key(&p.request_id)?;
     Ok(Json(ApiResponse::success(
         store::open(&s.db, uid, p).await?,
@@ -332,4 +497,62 @@ async fn change(
     Ok(Json(ApiResponse::success(
         store::change(&s.db, uid, desk, id, p).await?,
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_valid_and_rejects_invalid_categories() {
+        assert_eq!(normalize_category(None).ok(), Some(None));
+        assert_eq!(normalize_category(Some("   ")).ok(), Some(None));
+        assert_eq!(
+            normalize_category(Some(" Custom_Key-01 ")).ok(),
+            Some(Some("custom_key-01".to_owned()))
+        );
+        assert!(normalize_category(Some("bad space")).is_err());
+        assert!(normalize_category(Some("bad/slash")).is_err());
+        assert!(normalize_category(Some(&"a".repeat(49))).is_err());
+    }
+
+    #[test]
+    fn merges_valid_extensions_and_skips_invalid_or_duplicate_entries() {
+        let raw = r#"[
+            {
+                "id": "custom-ext-1",
+                "category": "Demo_Ext",
+                "question": "如何申请扩展权限？",
+                "answer": "提交对应分类工单即可。",
+                "href": "/support",
+                "keywords": ["扩展", "权限"]
+            },
+            {
+                "id": "find-article",
+                "category": "dup",
+                "question": "duplicate builtin id",
+                "answer": "should be skipped"
+            },
+            {
+                "id": "bad-cat",
+                "category": "invalid/cat",
+                "question": "bad cat",
+                "answer": "should be skipped"
+            }
+        ]"#;
+        let mut seen: std::collections::HashSet<String> =
+            builtin_topics().into_iter().map(|t| t.id).collect();
+        let parsed = parse_extension_topics(raw, &mut seen);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].id, "custom-ext-1");
+        assert_eq!(parsed[0].category.as_deref(), Some("demo_ext"));
+        assert_eq!(parsed[0].href, "/support");
+    }
+
+    #[test]
+    fn missing_extension_file_falls_back_to_builtin_topics() {
+        let missing_path = std::path::Path::new("/tmp/nonexistent-saudade-ext-file.json");
+        let items = load_topics_from_path(Some(missing_path));
+        assert_eq!(items.len(), TOPICS.len());
+    }
 }

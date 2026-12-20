@@ -48,6 +48,7 @@ LOAD = [
     "0041_lunima_support_turns.sql",
     "0042_api_idempotency.sql",
     "0043_support_rating.sql",
+    "0044_support_category_and_sensitive_message.sql",
 ]
 
 EXCLUDED = {

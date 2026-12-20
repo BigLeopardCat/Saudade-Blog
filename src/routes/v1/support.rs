@@ -49,6 +49,8 @@ pub struct SupportDetailQuery {
 pub struct OpenSupportCaseBody {
     #[serde(default)]
     pub kind: Option<String>,
+    #[serde(default)]
+    pub category: Option<String>,
     pub subject: String,
     pub body: String,
     #[serde(default)]
@@ -72,7 +74,7 @@ pub struct SupportActionBody {
 
 /// `GET /api/v1/public/support/topics`
 pub async fn public_topics() -> Response {
-    envelope::ok(support::TOPICS)
+    envelope::ok(support::load_topics())
 }
 
 /// `GET /api/v1/me/support/cases`
@@ -207,6 +209,8 @@ pub async fn open_my_case(
             .map_err(map_failure)?;
         let content = support::bounded(&body.body, 4000, "问题描述须为 1 至 4000 字")
             .map_err(map_failure)?;
+        let category =
+            support::normalize_category(body.category.as_deref()).map_err(map_failure)?;
         let (rating, rating_comment) =
             support::normalize_rating(body.rating, body.rating_comment).map_err(map_failure)?;
         let request_id = uuid::Uuid::new_v4().to_string();
@@ -215,6 +219,7 @@ pub async fn open_my_case(
             let case = store::open_resolved(
                 &state_op.db,
                 actor.id,
+                category,
                 subject,
                 content,
                 rating,
@@ -244,6 +249,7 @@ pub async fn open_my_case(
             actor.id,
             Opening {
                 kind: kind.to_owned(),
+                category,
                 subject,
                 body: content,
                 request_id,
@@ -257,7 +263,11 @@ pub async fn open_my_case(
             "support_case",
             case.id,
             Some(actor.id),
-            serde_json::json!({ "kind": case.kind, "subject": case.subject }),
+            serde_json::json!({
+                "kind": case.kind,
+                "category": case.category,
+                "subject": case.subject,
+            }),
         )
         .await;
         Ok((StatusCode::CREATED, case))
@@ -349,18 +359,48 @@ async fn apply_case_action(
         ));
     }
 
-    let event_body = match action.as_str() {
-        "reply" => support::bounded(
-            body.body.as_deref().unwrap_or(""),
-            4000,
-            "回复须为 1 至 4000 字",
-        )
-        .map_err(map_failure)?,
-        "resolve" => match (rating, rating_comment.as_deref()) {
-            (Some(score), Some(note)) => format!("评分 {score}/5：{note}"),
-            (Some(score), None) => format!("评分 {score}/5"),
-            _ => String::new(),
-        },
+    let raw_note = body.body.as_deref().map(str::trim).unwrap_or("");
+    let (store_action, event_body, note_text) = match action.as_str() {
+        "reply" => {
+            let clean = support::bounded(raw_note, 4000, "回复须为 1 至 4000 字")
+                .map_err(map_failure)?;
+            ("reply", clean, String::new())
+        }
+        "resolve" => {
+            let text = match (rating, rating_comment.as_deref()) {
+                (Some(score), Some(note)) => format!("评分 {score}/5：{note}"),
+                (Some(score), None) => format!("评分 {score}/5"),
+                _ => String::new(),
+            };
+            ("resolve", text, String::new())
+        }
+        "approve" | "reject" => {
+            if !desk.staff() {
+                return Err(envelope::err(
+                    StatusCode::FORBIDDEN,
+                    "forbidden",
+                    "仅管理员可执行审核通过或驳回操作",
+                ));
+            }
+            if raw_note.chars().count() > 3900 || raw_note.contains('\0') {
+                return Err(envelope::err(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_support_note",
+                    "审核备注须在 3900 字以内",
+                ));
+            }
+            let prefix = if action == "approve" {
+                "批准通过"
+            } else {
+                "已驳回"
+            };
+            let text = if raw_note.is_empty() {
+                prefix.to_owned()
+            } else {
+                format!("{prefix}：{raw_note}")
+            };
+            ("resolve", text, raw_note.to_owned())
+        }
         "rate" => {
             let Some(score) = rating else {
                 return Err(envelope::err(
@@ -369,12 +409,14 @@ async fn apply_case_action(
                     "请选择 1 至 5 星评分",
                 ));
             };
-            match rating_comment.as_deref() {
+            let text = match rating_comment.as_deref() {
                 Some(note) => format!("评分 {score}/5：{note}"),
                 None => format!("评分 {score}/5"),
-            }
+            };
+            ("rate", text, String::new())
         }
-        "escalate" | "reopen" => String::new(),
+        "escalate" => ("escalate", String::new(), String::new()),
+        "reopen" => ("reopen", String::new(), String::new()),
         _ => {
             return Err(envelope::err(
                 StatusCode::BAD_REQUEST,
@@ -393,7 +435,7 @@ async fn apply_case_action(
         desk,
         id,
         Change {
-            action: action.clone(),
+            action: store_action.to_owned(),
             body: event_body.clone(),
             version: current.case.version,
             request_id: uuid::Uuid::new_v4().to_string(),
@@ -404,21 +446,81 @@ async fn apply_case_action(
     .await
     .map_err(map_failure)?;
 
-    if desk.staff() && matches!(action.as_str(), "reply" | "resolve") {
-        let (title, content) = if action == "reply" {
-            let preview = super::public::truncate_chars(&event_body, 240);
-            (
-                "客服工单收到新回复",
-                format!("你的工单 #{}「{}」收到管理员回复：{}", updated.id, updated.subject, preview),
+    if desk.staff() {
+        let outbox_event = match action.as_str() {
+            "approve" => Some(super::domain_events::EV_SUPPORT_CASE_APPROVED),
+            "reject" => Some(super::domain_events::EV_SUPPORT_CASE_REJECTED),
+            "resolve" => Some(super::domain_events::EV_SUPPORT_CASE_RESOLVED),
+            _ => None,
+        };
+        if let Some(ev_type) = outbox_event {
+            super::domain_events::record(
+                &state.db,
+                ev_type,
+                "support_case",
+                updated.id,
+                Some(uid),
+                serde_json::json!({
+                    "case_id": updated.id,
+                    "owner_id": updated.owner_id,
+                    "admin_id": uid,
+                    "kind": updated.kind,
+                    "category": updated.category,
+                    "subject": updated.subject,
+                    "note": note_text,
+                }),
             )
-        } else {
-            (
+            .await;
+        }
+    }
+
+    if desk.staff() && matches!(action.as_str(), "reply" | "resolve" | "approve" | "reject") {
+        let (title, content) = match action.as_str() {
+            "reply" => {
+                let preview = super::public::truncate_chars(&event_body, 240);
+                (
+                    "客服工单收到新回复",
+                    format!(
+                        "你的工单 #{}「{}」收到管理员回复：{}",
+                        updated.id, updated.subject, preview
+                    ),
+                )
+            }
+            "approve" => {
+                let suffix = if note_text.is_empty() {
+                    String::new()
+                } else {
+                    format!("，备注：{}", super::public::truncate_chars(&note_text, 200))
+                };
+                (
+                    "客服工单已审核通过",
+                    format!(
+                        "你的工单 #{}「{}」已审核通过{}。",
+                        updated.id, updated.subject, suffix
+                    ),
+                )
+            }
+            "reject" => {
+                let suffix = if note_text.is_empty() {
+                    String::new()
+                } else {
+                    format!("，原因：{}", super::public::truncate_chars(&note_text, 200))
+                };
+                (
+                    "客服工单已驳回",
+                    format!(
+                        "你的工单 #{}「{}」未通过审核{}。",
+                        updated.id, updated.subject, suffix
+                    ),
+                )
+            }
+            _ => (
                 "客服工单已标记为已解决",
                 format!(
                     "你的工单 #{}「{}」已处理完成，欢迎在对话框或客服中心确认并为本次服务打分。",
                     updated.id, updated.subject
                 ),
-            )
+            ),
         };
         if let Err(err) = notice::push_notice_checked(
             &state.db,

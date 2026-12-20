@@ -42,6 +42,8 @@ pub struct NotificationDto {
     pub created_at: String,
 }
 
+pub const SENSITIVE_MESSAGE_MASK: &str = "[机密内容已隐藏，请登录站内信箱查看]";
+
 #[derive(Serialize)]
 pub struct MessageDto {
     pub id: i32,
@@ -49,7 +51,25 @@ pub struct MessageDto {
     pub title: Option<String>,
     pub content: String,
     pub is_read: bool,
+    pub is_sensitive: bool,
     pub created_at: String,
+}
+
+fn project_inbox_message(m: user_message::Model) -> MessageDto {
+    let content = if m.is_sensitive {
+        SENSITIVE_MESSAGE_MASK.to_owned()
+    } else {
+        m.content
+    };
+    MessageDto {
+        id: m.id,
+        from_user_id: m.from_user_id,
+        title: m.title,
+        content,
+        is_read: m.is_read,
+        is_sensitive: m.is_sensitive,
+        created_at: m.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
+    }
 }
 
 #[derive(Serialize)]
@@ -143,18 +163,7 @@ pub async fn get_inbox(
             .all(&state.db)
             .await
         {
-            Ok(rows) => Some(
-                rows.into_iter()
-                    .map(|m| MessageDto {
-                        id: m.id,
-                        from_user_id: m.from_user_id,
-                        title: m.title,
-                        content: m.content,
-                        is_read: m.is_read,
-                        created_at: m.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
-                    })
-                    .collect(),
-            ),
+            Ok(rows) => Some(rows.into_iter().map(project_inbox_message).collect()),
             Err(error) => return envelope::db_err("v1_me_messages", &error),
         }
     } else {
@@ -680,4 +689,44 @@ pub async fn apply_quota(
         ))
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_message(is_sensitive: bool) -> user_message::Model {
+        user_message::Model {
+            id: 7,
+            from_user_id: 1,
+            to_user_id: 2,
+            title: Some("重要接入凭证".to_owned()),
+            content: "secret-credential-value".to_owned(),
+            is_read: false,
+            is_sensitive,
+            read_at: None,
+            sender_deleted_at: None,
+            recipient_deleted_at: None,
+            created_at: chrono::NaiveDate::from_ymd_opt(2026, 12, 20)
+                .unwrap()
+                .and_hms_opt(12, 0, 0)
+                .unwrap(),
+        }
+    }
+
+    #[test]
+    fn sensitive_inbox_message_exposes_title_but_masks_content() {
+        let dto = project_inbox_message(sample_message(true));
+        assert!(dto.is_sensitive);
+        assert_eq!(dto.title.as_deref(), Some("重要接入凭证"));
+        assert_eq!(dto.content, SENSITIVE_MESSAGE_MASK);
+        assert!(!dto.content.contains("secret-credential-value"));
+    }
+
+    #[test]
+    fn regular_inbox_message_preserves_content() {
+        let dto = project_inbox_message(sample_message(false));
+        assert!(!dto.is_sensitive);
+        assert_eq!(dto.content, "secret-credential-value");
+    }
 }

@@ -28,6 +28,9 @@ pub const EV_ARTICLE_DELETED: &str = "article.deleted";
 pub const EV_COMMENT_CREATED: &str = "comment.created";
 pub const EV_QUOTA_REQUEST_CREATED: &str = "quota_request.created";
 pub const EV_SUPPORT_CASE_CREATED: &str = "support_case.created";
+pub const EV_SUPPORT_CASE_APPROVED: &str = "support_case.approved";
+pub const EV_SUPPORT_CASE_REJECTED: &str = "support_case.rejected";
+pub const EV_SUPPORT_CASE_RESOLVED: &str = "support_case.resolved";
 
 pub async fn ensure_table(db: &DatabaseConnection) -> Result<(), sea_orm::DbErr> {
     DOMAIN_EVENT_TABLE_READY

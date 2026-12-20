@@ -8,7 +8,23 @@ use serde::Serialize;
 
 const PAGE_SIZE: usize = 30;
 const FIELDS: &str =
-    "id, owner_id, kind, subject, status, version, updated_at, rating, rating_comment, rated_at";
+    "id, owner_id, kind, category, subject, status, version, updated_at, rating, rating_comment, rated_at";
+
+static SUPPORT_CATEGORY_READY: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
+
+pub(crate) async fn ensure_schema(db: &DatabaseConnection) -> Result<()> {
+    SUPPORT_CATEGORY_READY
+        .get_or_try_init(|| async {
+            db.execute(sql(
+                "ALTER TABLE support_case ADD COLUMN IF NOT EXISTS category TEXT",
+                vec![],
+            ))
+            .await?;
+            Ok::<(), sea_orm::DbErr>(())
+        })
+        .await?;
+    Ok(())
+}
 
 #[derive(FromQueryResult, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -16,6 +32,8 @@ pub(crate) struct Case {
     pub id: i32,
     pub owner_id: i32,
     pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
     pub subject: String,
     pub status: String,
     pub version: i32,
@@ -70,6 +88,7 @@ pub(crate) async fn list(
     desk: Desk,
     w: Window,
 ) -> Result<Page<Case>> {
+    ensure_schema(db).await?;
     let query = format!(
         "SELECT {FIELDS} FROM support_case WHERE (owner_id=$1 OR $2)
         AND ($3::integer IS NULL OR id<$3) AND ($4::text IS NULL OR status=$4)
@@ -114,6 +133,7 @@ pub(crate) async fn detail(
     id: i32,
     before: Option<i32>,
 ) -> Result<Details> {
+    ensure_schema(db).await?;
     let tx = db.begin().await?;
     let case = locked(&tx, uid, desk, id, false).await?;
     let rows = Event::find_by_statement(sql(
@@ -196,16 +216,18 @@ impl Entry<'_> {
 }
 
 pub(crate) async fn open(db: &DatabaseConnection, uid: i32, p: Opening) -> Result<Case> {
+    ensure_schema(db).await?;
     let tx = db.begin().await?;
     let row = Case::find_by_statement(sql(
         format!(
-            "INSERT INTO support_case (owner_id,opening_id,kind,subject)
-        VALUES ($1,$2,$3,$4) ON CONFLICT (owner_id,opening_id) DO NOTHING RETURNING {FIELDS}"
+            "INSERT INTO support_case (owner_id,opening_id,kind,category,subject)
+        VALUES ($1,$2,$3,$4,$5) ON CONFLICT (owner_id,opening_id) DO NOTHING RETURNING {FIELDS}"
         ),
         vec![
             uid.into(),
             p.request_id.clone().into(),
             p.kind.clone().into(),
+            p.category.clone().into(),
             p.subject.clone().into(),
         ],
     ))
@@ -238,6 +260,7 @@ pub(crate) async fn open(db: &DatabaseConnection, uid: i32, p: Opening) -> Resul
     if created {
         evt.save(&tx).await?;
     } else if case.subject != p.subject
+        || case.category != p.category
         || !receipt(&tx, case.id, uid, &p.request_id)
             .await?
             .is_some_and(|r| evt.matches(&r))
@@ -248,25 +271,29 @@ pub(crate) async fn open(db: &DatabaseConnection, uid: i32, p: Opening) -> Resul
     Ok(case)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn open_resolved(
     db: &DatabaseConnection,
     uid: i32,
+    category: Option<String>,
     subject: String,
     body: String,
     rating: Option<i16>,
     rating_comment: Option<String>,
     request_id: String,
 ) -> Result<Case> {
+    ensure_schema(db).await?;
     let tx = db.begin().await?;
     let row = Case::find_by_statement(sql(
         format!(
-            "INSERT INTO support_case (owner_id,opening_id,kind,subject,status,rating,rating_comment,rated_at)
-        VALUES ($1,$2,'question',$3,'resolved',$4,$5,CASE WHEN $4::smallint IS NOT NULL THEN clock_timestamp() ELSE NULL END)
+            "INSERT INTO support_case (owner_id,opening_id,kind,category,subject,status,rating,rating_comment,rated_at)
+        VALUES ($1,$2,'question',$3,$4,'resolved',$5,$6,CASE WHEN $5::smallint IS NOT NULL THEN clock_timestamp() ELSE NULL END)
         ON CONFLICT (owner_id,opening_id) DO NOTHING RETURNING {FIELDS}"
         ),
         vec![
             uid.into(),
             request_id.clone().into(),
+            category.clone().into(),
             subject.clone().into(),
             rating.into(),
             rating_comment.clone().into(),
@@ -330,6 +357,7 @@ pub(crate) async fn change(
     id: i32,
     p: Change,
 ) -> Result<Case> {
+    ensure_schema(db).await?;
     let tx = db.begin().await?;
     let case = locked(&tx, uid, desk, id, true).await?;
     let evt = Entry {

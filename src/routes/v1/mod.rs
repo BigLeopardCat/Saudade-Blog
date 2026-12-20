@@ -13,6 +13,7 @@ pub mod chat;
 pub mod domain_events;
 pub mod envelope;
 pub mod idempotency;
+pub mod internal_messages;
 pub mod mcp_auth;
 pub mod me;
 pub mod public;
@@ -114,9 +115,13 @@ pub fn router() -> Router<Arc<AppState>> {
         )
         .route("/api/v1/admin/todos/{id}", patch(admin_writes::patch_todo))
         .route("/api/v1/admin/accounts/{id}/action", post(admin_writes::account_action))
-        // Internal RAG incremental export & unified domain_event outbox feed
+        // Internal RAG incremental export, domain_event outbox feed, & generic message delivery
         .route("/api/v1/internal/rag/articles", get(rag_webhook::export_incremental))
         .route("/api/v1/internal/events", get(domain_events::list_events))
+        .route(
+            "/api/v1/internal/messages",
+            post(internal_messages::create_internal_message),
+        )
         // Simplified v2 SSE chat & HITL approval proxy (8 MiB body limit for inline images)
         .route(
             "/api/v1/chat/stream",

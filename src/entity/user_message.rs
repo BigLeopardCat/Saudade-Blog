@@ -12,6 +12,7 @@ pub struct Model {
     #[sea_orm(column_type = "Text")]
     pub content: String,
     pub is_read: bool,
+    pub is_sensitive: bool,
     pub read_at: Option<DateTime>,
     pub sender_deleted_at: Option<DateTime>,
     pub recipient_deleted_at: Option<DateTime>,
