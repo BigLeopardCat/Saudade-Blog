@@ -18,5 +18,5 @@ export const DASHBOARD_NAV_ITEMS = [
     { index: 5, name: '公告', icon: 'svg-announcement', to: 'announcement', active: false },
     { index: 6, name: '用户管理', icon: 'svg-user-list', to: 'users', active: false },
     { index: 7, name: '数据板', icon: 'icon-zhexiantu', to: 'analytics', active: false },
-    { index: 9, name: '客服工作台', icon: 'svg-support-desk', to: 'support', active: false },
+    { index: 9, name: '帮助与支持', icon: 'svg-support-desk', to: 'support', active: false },
 ] as const;

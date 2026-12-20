@@ -1,5 +1,5 @@
 import { createBrowserRouter, Navigate, useParams } from "react-router-dom";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { routePage } from "./RoutePage";
 import { AuthRouter } from "../components/AuthRouter.tsx";
 import NotFound from "../components/NotFound";
@@ -36,6 +36,16 @@ const NewNotesRoute = () => {
     return <NewNotes key={id ?? 'new'} />;
 };
 
+const ProfileRedirect = () => {
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            window.dispatchEvent(new Event('saudade-open-user-center'));
+        }, 50);
+        return () => clearTimeout(timer);
+    }, []);
+    return <Navigate to="/" replace />;
+};
+
 const router = createBrowserRouter([
     {
         path: '/',
@@ -52,6 +62,10 @@ const router = createBrowserRouter([
             {
                 path: 'support',
                 element: routePage(<Support />)
+            },
+            {
+                path: 'profile',
+                element: <ProfileRedirect />
             },
             {
                 path: "talk",

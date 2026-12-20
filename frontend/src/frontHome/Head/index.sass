@@ -430,14 +430,15 @@ $darkMode-mode-color: linear-gradient(to left, rgba(7, 7, 7, 0.33), rgba(7, 7, 7
     position: absolute
     top: 0
     right: 0
-    // 尺寸随头像缩放：小头像 8px、大头像按 8% 走（最少 8px）
-    width: max(8px, 8%)
-    height: max(8px, 8%)
-    min-width: 8px
-    min-height: 8px
+    z-index: 2
+    // 尺寸随头像缩放：小头像 9px、大头像按 9% 走（最少 9px）
+    width: max(9px, 9%)
+    height: max(9px, 9%)
+    min-width: 9px
+    min-height: 9px
     border-radius: 50%
     background: #ff4d4f
-    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85)
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9)
     pointer-events: none
 
 

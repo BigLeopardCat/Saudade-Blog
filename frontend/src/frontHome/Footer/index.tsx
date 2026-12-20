@@ -21,7 +21,7 @@ const Footer = () => {
     const code = mpsCode(blogPublicIcp)
     return <>
         <footer className='footerContainer'>
-            <p className="footNote"><Link className="link" to="/support">{tr("客服中心")}</Link></p>
+            <p className="footNote"><Link className="link" to="/support">{tr("帮助与支持")}</Link></p>
             {copyright && (
                 <p className="footLine">&copy; {new Date().getFullYear()} {copyright}</p>
             )}

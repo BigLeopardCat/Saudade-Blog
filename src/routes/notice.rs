@@ -11,9 +11,9 @@ pub const KIND_NOTICE: &str = "notice";
 /// 静默截断会让主人核对的是没被截的那一句、库里存的是另一句。
 pub const TITLE_MAX: usize = 128;
 
-/// 正文长度上限（字符）。库列是 text，这里限的是"一条通知不该这么长"，
-/// 与 `clip_reject_reason` 的 200 字不是一个口径（那条是审核理由列宽）。
+/// 正文长度上限（字符）。常规通知 1000 字；内部/私密通知允许至 4000 字（见 `SENSITIVE_CONTENT_MAX`）。
 pub const CONTENT_MAX: usize = 1000;
+pub const SENSITIVE_CONTENT_MAX: usize = 4000;
 
 /// 表单里没填标题时用的默认标题。**是系统写的字**（写在这里一处），不是模型措辞。
 pub const DEFAULT_TITLE: &str = "站内通知";
@@ -34,7 +34,28 @@ pub async fn push_notice_checked<C: ConnectionTrait>(
     content: Option<String>,
     link: Option<String>,
 ) -> Result<i32, String> {
-    push_notice_checked_at(db, uid, title, content, link, chrono::Local::now().naive_local()).await
+    push_notice_sensitive_checked(db, uid, title, content, link, false).await
+}
+
+/// Persist one notice with explicit `is_sensitive` flag (title-only to Agent, full content in Web UI).
+pub async fn push_notice_sensitive_checked<C: ConnectionTrait>(
+    db: &C,
+    uid: i32,
+    title: &str,
+    content: Option<String>,
+    link: Option<String>,
+    is_sensitive: bool,
+) -> Result<i32, String> {
+    push_notice_checked_at_with_sensitivity(
+        db,
+        uid,
+        title,
+        content,
+        link,
+        chrono::Local::now().naive_local(),
+        is_sensitive,
+    )
+    .await
 }
 
 /// Checked transaction callers can supply the database wall clock explicitly.
@@ -45,6 +66,18 @@ pub async fn push_notice_checked_at<C: ConnectionTrait>(
     content: Option<String>,
     link: Option<String>,
     created_at: chrono::NaiveDateTime,
+) -> Result<i32, String> {
+    push_notice_checked_at_with_sensitivity(db, uid, title, content, link, created_at, false).await
+}
+
+async fn push_notice_checked_at_with_sensitivity<C: ConnectionTrait>(
+    db: &C,
+    uid: i32,
+    title: &str,
+    content: Option<String>,
+    link: Option<String>,
+    created_at: chrono::NaiveDateTime,
+    is_sensitive: bool,
 ) -> Result<i32, String> {
     if uid <= 0 {
         // `user_id` 有外键，0 没有对应行，插进去必失败——先在这里挡一道，
@@ -57,6 +90,7 @@ pub async fn push_notice_checked_at<C: ConnectionTrait>(
         title: Set(title.to_string()),
         content: Set(content),
         link: Set(link),
+        is_sensitive: Set(is_sensitive),
         created_at: Set(created_at),
         ..Default::default()
     };

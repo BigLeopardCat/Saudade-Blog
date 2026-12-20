@@ -172,6 +172,92 @@
       background: #6f4777
       color: white
 
+  &__feedback
+    margin: 28px auto 0
+    padding: 16px 18px
+    max-width: 520px
+    border-radius: 14px
+    border: 1px solid rgba(155, 104, 157, 0.28)
+    background: rgba(255, 255, 255, 0.65)
+    text-align: left
+    font-size: 13px
+    line-height: 1.6
+
+  &.frontDark &__feedback
+    background: rgba(42, 37, 56, 0.72)
+    border-color: rgba(210, 170, 215, 0.25)
+
+  &__feedback-tip
+    margin: 0 0 10px
+    opacity: .88
+
+  &__feedback-meta
+    display: flex
+    flex-wrap: wrap
+    gap: 6px 12px
+    margin-bottom: 12px
+    font-size: 12px
+    opacity: .75
+    code
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace
+      padding: 1px 6px
+      border-radius: 5px
+      background: rgba(155, 104, 157, 0.14)
+
+  &__feedback-fields
+    display: grid
+    gap: 8px
+    margin-bottom: 12px
+    input
+      width: 100%
+      box-sizing: border-box
+      padding: 8px 11px
+      border-radius: 8px
+      border: 1px solid rgba(155, 104, 157, 0.35)
+      background: transparent
+      color: inherit
+      font: inherit
+
+  &__feedback-btns
+    display: flex
+    flex-wrap: wrap
+    align-items: center
+    gap: 10px
+
+  &__feedback-submit
+    padding: 8px 16px
+    border: 0
+    border-radius: 99px
+    background: var(--error-accent)
+    color: #fff
+    font: inherit
+    font-weight: 600
+    cursor: pointer
+    &:disabled
+      opacity: .6
+      cursor: default
+
+  &__feedback-more
+    padding: 6px 10px
+    border: 1px solid rgba(155, 104, 157, 0.35)
+    border-radius: 99px
+    background: transparent
+    color: inherit
+    font: inherit
+    cursor: pointer
+
+  &__feedback-done
+    margin: 0
+    font-weight: 600
+    color: #2b8a3e
+
+  &.frontDark &__feedback-done
+    color: #8ce99a
+
+  &__feedback-err
+    margin: 8px 0 0
+    color: #d9384a
+
 @keyframes mascotDigitFall
   from
     opacity: 0
@@ -219,5 +305,5 @@
 // Hide its existing DOM on 404; leaving the route restores it without losing chat.
 body:has(.mascot-error)
   margin: 0
-  #waifu, #waifu-toggle, #waifu-chat
+  header, footer, #waifu, #waifu-toggle, #waifu-chat
     display: none !important

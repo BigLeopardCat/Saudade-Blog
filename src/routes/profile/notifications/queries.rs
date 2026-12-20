@@ -70,6 +70,7 @@ struct Row {
     content_truncated: bool,
     link: Option<String>,
     is_read: bool,
+    is_sensitive: bool,
     created_at: chrono::NaiveDateTime,
 }
 impl From<Row> for NotificationDto {
@@ -82,6 +83,7 @@ impl From<Row> for NotificationDto {
             content_truncated: row.content_truncated,
             link: row.link,
             is_read: row.is_read,
+            is_sensitive: row.is_sensitive,
             created_at: row.created_at.format("%Y-%m-%d %H:%M:%S").to_string(),
         }
     }
@@ -92,7 +94,7 @@ fn projected(
     content: Content,
 ) -> sea_orm::Select<user_notification::Entity> {
     let cap = match content {
-        Content::Detail => Some(2000),
+        Content::Detail => Some(4000),
         Content::None => Some(0),
         Content::Preview => Some(240),
         Content::Full => None,
@@ -114,6 +116,7 @@ fn projected(
         .expr_as(Expr::cust(truncated), "content_truncated")
         .column(user_notification::Column::Link)
         .column(user_notification::Column::IsRead)
+        .column(user_notification::Column::IsSensitive)
         .column(user_notification::Column::CreatedAt)
 }
 

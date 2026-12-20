@@ -23,11 +23,19 @@ const store = configureStore({
 })
 
 setupListeners(store.dispatch);
+let delayedUnreadTimer: ReturnType<typeof setTimeout> | null = null;
 window.addEventListener(AGENT_TURN_DONE_EVENT, event => {
+    // Always refresh unread badge after any Agent turn (Tier 1 writes & async fulfillers
+    // may create notifications without a confirmation card).
+    store.dispatch(privateApi.util.invalidateTags(['Unread']));
+    if (delayedUnreadTimer) clearTimeout(delayedUnreadTimer);
+    delayedUnreadTimer = setTimeout(() => {
+        store.dispatch(privateApi.util.invalidateTags(['Unread']));
+    }, 3500);
     if (!isConfirmationAttempt(event)) return;
     store.dispatch(catalogApi.util.invalidateTags(['Search']));
     store.dispatch(galleryApi.util.invalidateTags(['Images','Folders','Transfers']));
-    store.dispatch(privateApi.util.invalidateTags(['Favorites','FavoriteState','Unread']));
+    store.dispatch(privateApi.util.invalidateTags(['Favorites','FavoriteState']));
 });
 
 window.addEventListener(FAVORITES_CHANGED_EVENT, () => {

@@ -20,6 +20,7 @@ import {getNoteStats, likeNote, reportNoteView, unlikeNote} from "../../../apis/
 import {CommentIcon, EyeIcon, HeartIcon, HeartOutlineIcon, StarIcon, StarOutlineIcon} from "../../../components/NoteStatIcons/index.tsx";
 import type {NoteStats} from "../../../interface/NoteStatsType";
 import SeoHelmet from "../../../components/SeoHelmet";
+import NotFound from "../../../components/NotFound";
 import { SITE_AUTHOR, SITE_TITLE, SITE_URL } from "../../../utils/siteUrl";
 import getToken from "../../../apis/getToken.tsx";
 import {addFavorite, errMsg, ok, removeFavorite} from "../../../apis/ProfileMethods.tsx";
@@ -95,26 +96,19 @@ const BASE_PLUGINS: BytemdPlugin[] = [
 let cachedMermaidPlugin: BytemdPlugin | null = null
 const MERMAID_FENCE_RE = /```[\t ]*mermaid\b/i
 
-const ArticleNotFound = ({id}: {id: string}) => (
-    <div role="status" style={{minHeight:'70vh',display:'flex',flexDirection:'column',
-        justifyContent:'center',alignItems:'center',gap:16,padding:24,textAlign:'center',overflowWrap:'anywhere'}}>
-        <p>404</p>
-        <h1 style={{fontSize:28}}>{tr("文章不存在或链接有误")}</h1>
-        <p>{tr("未找到")} <code>/article/{id}</code>{tr("，文章可能已删除或下架，请检查链接。")}</p>
-        <a href="/">{tr("← 返回首页")}</a>
-    </div>
-)
+const VALID_ARTICLE_ID_RE = /^[1-9]\d*$/;
 
 const ArticleResource = ({id}: {id: string}) => {
     useLocale();
+    const invalidId = !VALID_ARTICLE_ID_RE.test(id);
     const avatar = useSelector((state:{user:UserState}) => state.user.avatar)
     const name = useSelector((state:{user:UserState}) => state.user.name)
     const scope = useRef(createRequestScope()).current
     const likeLock = useRef(false)
     const favoriteLock = useRef(false)
-    const cachedInitial = id ? readCachedArticle(id) : null
+    const cachedInitial = !invalidId && id ? readCachedArticle(id) : null
     const [loadError, setLoadError] = useState(false)
-    const [isLoading, setLoading] = useState(!cachedInitial)
+    const [isLoading, setLoading] = useState(!invalidId && !cachedInitial)
     const [article, setArticle] = useState<NoteType|null>(cachedInitial)
     const [mermaidPlugin, setMermaidPlugin] = useState<BytemdPlugin | null>(() => cachedMermaidPlugin)
     const needsMermaid = MERMAID_FENCE_RE.test(article?.noteContent || '')
@@ -132,7 +126,7 @@ const ArticleResource = ({id}: {id: string}) => {
         () => (needsMermaid && mermaidPlugin ? [...BASE_PLUGINS, mermaidPlugin] : BASE_PLUGINS),
         [needsMermaid, mermaidPlugin],
     )
-    const [notFound, setNotFound] = useState(false)
+    const [notFound, setNotFound] = useState(invalidId)
     const [favBusy, setFavBusy] = useState(false)
     const faved = useFavoriteState(Number(id))
 
@@ -161,13 +155,23 @@ const ArticleResource = ({id}: {id: string}) => {
 
     // Background refreshes retain the article; a verified 404 still removes it.
     const loadArticle = (opts?: { silent?: boolean; invalidate?: boolean }) => {
-        if (!id) return;
+        if (!id || invalidId) {
+            setNotFound(true);
+            setLoading(false);
+            return;
+        }
         if (opts?.invalidate) clearArticleCache();
         // A foreground request owns the initial loading and not-found state.
         if (!opts?.silent) { setLoading(true); setNotFound(false); }
         setLoadError(false);
         return scope.run('body', signal => getNoteById(id, signal), {
             success: (res) => {
+                if (res.data?.code === 404) {
+                    evictCachedArticle(id);
+                    setNotFound(true);
+                    setArticle(null);
+                    return;
+                }
                 if (!ok(res) || !res.data.data) throw new Error(errMsg(res));
                 const fresh = { ...res.data.data };
                 writeCachedArticle(id, fresh);
@@ -363,23 +367,25 @@ const ArticleResource = ({id}: {id: string}) => {
         ...(article.categoryTitle ? { articleSection: article.categoryTitle } : {}),
     } : undefined;
 
+    if (invalidId || notFound) {
+        return <NotFound />;
+    }
+
     return (
         <div className='readContainer'>
             <SeoHelmet
-                title={notFound ? tr("文章不存在") : (article ? article.noteTitle : tr("文章加载中"))}
+                title={article ? article.noteTitle : tr("文章加载中")}
                 description={article?.description || undefined}
                 image={article?.cover || undefined}
                 url={`/article/${id}`}
                 type="article"
-                noindex={notFound}
+                noindex={false}
                 publishedTime={publishedIso}
                 modifiedTime={modifiedIso}
                 author={articleAuthor}
                 jsonLd={articleJsonLd}
             />
-            {notFound ? (
-                <ArticleNotFound id={id} />
-            ) : loadError && !article ? (
+            {loadError && !article ? (
                 <div role="alert" style={{padding: '25vh 24px', textAlign: 'center'}}>
                     <p>{tr("文章加载失败，请稍后重试")}</p>
                     <button type="button" onClick={() => loadArticle()}>{tr("重新加载")}</button>

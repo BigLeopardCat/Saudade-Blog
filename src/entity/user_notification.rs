@@ -17,6 +17,7 @@ pub struct Model {
     /// 站内路径（点通知跳过去），NULL = 纯文本通知；公告类为 NULL（没有公告详情页）
     pub link: Option<String>,
     pub is_read: bool,
+    pub is_sensitive: bool,
     pub read_at: Option<DateTime>,
     pub deleted_at: Option<DateTime>,
     pub created_at: DateTime,

@@ -15,6 +15,7 @@ fn dto(row: user_notification::Model) -> NotificationDto {
         content: row.content.unwrap_or_default(),
         link: row.link,
         is_read: row.is_read,
+        is_sensitive: row.is_sensitive,
         content_truncated: false,
         created_at: row.created_at.format("%Y-%m-%d %H:%M:%S").to_string(),
     }

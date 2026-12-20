@@ -49,6 +49,7 @@ LOAD = [
     "0042_api_idempotency.sql",
     "0043_support_rating.sql",
     "0044_support_category_and_sensitive_message.sql",
+    "0045_sensitive_notification.sql",
 ]
 
 EXCLUDED = {

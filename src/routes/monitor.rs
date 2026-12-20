@@ -121,7 +121,7 @@ fn is_invisible_format(c: char) -> bool {
         | '\u{feff}')
 }
 
-const MONITOR_KINDS: [&str; 14] = [
+const MONITOR_KINDS: [&str; 15] = [
     // boot.js 全局捕获
     "js_error",
     "unhandled_rejection",
@@ -140,6 +140,8 @@ const MONITOR_KINDS: [&str; 14] = [
     "live2d_load_fail",
     "react_error",
     "resource_error",
+    // 404 页面一键反馈 Agent 误导
+    "agent_feedback",
 ];
 
 fn normalize_kind(raw: Option<&str>) -> String {

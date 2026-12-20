@@ -57,6 +57,17 @@ export function registerSpaNavigate(router: SpaRouterLike, sink: SpaNavSink = wi
         const to = spaNavTarget(url);
         if (!to) return false;
         try {
+            if (typeof sessionStorage !== 'undefined' && typeof window !== 'undefined' && window.location) {
+                const from = (window.location.pathname || '') + (window.location.search || '');
+                sessionStorage.setItem(
+                    'saudade_last_spa_nav',
+                    JSON.stringify({ to, from, at: new Date().toISOString() }),
+                );
+            }
+        } catch {
+            // Optional breadcrumb for 404 traceability.
+        }
+        try {
             sink.__spaNavigationComplete = Promise.resolve(router.navigate(to));
             // Legacy clients do not await the promise; new clients inspect its result.
             void sink.__spaNavigationComplete.catch(() => {});

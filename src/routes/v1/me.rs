@@ -31,6 +31,8 @@ pub struct InboxQuery {
     pub limit: Option<u64>,
 }
 
+pub const SENSITIVE_NOTICE_MASK: &str = "[私密通知内容已隐藏（内容AI不可读），请登录个人中心「通知」查看]";
+
 #[derive(Serialize)]
 pub struct NotificationDto {
     pub id: i32,
@@ -39,10 +41,29 @@ pub struct NotificationDto {
     pub content: Option<String>,
     pub link: Option<String>,
     pub is_read: bool,
+    pub is_sensitive: bool,
     pub created_at: String,
 }
 
-pub const SENSITIVE_MESSAGE_MASK: &str = "[机密内容已隐藏，请登录站内信箱查看]";
+fn project_inbox_notification(n: user_notification::Model) -> NotificationDto {
+    let content = if n.is_sensitive {
+        Some(SENSITIVE_NOTICE_MASK.to_owned())
+    } else {
+        n.content
+    };
+    NotificationDto {
+        id: n.id,
+        kind: n.kind,
+        title: n.title,
+        content,
+        link: n.link,
+        is_read: n.is_read,
+        is_sensitive: n.is_sensitive,
+        created_at: n.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
+    }
+}
+
+pub const SENSITIVE_MESSAGE_MASK: &str = "[私密信件内容已隐藏（内容AI不可读），请登录个人中心「站内信箱」查看]";
 
 #[derive(Serialize)]
 pub struct MessageDto {
@@ -131,19 +152,7 @@ pub async fn get_inbox(
             .all(&state.db)
             .await
         {
-            Ok(rows) => Some(
-                rows.into_iter()
-                    .map(|n| NotificationDto {
-                        id: n.id,
-                        kind: n.kind,
-                        title: n.title,
-                        content: n.content,
-                        link: n.link,
-                        is_read: n.is_read,
-                        created_at: n.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
-                    })
-                    .collect(),
-            ),
+            Ok(rows) => Some(rows.into_iter().map(project_inbox_notification).collect()),
             Err(error) => return envelope::db_err("v1_me_notifications", &error),
         }
     } else {
@@ -728,5 +737,30 @@ mod tests {
         let dto = project_inbox_message(sample_message(false));
         assert!(!dto.is_sensitive);
         assert_eq!(dto.content, "secret-credential-value");
+    }
+
+    #[test]
+    fn sensitive_inbox_notification_exposes_title_but_masks_content() {
+        let model = user_notification::Model {
+            id: 9,
+            user_id: 2,
+            announcement_id: None,
+            kind: "notice".to_owned(),
+            title: "重要私密通知".to_owned(),
+            content: Some("secret-notification-token".to_owned()),
+            link: None,
+            is_read: false,
+            is_sensitive: true,
+            read_at: None,
+            deleted_at: None,
+            created_at: chrono::NaiveDate::from_ymd_opt(2026, 12, 20)
+                .unwrap()
+                .and_hms_opt(12, 0, 0)
+                .unwrap(),
+        };
+        let dto = project_inbox_notification(model);
+        assert!(dto.is_sensitive);
+        assert_eq!(dto.title, "重要私密通知");
+        assert_eq!(dto.content.as_deref(), Some(SENSITIVE_NOTICE_MASK));
     }
 }

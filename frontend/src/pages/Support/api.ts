@@ -5,11 +5,12 @@ import {runtimeBaseURL} from '../../utils/runtimeApi';
 
 export type CaseKind = 'question' | 'ticket';
 export type Status = 'waiting_staff' | 'waiting_user' | 'resolved';
-export type Action = 'reply' | 'escalate' | 'resolve' | 'reopen' | 'rate';
+export type Action = 'reply' | 'escalate' | 'resolve' | 'approve' | 'reject' | 'reopen' | 'rate';
 export interface Ticket {
     id: number;
     ownerId: number;
     kind: CaseKind;
+    category?: string | null;
     subject: string;
     status: Status;
     version: number;
@@ -21,7 +22,7 @@ export interface Ticket {
 export interface Entry {id: number; sender: 'customer' | 'staff' | 'assistant'; action: Action | 'open_question' | 'open_ticket'; body: string; createdAt: string}
 export interface Page<T> {items: T[]; nextBefore: number | null}
 export interface Detail {case: Ticket; events: Page<Entry>; guidance?: {topic: Topic | null} | null}
-export interface Topic {id: string; question: string; answer: string; href: string}
+export interface Topic {id: string; category?: string | null; question: string; answer: string; href: string; keywords?: string[]}
 
 class SupportError extends Error {
     constructor(message: string, readonly status: number) { super(message); }

@@ -1,7 +1,7 @@
-//! Generic internal message delivery endpoint (`POST /api/v1/internal/messages`).
+//! Generic internal message & sensitive notification delivery endpoint (`POST /api/v1/internal/messages`).
 //!
 //! Allows trusted internal/out-of-process fulfillment services to deliver private inbox
-//! messages (up to 4000 chars) and optional non-sensitive notifications idempotently.
+//! messages and/or sensitive notifications (up to 4000 chars, title-only to Agent) idempotently.
 
 use axum::{
     extract::State,
@@ -33,8 +33,13 @@ const LINK_MAX: usize = 200;
 pub struct InternalMessageBody {
     pub from_user_id: i32,
     pub to_user_id: i32,
+    #[serde(default)]
     pub title: String,
+    #[serde(default)]
     pub content: String,
+    /// Whether to write a `user_message` row (defaults to `true` for backwards compatibility).
+    #[serde(default)]
+    pub deliver_message: Option<bool>,
     #[serde(default)]
     pub notify: Option<bool>,
     #[serde(default)]
@@ -43,70 +48,101 @@ pub struct InternalMessageBody {
     pub notify_content: Option<String>,
     #[serde(default)]
     pub notify_link: Option<String>,
-    /// Mark message as sensitive (title-only to Agent `/api/v1/me/inbox`, full content in Web UI).
-    /// Defaults to `true` for internal system deliveries to prevent credential leakage into LLM context.
+    /// Mark delivered message/notification as sensitive (title-only to Agent `/api/v1/me/inbox`,
+    /// full content in Web UI). Defaults to `true` for internal deliveries.
     #[serde(default)]
     pub sensitive: Option<bool>,
+    /// Optional separate confidentiality flag for the notification (defaults to `sensitive`).
+    #[serde(default)]
+    pub notify_sensitive: Option<bool>,
 }
 
 #[derive(Serialize)]
 pub struct InternalMessageReceipt {
     pub id: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notification_id: Option<i32>,
     pub from_user_id: i32,
     pub to_user_id: i32,
     pub title: String,
     pub is_sensitive: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub notification_id: Option<i32>,
+    pub notify_sensitive: bool,
     pub created_at: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-struct ValidatedMessage {
+struct ValidatedDelivery {
+    deliver_message: bool,
     title: String,
     content: String,
     is_sensitive: bool,
     notify: bool,
+    notify_sensitive: bool,
     notify_title: String,
     notify_content: Option<String>,
     notify_link: Option<String>,
 }
 
-fn validate_body(body: &InternalMessageBody) -> Result<ValidatedMessage, (&'static str, &'static str)> {
+fn validate_body(
+    body: &InternalMessageBody,
+) -> Result<ValidatedDelivery, (&'static str, &'static str)> {
     if body.from_user_id <= 0 || body.to_user_id <= 0 {
         return Err(("invalid_user_id", "发件人与收件人用户编号必须为正整数"));
     }
-    let title = body.title.trim();
-    if title.is_empty() || title.chars().count() > TITLE_MAX || title.contains('\0') {
-        return Err(("invalid_title", "站内信标题须为 1 至 60 字"));
-    }
-    let content = body.content.trim();
-    if content.is_empty() || content.chars().count() > CONTENT_MAX || content.contains('\0') {
-        return Err(("invalid_content", "站内信正文须为 1 至 4000 字"));
+    let deliver_message = body.deliver_message.unwrap_or(true);
+    let notify = body.notify.unwrap_or(false);
+    if !deliver_message && !notify {
+        return Err(("empty_delivery", "至少需要启用站内信或通知投递之一"));
     }
 
-    let notify = body.notify.unwrap_or(false);
+    let title = body.title.trim();
+    let content = body.content.trim();
+    if deliver_message {
+        if title.is_empty() || title.chars().count() > TITLE_MAX || title.contains('\0') {
+            return Err(("invalid_title", "站内信标题须为 1 至 60 字"));
+        }
+        if content.is_empty() || content.chars().count() > CONTENT_MAX || content.contains('\0') {
+            return Err(("invalid_content", "站内信正文须为 1 至 4000 字"));
+        }
+    }
+
     let notify_title = body
         .notify_title
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or(title);
-    if notify_title.chars().count() > notice::TITLE_MAX || notify_title.contains('\0') {
-        return Err(("invalid_notify_title", "通知标题须在 128 字以内"));
+    if notify
+        && (notify_title.is_empty()
+            || notify_title.chars().count() > notice::TITLE_MAX
+            || notify_title.contains('\0'))
+    {
+        return Err(("invalid_notify_title", "通知标题须为 1 至 128 字"));
     }
 
-    let notify_content = match body.notify_content.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let notify_content = match body
+        .notify_content
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(text) => {
-            if text.chars().count() > notice::CONTENT_MAX || text.contains('\0') {
-                return Err(("invalid_notify_content", "通知摘要须在 1000 字以内"));
+            if text.chars().count() > notice::SENSITIVE_CONTENT_MAX || text.contains('\0') {
+                return Err(("invalid_notify_content", "通知正文须在 4000 字以内"));
             }
             Some(text.to_owned())
         }
         None => None,
     };
 
-    let notify_link = match body.notify_link.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let notify_link = match body
+        .notify_link
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(link) => {
             if !link.starts_with('/')
                 || link.starts_with("//")
@@ -117,14 +153,23 @@ fn validate_body(body: &InternalMessageBody) -> Result<ValidatedMessage, (&'stat
             }
             Some(link.to_owned())
         }
-        None => Some("/profile".to_owned()),
+        None => None,
     };
 
-    Ok(ValidatedMessage {
-        title: title.to_owned(),
+    let is_sensitive = body.sensitive.unwrap_or(true);
+    let notify_sensitive = body.notify_sensitive.unwrap_or(is_sensitive);
+
+    Ok(ValidatedDelivery {
+        deliver_message,
+        title: if deliver_message {
+            title.to_owned()
+        } else {
+            notify_title.to_owned()
+        },
         content: content.to_owned(),
-        is_sensitive: body.sensitive.unwrap_or(true),
+        is_sensitive,
         notify,
+        notify_sensitive,
         notify_title: notify_title.to_owned(),
         notify_content,
         notify_link,
@@ -199,38 +244,51 @@ pub async fn create_internal_message(
         }
 
         let now = now_local();
-        let inserted = user_message::ActiveModel {
-            from_user_id: Set(from_user_id),
-            to_user_id: Set(to_user_id),
-            title: Set(Some(validated.title.clone())),
-            content: Set(validated.content),
-            is_read: Set(false),
-            is_sensitive: Set(validated.is_sensitive),
-            created_at: Set(now),
-            ..Default::default()
-        }
-        .insert(db)
-        .await
-        .map_err(|e| envelope::db_err("internal_msg_insert", &e))?;
+        let message_id = if validated.deliver_message {
+            let inserted = user_message::ActiveModel {
+                from_user_id: Set(from_user_id),
+                to_user_id: Set(to_user_id),
+                title: Set(Some(validated.title.clone())),
+                content: Set(validated.content),
+                is_read: Set(false),
+                is_sensitive: Set(validated.is_sensitive),
+                created_at: Set(now),
+                ..Default::default()
+            }
+            .insert(db)
+            .await
+            .map_err(|e| envelope::db_err("internal_msg_insert", &e))?;
+            Some(inserted.id)
+        } else {
+            None
+        };
 
         let notification_id = if validated.notify {
-            match notice::push_notice_checked(
+            match notice::push_notice_sensitive_checked(
                 db,
                 to_user_id,
                 &validated.notify_title,
                 validated.notify_content,
                 validated.notify_link,
+                validated.notify_sensitive,
             )
             .await
             {
                 Ok(nid) => Some(nid),
                 Err(err) => {
                     tracing::error!(
-                        message_id = inserted.id,
+                        ?message_id,
                         to_user_id,
                         error = %err,
                         "internal message notification push failed"
                     );
+                    if !validated.deliver_message {
+                        return Err(envelope::err(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "notification_delivery_failed",
+                            "私密通知写入失败",
+                        ));
+                    }
                     None
                 }
             }
@@ -241,13 +299,15 @@ pub async fn create_internal_message(
         Ok((
             StatusCode::CREATED,
             InternalMessageReceipt {
-                id: inserted.id,
-                from_user_id: inserted.from_user_id,
-                to_user_id: inserted.to_user_id,
-                title: validated.title,
-                is_sensitive: inserted.is_sensitive,
+                id: message_id.or(notification_id).unwrap_or(0),
+                message_id,
                 notification_id,
-                created_at: inserted.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
+                from_user_id,
+                to_user_id,
+                title: validated.title,
+                is_sensitive: validated.is_sensitive,
+                notify_sensitive: validated.notify_sensitive,
+                created_at: now.format("%Y-%m-%dT%H:%M:%S").to_string(),
             },
         ))
     })
@@ -264,11 +324,13 @@ mod tests {
             to_user_id: 2,
             title: "凭证已发放".to_owned(),
             content: "x".repeat(1200),
+            deliver_message: None,
             notify: Some(true),
-            notify_title: Some("新站内信提醒".to_owned()),
-            notify_content: Some("请前往站内信箱查收".to_owned()),
-            notify_link: Some("/profile".to_owned()),
+            notify_title: Some("新私密通知".to_owned()),
+            notify_content: Some("请前往通知详情查收".to_owned()),
+            notify_link: Some("/support".to_owned()),
             sensitive: None,
+            notify_sensitive: None,
         }
     }
 
@@ -277,9 +339,33 @@ mod tests {
         let mut body = sample_body();
         body.content = "测".repeat(4000);
         let v = validate_body(&body).expect("should pass");
+        assert!(v.deliver_message);
         assert!(v.is_sensitive);
         assert!(v.notify);
-        assert_eq!(v.notify_link.as_deref(), Some("/profile"));
+        assert!(v.notify_sensitive);
+        assert_eq!(v.notify_link.as_deref(), Some("/support"));
+    }
+
+    #[test]
+    fn supports_notification_only_sensitive_delivery_up_to_4000_chars() {
+        let body = InternalMessageBody {
+            from_user_id: 1,
+            to_user_id: 2,
+            title: String::new(),
+            content: String::new(),
+            deliver_message: Some(false),
+            notify: Some(true),
+            notify_title: Some("私密凭证已发放".to_owned()),
+            notify_content: Some("密".repeat(4000)),
+            notify_link: None,
+            sensitive: Some(true),
+            notify_sensitive: None,
+        };
+        let v = validate_body(&body).expect("notification-only delivery should pass");
+        assert!(!v.deliver_message);
+        assert!(v.notify);
+        assert!(v.notify_sensitive);
+        assert_eq!(v.notify_link, None);
     }
 
     #[test]
@@ -294,7 +380,10 @@ mod tests {
 
         let mut bad_link = sample_body();
         bad_link.notify_link = Some("https://evil.example/".to_owned());
-        assert_eq!(validate_body(&bad_link).unwrap_err().0, "invalid_notify_link");
+        assert_eq!(
+            validate_body(&bad_link).unwrap_err().0,
+            "invalid_notify_link"
+        );
 
         let mut bad_uid = sample_body();
         bad_uid.to_user_id = 0;
@@ -307,5 +396,6 @@ mod tests {
         body.sensitive = Some(false);
         let v = validate_body(&body).expect("should pass");
         assert!(!v.is_sensitive);
+        assert!(!v.notify_sensitive);
     }
 }

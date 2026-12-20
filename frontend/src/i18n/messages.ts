@@ -1,6 +1,10 @@
 // Application UI copy only; source content and business identifiers are not translated.
 export const english: Record<string, string> = {
     "客服中心": "Support center",
+    "帮助与支持": "Help & Support",
+    "私密": "Private",
+    "私密内容，点击查看详情": "Private content, click to view details",
+    "私密内容，点击阅读详情": "Private content, click to read details",
     "客服工作台": "Support desk",
     "客服队列": "Support queue",
     "待客服回复": "Waiting for staff",

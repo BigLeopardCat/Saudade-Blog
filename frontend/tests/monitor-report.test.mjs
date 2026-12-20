@@ -82,7 +82,7 @@ console.log('\n① 客户端上报的 type ⊆ 服务端白名单（type 是匿�
     ok(clientSet.has('live2d_load_fail'),
         '提取规则认得出带数字的 kind（live2d_load_fail）',
         [...clientSet]);
-    ok(clientSet.size === 14, '提取到 14 种客户端 type', [...clientSet].sort());
+    ok(clientSet.size === 15, '提取到 15 种客户端 type', [...clientSet].sort());
 }
 
 console.log('\n② 白名单里没有"没人会发"的死条目（两边是同一份清单）');

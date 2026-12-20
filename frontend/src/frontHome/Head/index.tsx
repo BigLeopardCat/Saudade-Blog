@@ -2,7 +2,7 @@ import {t as tr, useLocale} from '../../i18n';
 import {Avatar, ConfigProvider, Modal, theme as antTheme} from 'antd'
 import './index.sass'
 import {Key, ReactElement, ReactNode, ReactPortal, useEffect, useRef, useState} from "react";
-import {Link, useLocation, useNavigate} from "react-router-dom";
+import {useLocation, useNavigate} from "react-router-dom";
 import {useAutoHideHeader} from './useAutoHideHeader';
 import ScenePicker from "../../components/ScenePicker";
 import SceneIcon from "../../components/SceneIcon";
@@ -36,7 +36,7 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
     const [showStatus, setShowStatus] = useState(false);
     const [phoneBarShow, setPhoneBarShow] = useState(false);
     const [isHovered, setIsHovered] = useState(false);
-    const [isLogin, setLogin] = useState(0)
+    const [isLogin, setLogin] = useState(() => (getToken() ? 1 : 0))
     const [centerOpen, setCenterOpen] = useState(false)
     const { counts: unreadCounts } = useUnread(isLogin === 1)
     const [showMobileCategory, setShowMobileCategory] = useState(false);
@@ -80,8 +80,14 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
             if (s === 'sun' || s === 'moon') setAnimation(s);
         };
         window.addEventListener('moon-sun-animation', handleMoonSun);
+        const handleOpenCenter = () => {
+            if (getToken()) setCenterOpen(true);
+            else navigate('/login');
+        };
+        window.addEventListener('saudade-open-user-center', handleOpenCenter);
         return () => {
             window.removeEventListener('moon-sun-animation', handleMoonSun);
+            window.removeEventListener('saudade-open-user-center', handleOpenCenter);
             window.removeEventListener('auth-change', onAuthChange);
         };
     }, []);
@@ -243,7 +249,7 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
                             <li onClick={() => { closePhoneBar(); navigate('talk'); }}><SceneIcon name="message"/>{tr("说说")}</li>
                             <li onClick={() => { closePhoneBar(); navigate('guestbook'); }}><SceneIcon name="book"/>{tr("留言板")}</li>
                             <li onClick={() => { closePhoneBar(); navigate('about'); }}><SceneIcon name="leaf"/>{tr("关于我")}</li>
-                            <li><Link to="/support" onClick={closePhoneBar}>{tr("客服中心")}</Link></li>
+                            <li onClick={() => { closePhoneBar(); navigate('/support'); }}><SceneIcon name="help"/>{tr("帮助与支持")}</li>
                         </ul>
                     </div>
                 </div>
@@ -277,6 +283,7 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
                         <li onClick={()=>navigate('talk')}><SceneIcon name="message"/>{tr("说说")}</li>
                         <li onClick={()=>navigate('guestbook')}><SceneIcon name="book"/>{tr("留言板")}</li>
                         <li onClick={()=>navigate('about')}><SceneIcon name="leaf"/>{tr("关于我")}</li>
+                        <li onClick={()=>navigate('/support')}><SceneIcon name="help"/>{tr("帮助与支持")}</li>
                     </ul>
                 </div>
 
@@ -293,7 +300,6 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
                             flexDirection: 'column',
                             gap: '5px'
                         }}>
-                            <Link className="theme-btn" to="/support">{tr("客服中心")}</Link>
                             {isLogin ? (
                                 <>
                                 <div className="theme-btn" onClick={openUserCenter}>{tr("设置")}</div>

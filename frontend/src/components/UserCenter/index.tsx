@@ -240,6 +240,12 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
         </div>
     )
 
+    const sensitiveTitle = (raw: string | null | undefined, isSensitive?: boolean) => {
+        const base = (raw || '').trim() || tr("（无标题）")
+        if (!isSensitive) return base
+        return base.includes('内容AI不可读') ? base : `${base}（内容AI不可读）`
+    }
+
     /** Resolve the selected notification from refreshed data by ID. */
     const openedNotice =
         noticeOpenId == null ? null : (notices || []).find((n) => n.id === noticeOpenId) || null
@@ -254,9 +260,10 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
                 <Tag color={n.type === 'announcement' ? 'geekblue' : 'cyan'}>
                     {n.type === 'announcement' ? tr("公告") : tr("通知")}
                 </Tag>
+                {n.isSensitive && <Tag color="magenta">{tr("私密")}</Tag>}
                 <span className="ucNoticeWhen">{fmtMinute(n.createdAt)}</span>
             </div>
-            <div className="ucNoticeDetailTitle">{n.title}</div>
+            <div className="ucNoticeDetailTitle">{sensitiveTitle(n.title, n.isSensitive)}</div>
             <div className="ucNoticeDetailBody">
                 <StickerText text={n.content} />
             </div>
@@ -333,13 +340,14 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
                                     <Tag color={n.type === 'announcement' ? 'geekblue' : 'cyan'}>
                                         {n.type === 'announcement' ? tr("公告") : tr("通知")}
                                     </Tag>
-                                    {n.title}
+                                    {n.isSensitive && <Tag color="magenta">{tr("私密")}</Tag>}
+                                    {sensitiveTitle(n.title, n.isSensitive)}
                                 </span>
                             }
                             description={
                                 <div className="ucBody">
                                     <div className="ucBodyText">
-                                        <StickerText text={n.content} />
+                                        {n.isSensitive ? tr("私密内容，点击查看详情") : <StickerText text={n.content} />}
                                     </div>
                                     <div className="ucBodyTime">{fmtMinute(n.createdAt)}</div>
                                 </div>
@@ -448,8 +456,13 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
                     </span>
                     <span className="ucMailWhen">{fmtMinute(m.createdAt)}</span>
                 </div>
-                <div className={`ucMailSubject${m.title ? '' : ' isNone'}`}>{m.title || tr("（无标题）")}</div>
-                <div className="ucMailSnippet">{snippet(m.content)}</div>
+                <div className={`ucMailSubject${m.title ? '' : ' isNone'}`}>
+                    {m.isSensitive && <Tag color="magenta" style={{ marginInlineEnd: 6 }}>{tr("私密")}</Tag>}
+                    {sensitiveTitle(m.title, m.isSensitive)}
+                </div>
+                <div className="ucMailSnippet">
+                    {m.isSensitive ? tr("私密内容，点击阅读详情") : snippet(m.content)}
+                </div>
             </div>
         </List.Item>
     )
@@ -468,8 +481,11 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
                     <div className="ucMailWhen">{fmtMinute(m.createdAt)}</div>
                 </div>
             </div>
-            <div className={`ucMailDetailTitle${m.title ? '' : ' isNone'}`}>{m.title || tr("（无标题）")}</div>
-            <div className="ucMailDetailBody">{m.content}</div>
+            <div className={`ucMailDetailTitle${m.title ? '' : ' isNone'}`}>
+                {m.isSensitive && <Tag color="magenta" style={{ marginInlineEnd: 6 }}>{tr("私密")}</Tag>}
+                {sensitiveTitle(m.title, m.isSensitive)}
+            </div>
+            <div className="ucMailDetailBody" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{m.content}</div>
             <div className="ucNoticeDetailFoot">{removeMailButton(m.id, outgoing)}</div>
         </div>
     )

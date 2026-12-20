@@ -470,11 +470,19 @@ async fn change(
     if desk.staff() && (p.action == "rate" || p.rating.is_some()) {
         return Err(bad("仅用户本人可提交服务评分"));
     }
-    match p.action.as_str() {
+    let raw_action = p.action.trim().to_ascii_lowercase();
+    let mut outbox_event: Option<&'static str> = None;
+    let mut note_text = String::new();
+    match raw_action.as_str() {
         "reply" if p.rating.is_none() => {
+            p.action = "reply".to_owned();
             p.body = bounded(&p.body, 4000, "回复须为 1 至 4000 字")?;
         }
         "resolve" if p.body.is_empty() => {
+            p.action = "resolve".to_owned();
+            if desk.staff() {
+                outbox_event = Some(crate::routes::v1::domain_events::EV_SUPPORT_CASE_RESOLVED);
+            }
             if let Some(score) = p.rating {
                 p.body = match p.rating_comment.as_deref() {
                     Some(note) => format!("评分 {score}/5：{note}"),
@@ -482,21 +490,95 @@ async fn change(
                 };
             }
         }
+        "approve" | "reject" if desk.staff() && p.rating.is_none() => {
+            let trimmed = p.body.trim();
+            if trimmed.chars().count() > 3900 || trimmed.contains('\0') {
+                return Err(bad("审核备注须在 3900 字以内"));
+            }
+            note_text = trimmed.to_owned();
+            let prefix = if raw_action == "approve" {
+                outbox_event = Some(crate::routes::v1::domain_events::EV_SUPPORT_CASE_APPROVED);
+                "批准通过"
+            } else {
+                outbox_event = Some(crate::routes::v1::domain_events::EV_SUPPORT_CASE_REJECTED);
+                "已驳回"
+            };
+            p.action = "resolve".to_owned();
+            p.body = if note_text.is_empty() {
+                prefix.to_owned()
+            } else {
+                format!("{prefix}：{note_text}")
+            };
+        }
         "rate" if p.body.is_empty() => {
             let Some(score) = p.rating else {
                 return Err(bad("请选择 1 至 5 星评分"));
             };
+            p.action = "rate".to_owned();
             p.body = match p.rating_comment.as_deref() {
                 Some(note) => format!("评分 {score}/5：{note}"),
                 None => format!("评分 {score}/5"),
             };
         }
-        "escalate" | "reopen" if p.body.is_empty() && p.rating.is_none() => {}
+        "escalate" | "reopen" if p.body.is_empty() && p.rating.is_none() => {
+            p.action = raw_action.clone();
+        }
         _ => return Err(bad("客服操作无效")),
     }
-    Ok(Json(ApiResponse::success(
-        store::change(&s.db, uid, desk, id, p).await?,
-    )))
+    let updated = store::change(&s.db, uid, desk, id, p).await?;
+    if desk.staff() {
+        if let Some(ev_type) = outbox_event {
+            crate::routes::v1::domain_events::record(
+                &s.db,
+                ev_type,
+                "support_case",
+                updated.id,
+                Some(uid),
+                serde_json::json!({
+                    "case_id": updated.id,
+                    "owner_id": updated.owner_id,
+                    "admin_id": uid,
+                    "kind": updated.kind,
+                    "category": updated.category,
+                    "subject": updated.subject,
+                    "note": note_text,
+                }),
+            )
+            .await;
+        }
+        if matches!(raw_action.as_str(), "approve" | "reject") {
+            let (title, content) = if raw_action == "approve" {
+                let suffix = if note_text.is_empty() {
+                    String::new()
+                } else {
+                    format!("，备注：{}", crate::routes::v1::public::truncate_chars(&note_text, 200))
+                };
+                (
+                    "客服工单已审核通过",
+                    format!("你的工单 #{}「{}」已审核通过{}。", updated.id, updated.subject, suffix),
+                )
+            } else {
+                let suffix = if note_text.is_empty() {
+                    String::new()
+                } else {
+                    format!("，原因：{}", crate::routes::v1::public::truncate_chars(&note_text, 200))
+                };
+                (
+                    "客服工单已驳回",
+                    format!("你的工单 #{}「{}」未通过审核{}。", updated.id, updated.subject, suffix),
+                )
+            };
+            let _ = crate::routes::notice::push_notice_checked(
+                &s.db,
+                updated.owner_id,
+                title,
+                Some(content),
+                Some("/support".to_owned()),
+            )
+            .await;
+        }
+    }
+    Ok(Json(ApiResponse::success(updated)))
 }
 
 #[cfg(test)]
