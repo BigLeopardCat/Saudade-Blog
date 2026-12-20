@@ -49,6 +49,30 @@ function renderInline(text: string): ReactNode[] {
     return out;
 }
 
+const SAFE_ATTACHMENT_RE = /!\[([^\]]*)\]\((\/api\/protect\/download\/support-feedback\/[A-Za-z0-9_.-]+)\)/g;
+
+function EventBody({text}: {text: string}) {
+    const attachments: Array<{alt: string; url: string}> = [];
+    const stripped = text.replace(SAFE_ATTACHMENT_RE, (_m, alt: string, url: string) => {
+        attachments.push({alt: alt || '截图', url});
+        return '';
+    }).replace(/\n{3,}/g, '\n\n').trim();
+    return (
+        <div className="support-event-body">
+            {stripped && <p>{stripped}</p>}
+            {attachments.length > 0 && (
+                <div className="support-event-attachments">
+                    {attachments.map((img, i) => (
+                        <a key={`${img.url}-${i}`} href={img.url} target="_blank" rel="noopener noreferrer" className="support-event-shot">
+                            <img src={img.url} alt={img.alt} loading="lazy" />
+                        </a>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+}
+
 function RichFaqBody({text}: {text: string}) {
     const blocks = text.replace(/\r\n/g, '\n').split(/\n\s*\n/).map(b => b.trim()).filter(Boolean);
     return (
@@ -277,7 +301,7 @@ function Thread({token, base, id, staff, compact, back}: {token: string; base: s
                                     <span className="support-event-action">{t(actions[event.action] || event.action)}</span>
                                     <time dateTime={event.createdAt}>{date(event.createdAt, locale)}</time>
                                 </div>
-                                {event.body && <p>{event.body}</p>}
+                                {event.body && <EventBody text={event.body} />}
                             </li>
                         ))}
                     </ol>

@@ -222,7 +222,19 @@
 .support-event-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; font-size: .88rem; }
 .support-event-action { color: var(--support-muted); }
 .support-event-meta time { margin-inline-start: auto; color: var(--support-muted); font-size: .82rem; }
-.support-event p { white-space: pre-wrap; margin: .5rem 0 0; }
+.support-event p { white-space: pre-wrap; margin: .5rem 0 0; word-break: break-word; }
+.support-event-attachments { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.support-event-shot {
+  display: block;
+  width: 152px;
+  height: 106px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--support-border, #e5e7eb);
+  background: var(--support-surface, #f8fafc);
+}
+.support-event-shot img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .18s ease; }
+.support-event-shot:hover img { transform: scale(1.03); }
 
 /* Admin approve/reject panel */
 .support-approve-bar {

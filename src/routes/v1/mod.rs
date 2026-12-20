@@ -45,6 +45,10 @@ pub fn router() -> Router<Arc<AppState>> {
             "/api/v1/me/support/cases",
             get(support::list_my_cases).post(support::open_my_case),
         )
+        .route(
+            "/api/v1/me/support/attachments",
+            post(support::upload_my_attachment).layer(support::attachment_body_limit()),
+        )
         .route("/api/v1/me/support/cases/{id}", get(support::get_my_case))
         .route(
             "/api/v1/me/support/cases/{id}/action",

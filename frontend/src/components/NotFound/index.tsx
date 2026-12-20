@@ -113,9 +113,34 @@ const NotFound = () => {
     const [showExtra, setShowExtra] = useState(false)
     const [promptNote, setPromptNote] = useState('')
     const [manualConvId, setManualConvId] = useState(navCtx.conversationId)
+    const [shots, setShots] = useState<Array<{file: File; previewUrl: string}>>([])
     const [fbBusy, setFbBusy] = useState(false)
     const [fbDone, setFbDone] = useState<string | null>(null)
     const [fbError, setFbError] = useState('')
+    const shotInputRef = useRef<HTMLInputElement>(null)
+    const hasLogin = Boolean(getLiveAuthToken())
+
+    useEffect(() => () => {
+        shots.forEach(s => { try { URL.revokeObjectURL(s.previewUrl) } catch {} })
+    }, [shots])
+
+    const addShotFiles = (files: FileList | null) => {
+        if (!files || !files.length) return
+        const incoming = Array.from(files).filter(f => f.type.startsWith('image/'))
+        if (!incoming.length) return
+        setShots(prev => {
+            const next = [...prev]
+            for (const f of incoming) {
+                if (next.length >= 3) break
+                if (f.size > 3 * 1024 * 1024) {
+                    setFbError(tr('单张截图不能超过 3MB'))
+                    continue
+                }
+                next.push({file: f, previewUrl: URL.createObjectURL(f)})
+            }
+            return next
+        })
+    }
 
     const decodeFace = (face: string, image: HTMLImageElement) => {
         void image.decode().then(() => {
@@ -166,23 +191,47 @@ const NotFound = () => {
         if (token) headers.Authorization = `Bearer ${token}`
 
         try {
+            const uploadedUrls: string[] = []
+            if (token && shots.length) {
+                for (const s of shots) {
+                    const form = new FormData()
+                    form.append('file', s.file, s.file.name || 'screenshot.png')
+                    const upRes = await fetch(runtimeBaseURL + '/api/v1/me/support/attachments', {
+                        method: 'POST',
+                        headers: {Authorization: `Bearer ${token}`},
+                        body: form,
+                    })
+                    if (!upRes.ok) {
+                        const errJ = await upRes.json().catch(() => null) as {error?: {message?: string}} | null
+                        throw new Error(errJ?.error?.message || tr('截图上传失败，请重试'))
+                    }
+                    const upJ = await upRes.json().catch(() => null) as {data?: {url?: string}} | null
+                    if (upJ?.data?.url) uploadedUrls.push(upJ.data.url)
+                }
+            }
+
             reportError({
                 type: 'agent_feedback',
                 url: navCtx.targetPath,
                 message: traceSummary,
-                stack: `404 agent misnavigation reported at ${ts}`,
+                stack: JSON.stringify({
+                    source: '404_feedback',
+                    reported_at: ts,
+                    screenshots: uploadedUrls.length ? uploadedUrls : undefined,
+                }),
             })
 
             let ticketId: number | null = null
             if (token) {
                 const bodyLines = [
-                    '【404 页面一键反馈：Agent 误导跳转】',
+                    '【404 页面反馈：Agent 误导跳转】',
                     `- 错误页面路径：${navCtx.targetPath}`,
                     `- 来源页面：${navCtx.fromPath || '（未知/直接访问）'}`,
                     `- 对话会话 ID：${convId}`,
                     `- 检测到站内 SPA 跳转：${navCtx.detectedFromAgent ? '是' : '否'}${navCtx.navAt ? `（${navCtx.navAt}）` : ''}`,
                     `- 上报时间：${ts}`,
                     note ? `- 用户补充（当时提问/经过）：${note}` : '',
+                    ...(uploadedUrls.length ? ['\n【附带截图】', ...uploadedUrls.map((u, i) => `![截图 ${i + 1}](${u})`)] : []),
                 ].filter(Boolean).join('\n')
                 const tRes = await fetch(runtimeBaseURL + '/api/v1/me/support/cases', {
                     method: 'POST',
@@ -205,11 +254,11 @@ const NotFound = () => {
 
             setFbDone(
                 ticketId
-                    ? tr('已一键提交溯源反馈并生成工单 #{0}，感谢帮助我们改进泠月喵！', {'0': ticketId})
-                    : tr('已一键上报本次错误路径与溯源信息，感谢帮助我们改进泠月喵！'),
+                    ? tr('已提交溯源反馈并生成工单 #{0}，感谢帮助我们改进泠月喵！', {'0': ticketId})
+                    : tr('已上报本次错误路径与溯源信息，感谢帮助我们改进泠月喵！'),
             )
-        } catch {
-            setFbError(tr('网络异常，反馈未能发出，请稍后重试。'))
+        } catch (err) {
+            setFbError(err instanceof Error && err.message ? err.message : tr('网络异常，反馈未能发出，请稍后重试。'))
         } finally {
             setFbBusy(false)
         }
@@ -251,7 +300,7 @@ const NotFound = () => {
 
             <aside className="mascot-error__feedback" aria-label={tr("Agent 错误跳转反馈")}>
                 <p className="mascot-error__feedback-tip">
-                    {tr("如果是「泠月喵」助手错误把你带到这个页面，请点击下方一键反馈，系统会自动附带错误路径与溯源信息。")}
+                    {tr("如果是「泠月喵」助手错误把你带到这个页面，请点击下方提交反馈，系统会自动附带错误路径与溯源信息。")}
                 </p>
                 <div className="mascot-error__feedback-meta">
                     <span>{tr("错误路径")}：<code>{navCtx.targetPath}</code></span>
@@ -280,6 +329,37 @@ const NotFound = () => {
                                         onChange={e => setManualConvId(e.target.value)}
                                     />
                                 )}
+                                {hasLogin && (
+                                    <div style={{display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8}}>
+                                        <input
+                                            ref={shotInputRef}
+                                            type="file"
+                                            accept="image/png,image/jpeg,image/webp,image/gif"
+                                            multiple
+                                            hidden
+                                            onChange={e => { addShotFiles(e.target.files); e.target.value = '' }}
+                                        />
+                                        <button
+                                            type="button"
+                                            className="mascot-error__feedback-more"
+                                            disabled={shots.length >= 3}
+                                            onClick={() => shotInputRef.current?.click()}
+                                        >
+                                            {tr('＋ 上传截图（{0}/3）', {'0': shots.length})}
+                                        </button>
+                                        {shots.map((s, idx) => (
+                                            <span key={s.previewUrl} style={{position: 'relative', display: 'inline-block'}}>
+                                                <img src={s.previewUrl} alt={`shot-${idx + 1}`} style={{width: 56, height: 42, objectFit: 'cover', borderRadius: 6, verticalAlign: 'middle'}} />
+                                                <button
+                                                    type="button"
+                                                    aria-label={tr('移除截图')}
+                                                    onClick={() => setShots(prev => prev.filter((_, i) => i !== idx))}
+                                                    style={{position: 'absolute', top: -6, right: -6, width: 18, height: 18, borderRadius: '50%', border: 0, background: 'rgba(15,23,42,.75)', color: '#fff', fontSize: 11, lineHeight: '18px', padding: 0, cursor: 'pointer'}}
+                                                >×</button>
+                                            </span>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
                         )}
                         <div className="mascot-error__feedback-btns">
@@ -289,14 +369,14 @@ const NotFound = () => {
                                 disabled={fbBusy}
                                 onClick={() => void submitAgentFeedback()}
                             >
-                                {fbBusy ? tr("正在提交溯源信息…") : tr("一键反馈 Agent 误导")}
+                                {fbBusy ? tr("正在提交溯源信息…") : tr("提交反馈")}
                             </button>
                             <button
                                 type="button"
                                 className="mascot-error__feedback-more"
                                 onClick={() => setShowExtra(v => !v)}
                             >
-                                {showExtra ? tr("收起补充") : tr("补充提问经过（可选）")}
+                                {showExtra ? tr("收起补充") : tr("补充说明/截图（可选）")}
                             </button>
                         </div>
                         {fbError && <p className="mascot-error__feedback-err" role="alert">{fbError}</p>}

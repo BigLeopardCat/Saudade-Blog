@@ -1,18 +1,22 @@
 //! Unified `/api/v1/{public,me,admin}/support/*` endpoints for chat-native support tickets & 5-star ratings.
 
 use axum::{
-    extract::{Path, Query, State},
+    extract::{DefaultBodyLimit, Multipart, Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::Response,
     Json,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+use tokio::io::AsyncWriteExt;
 
-use crate::routes::{
-    notice,
-    support::{self, store, Change, Desk, Failure, Opening, Window},
-    AppState,
+use crate::{
+    routes::{
+        notice,
+        support::{self, store, Change, Desk, Failure, Opening, Window},
+        AppState,
+    },
+    utils::{image_ext_allowed, sniff_image_ext, upload_dir, ALLOWED_IMAGE_EXTS_TEXT},
 };
 
 use super::{
@@ -70,6 +74,117 @@ pub struct SupportActionBody {
     pub rating: Option<i16>,
     #[serde(default)]
     pub rating_comment: Option<String>,
+}
+
+const SUPPORT_ATTACHMENT_MAX_BYTES: usize = 3 * 1024 * 1024;
+const SUPPORT_ATTACHMENT_URL_PREFIX: &str = "/api/protect/download/support-feedback/";
+
+#[derive(Serialize)]
+pub struct SupportAttachmentDto {
+    pub url: String,
+    pub size: usize,
+    pub ext: String,
+}
+
+pub fn attachment_body_limit() -> DefaultBodyLimit {
+    DefaultBodyLimit::max(4 * 1024 * 1024)
+}
+
+/// `POST /api/v1/me/support/attachments`
+///
+/// Authenticated screenshot upload for chat / 404 / support feedback tickets.
+/// Validates image magic bytes, writes to `uploads/support-feedback/<uid>_<uuid>.<ext>`,
+/// and never registers into the public blog gallery.
+pub async fn upload_my_attachment(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    mut multipart: Multipart,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    let Ok(Some(field)) = multipart.next_field().await else {
+        return envelope::err(StatusCode::BAD_REQUEST, "missing_file", "没有收到截图文件");
+    };
+    let data = match field.bytes().await {
+        Ok(b) => b,
+        Err(e) => {
+            tracing::warn!("[support.attachment] read failed uid={}: {}", actor.id, e);
+            return envelope::err(
+                StatusCode::BAD_REQUEST,
+                "invalid_upload",
+                "读取截图失败（可能超过 3MB 上限）",
+            );
+        }
+    };
+    if data.is_empty() {
+        return envelope::err(StatusCode::BAD_REQUEST, "empty_file", "截图文件为空");
+    }
+    if data.len() > SUPPORT_ATTACHMENT_MAX_BYTES {
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "file_too_large",
+            "单张截图不能超过 3MB",
+        );
+    }
+    let Some(ext) = sniff_image_ext(&data) else {
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "unsupported_image",
+            format!("只支持这些图片格式：{ALLOWED_IMAGE_EXTS_TEXT}"),
+        );
+    };
+    if !image_ext_allowed(ext) {
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "unsupported_image",
+            format!("只支持这些图片格式：{ALLOWED_IMAGE_EXTS_TEXT}"),
+        );
+    }
+
+    let dir = upload_dir().join("support-feedback");
+    if let Err(e) = tokio::fs::create_dir_all(&dir).await {
+        tracing::error!("[support.attachment] mkdir failed uid={}: {}", actor.id, e);
+        return envelope::err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "storage_unavailable",
+            "截图存储不可用，请稍后重试",
+        );
+    }
+    let fname = format!("{}_{}.{}", actor.id, uuid::Uuid::new_v4().simple(), ext);
+    let path = dir.join(&fname);
+    let mut file = match tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .await
+    {
+        Ok(f) => f,
+        Err(e) => {
+            tracing::error!("[support.attachment] open failed uid={}: {}", actor.id, e);
+            return envelope::err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "storage_unavailable",
+                "保存截图失败，请稍后重试",
+            );
+        }
+    };
+    if file.write_all(&data).await.is_err() || file.flush().await.is_err() {
+        let _ = tokio::fs::remove_file(&path).await;
+        return envelope::err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "storage_unavailable",
+            "保存截图失败，请稍后重试",
+        );
+    }
+    drop(file);
+
+    envelope::created(SupportAttachmentDto {
+        url: format!("{SUPPORT_ATTACHMENT_URL_PREFIX}{fname}"),
+        size: data.len(),
+        ext: ext.to_string(),
+    })
 }
 
 /// `GET /api/v1/public/support/topics`
