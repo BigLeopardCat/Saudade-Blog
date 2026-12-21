@@ -42,6 +42,28 @@
       border-radius: 6px
       &:hover
         opacity: .8
+  .article
+    position: relative
+    max-width: 100%
+    @media only screen and (max-width: 960px)
+      width: min(640px, 92vw)
+      margin-top: 18px
+      .talkTime
+        position: static
+        transform: none
+        margin: 0 0 6px 4px
+        font-size: 13px
+        .talkTime-year,
+        .talkTime-day
+          font-size: 13px
+      .talk
+        width: 100%
+        margin-top: 0
+        padding: 14px 16px
+        &:before,
+        &:after
+          display: none
+
   .talk
     // 深链定位（`?tk=`）时闪一下：与评论区 `.comment-hit` **同一套做法**（同色、同时长、
     // 同为 inset 描边 + 外发光），只换了动画名。页面里两处"我刚把你指的那条圈出来了"
@@ -51,27 +73,14 @@
     &.talk-hit
       animation: talkHit 1.8s ease-out
     position: relative
-    width: min(560px, 88vw)
+    width: min(640px, 88vw)
+    margin-top: 25px
     padding: 18px 20px
     margin-bottom: 14px
     background-color: var(--washi-paper-2, #fff6fa)
     border: 1px solid var(--washi-line-2, rgba(198, 152, 192, 0.28))
     color: var(--font-title-color)
     transition: 0.25s
-    @media only screen and (max-width: 768px)
-      width: min(560px, 92vw)
-      padding: 14px 16px
-      &:before,
-      &:after
-        display: none
-      .talkTime
-        position: static
-        transform: none
-        margin-bottom: 8px
-        font-size: 12px
-        .talkTime-year,
-        .talkTime-day
-          font-size: 13px
     &:before
       content: ""
       position: absolute
@@ -92,9 +101,9 @@
       background-color: var(--washi-pink-deep, #d94f9a)
     .ant-card-body
       color: var(--font-title-color)
-      color: var(--font-title-color)
-      color: var(--font-title-color)
       padding: 10px
+    .ant-card-meta-detail
+      min-width: 0
 
     .talk-head
       display: flex
@@ -129,7 +138,16 @@
       font-size: 16px
       font-weight: 600
       color: var(--font-title-color)
-      margin: 6px 0 2px
+      margin: 6px 0 4px
+      word-break: break-word
+
+    .talk-content
+      font-size: 14px
+      font-weight: 400
+      line-height: 1.75
+      white-space: pre-wrap
+      word-break: break-word
+      overflow-wrap: anywhere
 .timeLine
   @media only screen and (max-width: 800px)
     width: 80%

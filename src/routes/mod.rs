@@ -418,6 +418,7 @@ pub fn create_router(state: AppState) -> Router {
         
         .route("/api/protected/diagnostics", get(diagnostics::read))
         .route("/api/protected/stats/users", get(stats::user_stats))
+        .route("/api/protected/stats/support", get(stats::support_stats))
         .route("/api/protected/stats/notes", get(note_stats::note_report))
         .route("/api/protected/stats/notes/periods", get(note_stats::note_period_report))
 

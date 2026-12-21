@@ -139,6 +139,7 @@ const READS: &[&str] = &[
     "/api/protected/quota",
     "/api/protected/quota/requests",
     "/api/protected/stats/users",
+    "/api/protected/stats/support",
     "/api/protected/stats/notes",
     "/api/protected/stats/notes/periods",
     "/api/protected/moderation/summary",

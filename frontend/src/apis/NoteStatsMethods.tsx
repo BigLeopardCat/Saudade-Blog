@@ -7,6 +7,7 @@ import type {
     NoteStatsReport,
     PeriodKind,
     PeriodReport,
+    SupportStatsReport,
     UserStatsReport,
 } from "../interface/NoteStatsType";
 
@@ -82,6 +83,14 @@ function getUserStatsReport() {
     });
 }
 
+/** 工单系统数据报表（管理员）。`stats.rs::support_stats`。 */
+function getSupportStatsReport() {
+    return http<Envelope<SupportStatsReport>>({
+        url: "/api/protected/stats/support",
+        method: "GET",
+    });
+}
+
 export {
     getNoteStats,
     reportNoteView,
@@ -90,4 +99,5 @@ export {
     getNoteStatsReport,
     getNotePeriodReport,
     getUserStatsReport,
+    getSupportStatsReport,
 };

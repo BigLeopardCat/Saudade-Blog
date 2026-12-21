@@ -218,8 +218,8 @@ with sync_playwright() as p:
     # 判 `wavy` 而不是判 `underline`：某天有人改成实线下划线也值得再看一眼，但**波浪**是
     # 用户点名要删的那个。
     check("标题上没有波浪线了", "wavy" not in head["deco"], head["deco"])
-    check("两个页签：文章数据 / 用户活跃",
-          head["tabs"] == ["文章数据", "用户活跃"], str(head["tabs"]))
+    check("三个页签：文章数据 / 用户活跃 / 工单报表",
+          head["tabs"] == ["文章数据", "用户活跃", "工单报表"], str(head["tabs"]))
     check("默认落在「文章数据」", head["active"] == "文章数据", str(head["active"]))
 
     # 二、文章数据页：四个汇总卡 + 四个榜

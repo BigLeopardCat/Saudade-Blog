@@ -13,8 +13,23 @@
     margin-bottom: 18px
     border-bottom: 2px solid var(--washi-line, rgba(198, 152, 192, 0.42))
 
+  .talkGrid
+    display: grid
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr))
+    gap: 18px
+    align-items: stretch
+
+  .talkGridItem
+    min-width: 0
+    display: flex
+
   .talkCard
-    margin-bottom: 10px
+    width: 100%
+    min-width: 0
+    height: 100%
+    display: flex
+    flex-direction: column
+    margin: 0
     background-color: var(--washi-paper-2, rgba(255, 255, 255, 0.8))
     border: 1px solid var(--washi-line-2, rgba(198, 152, 192, 0.24))
     transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease
@@ -23,14 +38,59 @@
       border-color: var(--washi-pink, #ff9ec9)
       box-shadow: 0 6px 18px -10px rgba(120, 60, 110, 0.35)
     .ant-card-body
-      padding: 12px 14px
+      flex: 1 1 auto
+      display: flex
+      flex-direction: column
+      padding: 14px 16px
+      min-width: 0
+    .ant-card-meta
+      flex: 1 1 auto
+      min-width: 0
+    .ant-card-meta-detail
+      min-width: 0
+      overflow: hidden
+    .ant-card-meta-title
+      white-space: normal
+      word-break: break-word
+      font-size: 15px
+      font-weight: 600
+      line-height: 1.4
+      margin-bottom: 6px
+    .ant-card-meta-description
+      font-size: 13.5px
+      font-weight: 400
+      line-height: 1.65
+      white-space: pre-wrap
+      word-break: break-word
+      overflow-wrap: anywhere
+      display: -webkit-box
+      -webkit-line-clamp: 5
+      -webkit-box-orient: vertical
+      overflow: hidden
+    .ant-card-actions
+      margin-top: auto
 
-  .talkCard__who
-    margin-top: 6px
+  .talkCard__footer
+    margin-top: 12px
+    padding-top: 8px
+    border-top: 1px dashed var(--washi-line-2, rgba(198, 152, 192, 0.24))
+    display: flex
+    align-items: center
+    justify-content: space-between
+    gap: 8px
     font-size: 12px
     font-weight: 400
-    text-align: right
     color: var(--washi-ink-3, #a08ba8)
+
+  .talkCard__time
+    font-variant-numeric: tabular-nums
+    white-space: nowrap
+
+  .talkCard__who
+    overflow: hidden
+    text-overflow: ellipsis
+    white-space: nowrap
+    text-align: right
 @media only screen and (max-width: 1024px)
   .Comments_Body
     height: auto
@@ -38,10 +98,9 @@
     padding: 12px
 
   .Comments_Body .talkGrid
-    grid-template-columns: 1fr !important
-    grid-gap: 16px !important
+    grid-template-columns: 1fr
+    gap: 14px
 
   .Comments_Body .talkCard
-    width: 100% !important
-    // 卡片自己也要能缩：`min-width:auto` 这条自动下限会让 flex/grid 项拒绝缩到内容宽以下。
+    width: 100%
     min-width: 0

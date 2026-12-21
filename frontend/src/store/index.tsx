@@ -4,7 +4,12 @@ import talksReducer from "./components/talks.tsx";
 import categoriesReducer from "./components/categories.tsx";
 import tagReducer from "./components/tags.tsx";
 import { setupListeners } from '@reduxjs/toolkit/query';
-import { AGENT_TURN_DONE_EVENT, isConfirmationAttempt } from '../components/UserCenter/agentTurn';
+import {
+    AGENT_TURN_DONE_EVENT,
+    hasCatalogMutation,
+    hasFavoriteMutation,
+    hasGalleryMutation,
+} from '../components/UserCenter/agentTurn';
 import { catalogApi } from './catalogApi';
 import {galleryApi} from '../apis/galleryApi';
 import {privateApi, FAVORITES_CHANGED_EVENT, UNREAD_CHANGED_EVENT} from '../apis/privateApi';
@@ -32,10 +37,15 @@ window.addEventListener(AGENT_TURN_DONE_EVENT, event => {
     delayedUnreadTimer = setTimeout(() => {
         store.dispatch(privateApi.util.invalidateTags(['Unread']));
     }, 3500);
-    if (!isConfirmationAttempt(event)) return;
-    store.dispatch(catalogApi.util.invalidateTags(['Search']));
-    store.dispatch(galleryApi.util.invalidateTags(['Images','Folders','Transfers']));
-    store.dispatch(privateApi.util.invalidateTags(['Favorites','FavoriteState']));
+    if (hasCatalogMutation(event)) {
+        store.dispatch(catalogApi.util.invalidateTags(['Search']));
+    }
+    if (hasGalleryMutation(event)) {
+        store.dispatch(galleryApi.util.invalidateTags(['Images','Folders','Transfers']));
+    }
+    if (hasFavoriteMutation(event)) {
+        store.dispatch(privateApi.util.invalidateTags(['Favorites','FavoriteState']));
+    }
 });
 
 window.addEventListener(FAVORITES_CHANGED_EVENT, () => {

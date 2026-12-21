@@ -1,9 +1,9 @@
 import './index.sass'
-import {Avatar, Card, Col, ConfigProvider, Form, Input, message, Modal, Popconfirm, Row} from "antd";
+import {Avatar, Card, ConfigProvider, Empty, Form, Input, message, Modal, Popconfirm} from "antd";
 import { EditOutlined,DeleteOutlined  } from '@ant-design/icons';
 import NewButton from "../../../components/Buttons/NewButton";
 import SearchButton from "../../../components/Buttons/SearchButton";
-import {useEffect, useState} from "react";
+import {useEffect, useMemo, useState} from "react";
 import {Talk, updateTalk} from "../../../interface/TalkType";
 import dayjs from "dayjs";
 import {createTalk, delTalkById, getTalkList, updateTalkById} from "../../../apis/TalkMethods.tsx";
@@ -14,8 +14,9 @@ const Comments = () => {
     const [form] = Form.useForm();
     const [open, setOpen] = useState(false);
     const [confirmLoading, setConfirmLoading] = useState(false);
-    const [talks,setTalks] = useState([])
+    const [talks,setTalks] = useState<Talk[]>([])
     const [isEdit,setEdit] = useState(0)
+    const [keyword, setKeyword] = useState('')
 
 
     useEffect(() => {
@@ -149,6 +150,14 @@ const Comments = () => {
 
 
 
+    const filteredTalks = useMemo(() => {
+        const q = keyword.trim().toLowerCase();
+        if (!q) return talks;
+        return talks.filter((talk) =>
+            `${talk.talkTitle || ''} ${talk.content || ''} ${talk.nickname || ''}`.toLowerCase().includes(q)
+        );
+    }, [talks, keyword]);
+
     return <div className='Comments_Body'>
         <ConfigProvider
             theme={{
@@ -165,41 +174,47 @@ const Comments = () => {
                         <i className="iconfont icon-pinglun4" style={{ fontWeight: '100', fontSize: 34, color: 'var(--washi-sky, #8fd3ea)' }} /> 说说
                     </h2>
                 </div>
-                <SearchButton />
+                <SearchButton value={keyword} onChange={setKeyword} />
             </div>
-            <Row gutter={16} className="talkGrid" style={{ display: 'grid',
-                gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
-                gap: 18 }}>
-                {talks.map((talk:Talk) => (
-                    <Col key={talk.talkKey} style={{ maxWidth: '100%' }}>
-                        <Card
-                            hoverable
-                            style={{ width: '100%', fontWeight: 600 }}
-                            className='talkCard'
-                            actions={[
-                                <EditOutlined key="edit" onClick={()=>change_comment(talk)}/>,
-                                <Popconfirm
-                                    title="删除确认"
-                                    description="确定删除此说说?"
-                                    onConfirm={()=>confirm(talk.talkKey)}
-                                    okText="Yes"
-                                    cancelText="No"
-                                    style={{position: 'absolute'}}
-                                >
-                                    <DeleteOutlined key="delete" />
-                                </Popconfirm>
-                            ]}
-                        >
-                            <Card.Meta
-                                avatar={<Avatar src={talk.avatar || undefined} />}
-                                title={talk.talkTitle}
-                                description={talk.content}
-                            />
-                            <div className='talkCard__who'>{talk.nickname}</div>
-                        </Card>
-                    </Col>
-                ))}
-            </Row>
+            {filteredTalks.length === 0 ? (
+                <Empty description={keyword.trim() ? '没有匹配的说说' : '还没有说说'} style={{ marginTop: 48 }} />
+            ) : (
+                <div className="talkGrid">
+                    {filteredTalks.map((talk: Talk) => (
+                        <div key={talk.talkKey} className="talkGridItem">
+                            <Card
+                                hoverable
+                                className='talkCard'
+                                actions={[
+                                    <EditOutlined key="edit" onClick={()=>change_comment(talk)}/>,
+                                    <Popconfirm
+                                        key="delete"
+                                        title="删除确认"
+                                        description="确定删除此说说?"
+                                        onConfirm={()=>confirm(talk.talkKey)}
+                                        okText="Yes"
+                                        cancelText="No"
+                                    >
+                                        <DeleteOutlined />
+                                    </Popconfirm>
+                                ]}
+                            >
+                                <Card.Meta
+                                    avatar={<Avatar src={talk.avatar || undefined} />}
+                                    title={talk.talkTitle || '无标题说说'}
+                                    description={talk.content}
+                                />
+                                <div className='talkCard__footer'>
+                                    <span className='talkCard__time'>
+                                        {talk.createTime ? dayjs(talk.createTime).format('YYYY-MM-DD HH:mm') : ''}
+                                    </span>
+                                    <span className='talkCard__who'>{talk.nickname}</span>
+                                </div>
+                            </Card>
+                        </div>
+                    ))}
+                </div>
+            )}
 
             <Modal
                 title="说说修改"

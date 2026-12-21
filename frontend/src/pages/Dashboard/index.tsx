@@ -1,5 +1,5 @@
 import SeoHelmet from '../../components/SeoHelmet';
-import {useEffect, useRef, useState, type ReactNode} from 'react';
+import {useEffect, useRef, useState, type MouseEvent, type ReactNode} from 'react';
 import './index.css';
 import {Outlet, useLocation, useNavigate} from "react-router-dom";
 import {Card, Spin, Avatar, ConfigProvider, message, theme as antdTheme} from "antd";
@@ -71,7 +71,9 @@ const WASHI_THEME = {
 const Dashboard = () => {
     const navigate = useNavigate();
     const { pathname } = useLocation();
-    const [tier, setTier] = useState<0 | 1 | 2>(1);
+    const [pinnedExpanded, setPinnedExpanded] = useState(false);
+    const [hovered, setHovered] = useState(false);
+    const [searchFocused, setSearchFocused] = useState(false);
     const [isDarkMode, setDarkMode] = useState(false);
     const [loading, setLoading] = useState(false);
     const [searchVal, setSearchVal] = useState('');
@@ -124,21 +126,35 @@ const Dashboard = () => {
         document.body.classList.toggle('washiDark', isDarkMode);
     }, [isDarkMode]);
 
-    /* 那颗 `.toggle`（圆钮里的箭头）：展开态显 ◀、其余显 ▶，所以它的动作是
-       「88 ⇄ 250」，而极简档（0）按一下先回到 88 —— 与箭头指的方向一致。 */
-    const handleToggleClick = () => {
-        setTier(t => (t === 1 ? 2 : 1));
+    const isExpanded = pinnedExpanded || hovered || searchFocused;
+
+    /* 改为两级（默认折叠 88px 图标栏 / 250px 展开栏），点击按钮固定或取消固定展开态。 */
+    const handleToggleClick = (e: MouseEvent<HTMLButtonElement>) => {
+        e.stopPropagation();
+        if (pinnedExpanded) {
+            setPinnedExpanded(false);
+            setHovered(false);
+            setSearchFocused(false);
+        } else {
+            setPinnedExpanded(true);
+        }
     };
 
-    /* 第二颗圆钮（只在 88 档出现）：◀ = 再收一档到极简。 */
-    const handleCollapseClick = () => {
-        setTier(0);
+    const handleSidebarEnter = () => {
+        if (typeof window !== 'undefined' && window.matchMedia('(min-width: 1025px) and (hover: hover)').matches) {
+            setHovered(true);
+        }
     };
 
-    /* 点搜索框要能打字 ⇒ 把它所在的侧栏展开（对应 `setShellClosed(false)` 的语义：
-       是"展开到 250"，不是"收起"）。 */
+    const handleSidebarLeave = () => {
+        setHovered(false);
+    };
+
+    /* 点搜索框直接展开并聚焦输入框。 */
+    const searchInputRef = useRef<HTMLInputElement>(null);
     const handleSearchClick = () => {
-        setTier(2);
+        setPinnedExpanded(true);
+        searchInputRef.current?.focus();
     };
 
     /* 点侧栏里的任一项就关抽屉（窄屏）。桌面下 `navOpen` 恒假 ⇒ 这只是一句无副作用的
@@ -197,8 +213,12 @@ const Dashboard = () => {
                         <div className={`nav-backdrop${navOpen ? ' show' : ''}`}
                              aria-hidden="true" onClick={closeNav} />
 
-                        <div className={`shell ${tier === 0 ? 'mini' : tier === 1 ? 'close' : ''} ${isDarkMode ? 'dark' : ''} slider${navOpen ? ' nav-open' : ''}`}>
-                            <nav className={`shell ${tier === 0 ? 'mini' : tier === 1 ? 'close' : ''} ${isDarkMode ? 'dark' : '' } shell-nav`}>
+                        <div
+                            className={`shell ${!isExpanded ? 'close' : ''} ${hovered && !pinnedExpanded ? 'hover-expanded' : ''} ${isDarkMode ? 'dark' : ''} slider${navOpen ? ' nav-open' : ''}`}
+                            onMouseEnter={handleSidebarEnter}
+                            onMouseLeave={handleSidebarLeave}
+                        >
+                            <nav className={`shell ${!isExpanded ? 'close' : ''} ${hovered && !pinnedExpanded ? 'hover-expanded' : ''} ${isDarkMode ? 'dark' : '' } shell-nav`}>
                                 <header>
                                     <div className="image-text">
                         <span className="image">
@@ -210,15 +230,32 @@ const Dashboard = () => {
                                             </span>
                                         </div>
                                     </div>
-                                    <i className="iconfont icon-iconfonticonfontarrowright toggle" onClick={handleToggleClick} style={{fontSize: 20}}></i>
-                                    <i className="iconfont icon-iconfonticonfontarrowright toggle-collapse" onClick={handleCollapseClick} style={{fontSize: 20}}></i>
+                                    <button
+                                        type="button"
+                                        className="toggle"
+                                        aria-label={pinnedExpanded ? '收起侧栏' : '固定展开侧栏'}
+                                        title={pinnedExpanded ? '取消固定（收起侧栏）' : '固定展开侧栏'}
+                                        aria-pressed={pinnedExpanded}
+                                        onClick={handleToggleClick}
+                                    >
+                                        <i className="iconfont icon-iconfonticonfontarrowright" aria-hidden="true"></i>
+                                    </button>
                                 </header>
 
                                 <div className="menu-bar">
                                     <div className="menu">
                                         <li className="search-box" onClick={handleSearchClick}>
                                             <i className="iconfont icon-sousuo1 icon"></i>
-                                            <input type="text" placeholder="search..." value={searchVal} onChange={(e) => setSearchVal(e.target.value)} onKeyDown={(e) => {if(e.key === "Enter") { navigate('/dashboard/notes?kw=' + encodeURIComponent(searchVal.trim())) }}} />
+                                            <input
+                                                ref={searchInputRef}
+                                                type="text"
+                                                placeholder="search..."
+                                                value={searchVal}
+                                                onFocus={() => setSearchFocused(true)}
+                                                onBlur={() => setSearchFocused(false)}
+                                                onChange={(e) => setSearchVal(e.target.value)}
+                                                onKeyDown={(e) => {if(e.key === "Enter") { navigate('/dashboard/notes?kw=' + encodeURIComponent(searchVal.trim())) }}}
+                                            />
                                         </li>
 
                                         <ul className="menu-links">

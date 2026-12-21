@@ -53,23 +53,39 @@ body {
     width: 250px;
     padding: 10px 14px;
     background: var(--shell-color);
-    transition: all 0.3s ease;
+    transition: width 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), border-radius 0.2s ease, box-shadow 0.2s ease;
     z-index: 100;
+}
+
+.shell.hover-expanded {
+    box-shadow: 1px 0 0 var(--washi-line-2, rgba(198, 152, 192, 0.28)),
+                10px 0 32px -12px rgba(90, 60, 120, 0.34);
 }
 
 .close {
     width: 88px;
-    border-top-right-radius: 30px;
-    border-bottom-right-radius: 30px;
+    border-top-right-radius: 26px;
+    border-bottom-right-radius: 26px;
 }
 
 .shell li{
-    height: 50px;
+    height: 46px;
     list-style: none;
-    display: none;
     display: flex;
     align-items: center;
-    margin-top: 10px;
+    margin-top: 8px;
+    border-radius: 8px;
+    transition: background-color 0.14s ease, color 0.14s ease, transform 0.08s ease;
+}
+
+.shell .nav-links {
+    cursor: pointer;
+    user-select: none;
+    padding-right: 10px;
+}
+
+.shell .nav-links:active {
+    transform: scale(0.985);
 }
 
 .image,
@@ -91,7 +107,7 @@ body {
 .text,
 .icon{
     color: var(--text-color);
-    transition: all 0.3s ease;
+    transition: color 0.14s ease, opacity 0.16s ease;
 }
 
 .text{
@@ -152,68 +168,44 @@ body {
 .toggle{
     position: absolute;
     top: 50%;
-    right: -25px;
+    right: -15px;
     transform: translateY(-50%) rotate(180deg);
-    height: 25px;
-    width: 25px;
+    height: 30px;
+    width: 30px;
+    border: 0;
+    padding: 0;
     background-color: var(--primary-color);
-    color: var(--shell-color);
+    color: #ccc;
     border-radius: 50%;
     display: flex;
+    align-items: center;
     justify-content: center;
-    padding: 1px;
-    font-size: 17px;
+    font-size: 16px;
+    line-height: 1;
     cursor: pointer;
-    transition: all 0.3s ease;
-    text-align: center;
+    user-select: none;
+    z-index: 120;
+    transition: transform 0.2s ease, background-color 0.14s ease, box-shadow 0.14s ease;
 }
 
-.toggle{
-    color: #ccc;
+/* 扩大不可见点击热区到 46x46，解决边栏切换按钮点击不灵敏的问题。 */
+.toggle::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
+    border-radius: 50%;
+}
+
+.toggle:hover {
+    transform: translateY(-50%) rotate(180deg) scale(1.08);
 }
 
 .shell.close .toggle{
     transform: translateY(-50%) rotate(0deg);
 }
 
-.shell.mini{
-    width: 0;
-    padding-left: 0;
-    padding-right: 0;
-}
-
-.shell.mini .image-text,
-.shell.mini .menu-bar{
-    visibility: hidden;
-}
-
-/* 极简档只有那一颗钮，它此时是「往上走一档」的 ▶（同 `.close` 那个方向）。 */
-.shell.mini .toggle{
-    transform: translateY(-50%) rotate(0deg);
-}
-
-/* 中间侧栏档显示进一步收起按钮；完全展开时隐藏。 */
-.toggle-collapse{
-    position: absolute;
-    top: calc(50% + 32px);
-    right: -25px;
-    transform: translateY(-50%) rotate(180deg);
-    height: 25px;
-    width: 25px;
-    background-color: var(--primary-color);
-    color: #ccc;
-    border-radius: 50%;
-    display: none;
-    justify-content: center;
-    padding: 1px;
-    font-size: 17px;
-    cursor: pointer;
-    transition: all 0.3s ease;
-    text-align: center;
-}
-
-.shell.close .toggle-collapse{
-    display: flex;
+.shell.close .toggle:hover {
+    transform: translateY(-50%) rotate(0deg) scale(1.08);
 }
 
 .menu{
@@ -439,8 +431,8 @@ li.search-box input {
 /*选中状态*/
 .nav_select{
     background-color: #b7dcfa;
-    border-radius: 6px;
-    transition: 0.5s;
+    border-radius: 8px;
+    transition: background-color 0.16s ease, color 0.16s ease;
 }
 
 
@@ -804,7 +796,7 @@ li.search-box input::placeholder {
     background-color: var(--washi-pink-deep, #d94f9a);
 }
 
-.toggle, .toggle-collapse {
+.toggle {
     background-color: var(--washi-pink, #ff9ec9);
     color: #40263f;
     box-shadow: 0 4px 12px -4px rgba(217, 79, 154, 0.55);
@@ -995,12 +987,6 @@ body.dash-skin .mainbox .search_icon {
         padding: 10px 14px;
     }
 
-    /* 窄屏抽屉仅有开关两态，覆盖桌面的侧栏宽度档位。 */
-    .shell.mini .image-text,
-    .shell.mini .menu-bar {
-        visibility: visible;
-    }
-
     .shell.close .text {
         opacity: 1;
         visibility: visible;
@@ -1008,8 +994,7 @@ body.dash-skin .mainbox .search_icon {
     }
 
     /* 抽屉隐藏桌面收放按钮；选择器优先级须覆盖 .shell.close。 */
-    .shell.shell-nav .toggle,
-    .shell.shell-nav .toggle-collapse {
+    .shell.shell-nav .toggle {
         display: none;
     }
 

@@ -218,6 +218,38 @@ export const decorateColorSwatches = (root: HTMLElement | null): void => {
   })
 }
 
+const CDN_BASE = String(import.meta.env?.VITE_CDN_BASEURL || '').replace(/\/+$/, '')
+
+export const decorateChatMediaAndLinks = (root: HTMLElement | null): void => {
+  if (!root) return
+  root.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((a) => {
+    const href = a.getAttribute('href') || ''
+    if (/^https?:\/\//i.test(href)) {
+      a.target = '_blank'
+      a.rel = 'noopener noreferrer'
+    }
+  })
+  root.querySelectorAll<HTMLImageElement>('img').forEach((img) => {
+    const rawSrc = img.getAttribute('src') || ''
+    if (!rawSrc || img.classList.contains('sticker') || rawSrc.startsWith('/stickers/')) return
+    let resolved = rawSrc
+    if (CDN_BASE && rawSrc.startsWith('/gallery/')) {
+      resolved = `${CDN_BASE}${rawSrc}`
+      img.src = resolved
+    }
+    if (!img.dataset.chatImgBound) {
+      img.dataset.chatImgBound = '1'
+      img.style.cursor = 'zoom-in'
+      img.title = img.title || '点击在新标签页查看原图'
+      img.addEventListener('click', () => {
+        if (/^(https?:\/\/|\/)/i.test(img.src)) {
+          window.open(img.src, '_blank', 'noopener,noreferrer')
+        }
+      })
+    }
+  })
+}
+
 // 渲染后增强：代码高亮（与 @bytemd/plugin-highlight 一致）+ KaTeX 公式（与 @bytemd/plugin-math 一致）。
 // 均懒加载，atom-one-dark / katex 样式已由文章页与编辑器全局注入。
 export const enhanceChatContent = (root: HTMLElement): void => {
@@ -228,6 +260,9 @@ export const enhanceChatContent = (root: HTMLElement): void => {
   try {
     decorateColorSwatches(root)
   } catch { /* 装饰失败不影响正文 */ }
+  try {
+    decorateChatMediaAndLinks(root)
+  } catch { /* 媒体增强失败不影响正文 */ }
   if (root.querySelector('pre>code.language-mermaid')) {
     void loadMermaidEffect().then((effect) => {
       try {

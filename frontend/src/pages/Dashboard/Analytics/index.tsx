@@ -6,7 +6,7 @@ import CountUpDefault from "react-countup";
 import { cjsDefault } from "../../../utils/cjsDefault";
 import './index.sass'
 import {errMsg, ok} from "../../../apis/ProfileMethods.tsx";
-import {getNotePeriodReport, getNoteStatsReport, getUserStatsReport} from "../../../apis/NoteStatsMethods.tsx";
+import {getNotePeriodReport, getNoteStatsReport, getSupportStatsReport, getUserStatsReport} from "../../../apis/NoteStatsMethods.tsx";
 import type {
     DailyRow,
     NoteRankRow,
@@ -14,6 +14,11 @@ import type {
     PeriodKind,
     PeriodReport,
     PeriodRow,
+    SupportCaseSummaryRow,
+    SupportCategoryCount,
+    SupportDailyRow,
+    SupportRatingBucket,
+    SupportStatsReport,
     UserActivityRow,
     UserStatsReport,
 } from "../../../interface/NoteStatsType";
@@ -43,6 +48,26 @@ const asPeriods = (v: unknown): PeriodRow[] =>
 const asUsers = (v: unknown): UserActivityRow[] =>
     (Array.isArray(v) ? v : []).filter(
         (u): u is UserActivityRow => !!u && typeof u === 'object' && typeof (u as UserActivityRow).id === 'number'
+    );
+
+const asSupportCategories = (v: unknown): SupportCategoryCount[] =>
+    (Array.isArray(v) ? v : []).filter(
+        (c): c is SupportCategoryCount => !!c && typeof c === 'object' && typeof (c as SupportCategoryCount).category === 'string'
+    );
+
+const asSupportRatings = (v: unknown): SupportRatingBucket[] =>
+    (Array.isArray(v) ? v : []).filter(
+        (r): r is SupportRatingBucket => !!r && typeof r === 'object' && typeof (r as SupportRatingBucket).stars === 'number'
+    );
+
+const asSupportDaily = (v: unknown): SupportDailyRow[] =>
+    (Array.isArray(v) ? v : []).filter(
+        (d): d is SupportDailyRow => !!d && typeof d === 'object' && typeof (d as SupportDailyRow).date === 'string'
+    );
+
+const asSupportCases = (v: unknown): SupportCaseSummaryRow[] =>
+    (Array.isArray(v) ? v : []).filter(
+        (c): c is SupportCaseSummaryRow => !!c && typeof c === 'object' && typeof (c as SupportCaseSummaryRow).id === 'number'
     );
 
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -439,11 +464,221 @@ const UserActivity = () => {
     )
 }
 
+const SUPPORT_STATUS_META: Record<string, {label: string; color: string}> = {
+    waiting_staff: {label: '待客服回复', color: 'orange'},
+    waiting_user: {label: '待用户回复', color: 'blue'},
+    resolved: {label: '已解决', color: 'green'},
+};
+
+const SUPPORT_KIND_LABEL: Record<string, string> = {
+    ticket: '工单',
+    question: '咨询',
+};
+
+const SUPPORT_COLUMNS: ColumnsType<SupportCaseSummaryRow> = [
+    {title: '#', dataIndex: 'id', width: 64, render: (v: number) => `#${v}`},
+    {title: '主题', dataIndex: 'subject', ellipsis: true},
+    {
+        title: '类型', dataIndex: 'kind', width: 76,
+        render: (v: string) => <Tag>{SUPPORT_KIND_LABEL[v] || v}</Tag>,
+    },
+    {
+        title: '分类', dataIndex: 'category', width: 130, ellipsis: true,
+        render: (v: string) => <Tag color="purple">{v === 'general' ? '通用' : v}</Tag>,
+    },
+    {
+        title: '状态', dataIndex: 'status', width: 108,
+        render: (v: string) => {
+            const meta = SUPPORT_STATUS_META[v] || {label: v, color: 'default'};
+            return <Tag color={meta.color}>{meta.label}</Tag>;
+        },
+    },
+    {title: '提交人', dataIndex: 'ownerName', width: 110, ellipsis: true},
+    {
+        title: '评分', dataIndex: 'rating', width: 84, align: 'right',
+        render: (v: number | null) => (typeof v === 'number' && v >= 1 ? `${v} ★` : <span className="akMuted">未评</span>),
+    },
+    {title: '最近更新', dataIndex: 'updatedAt', width: 150},
+];
+
+/* * 页签三：工单报表 */
+const SupportReport = () => {
+    const isDarkMode = useIsDarkMode()
+    const [data, setData] = useState<SupportStatsReport | null>(null)
+    const [loading, setLoading] = useState(true)
+    const [err, setErr] = useState('')
+
+    const load = useCallback(() => {
+        setLoading(true)
+        setErr('')
+        getSupportStatsReport().then((res) => {
+            if (!ok(res)) {
+                setErr(errMsg(res, '工单报表加载失败，请稍后再试'))
+                return
+            }
+            const d = res.data.data
+            setData({
+                generatedAt: typeof d?.generatedAt === 'string' ? d.generatedAt : '',
+                totalCases: num(d?.totalCases),
+                openCases: num(d?.openCases),
+                waitingStaff: num(d?.waitingStaff),
+                waitingUser: num(d?.waitingUser),
+                resolvedCases: num(d?.resolvedCases),
+                ticketsCount: num(d?.ticketsCount),
+                questionsCount: num(d?.questionsCount),
+                cases7d: num(d?.cases7d),
+                cases30d: num(d?.cases30d),
+                ratedCount: num(d?.ratedCount),
+                avgRating: typeof d?.avgRating === 'number' && Number.isFinite(d.avgRating) ? d.avgRating : null,
+                categoryCounts: asSupportCategories(d?.categoryCounts),
+                ratingDistribution: asSupportRatings(d?.ratingDistribution),
+                daily: asSupportDaily(d?.daily),
+                recentCases: asSupportCases(d?.recentCases),
+            })
+        }).catch(() => {
+            setErr('网络异常，请稍后再试')
+        }).finally(() => setLoading(false))
+    }, [])
+
+    useEffect(() => {
+        load()
+    }, [load])
+
+    const cards: { title: string; value: number | string; bg: string; bgDark: string; isText?: boolean }[] = [
+        {title: '工单总数', value: data?.totalCases ?? 0, bg: '#dbe7f5', bgDark: 'rgba(120, 170, 230, 0.16)'},
+        {title: '待客服处理', value: data?.waitingStaff ?? 0, bg: '#fde2c4', bgDark: 'rgba(245, 170, 90, 0.18)'},
+        {title: '处理中合计', value: data?.openCases ?? 0, bg: '#fbcbd5', bgDark: 'rgba(251, 203, 213, 0.16)'},
+        {title: '已解决', value: data?.resolvedCases ?? 0, bg: '#d8ecd6', bgDark: 'rgba(150, 220, 150, 0.16)'},
+        {title: '近 7 天新增', value: data?.cases7d ?? 0, bg: '#e9dcf5', bgDark: 'rgba(190, 150, 240, 0.16)'},
+        {
+            title: '平均评分',
+            value: data?.avgRating != null ? `${data.avgRating.toFixed(2)} ★` : '暂无',
+            bg: '#e6e0c4',
+            bgDark: 'rgba(226, 214, 160, 0.16)',
+            isText: true,
+        },
+    ]
+
+    const trendData = (data?.daily ?? []).flatMap((d) => [
+        {date: d.date, type: '新建工单', value: num(d.created)},
+        {date: d.date, type: '已解决', value: num(d.resolved)},
+    ])
+
+    const maxCat = (data?.categoryCounts ?? []).reduce((m, c) => Math.max(m, num(c.count)), 0)
+
+    return (
+        <div className="akPane">
+            <div className="akHead">
+                <div className="akHeadMeta">
+                    {data?.generatedAt && <span>统计时间：{data.generatedAt}</span>}
+                    <Tag color="purple">工单 {fmt(data?.ticketsCount ?? 0)} / 咨询 {fmt(data?.questionsCount ?? 0)}</Tag>
+                    <Button size="small" onClick={load} loading={loading}>刷新</Button>
+                </div>
+            </div>
+
+            {err ? (
+                <div className="akErr">
+                    <p>{err}</p>
+                    <Button size="small" onClick={load}>重试</Button>
+                </div>
+            ) : loading && !data ? (
+                <div className="akLoading"><Spin/></div>
+            ) : (
+                <>
+                    <div className="akSummary">
+                        {cards.map((c) => (
+                            <Card key={c.title} className="akCard"
+                                  style={{"--ak-bg": c.bg, "--ak-bg-dark": c.bgDark} as React.CSSProperties}>
+                                {c.isText ? (
+                                    <Statistic title={c.title} value={c.value} />
+                                ) : (
+                                    <Statistic title={c.title} value={Number(c.value)}
+                                               formatter={(v) => <CountUp end={Number(v)} separator=","/>}/>
+                                )}
+                            </Card>
+                        ))}
+                    </div>
+
+                    <div className="akPanels">
+                        <div className="akPanel" style={{"--ak-accent": '#6b4cb8', "--ak-accent-dark": '#c8b2ff'} as React.CSSProperties}>
+                            <h3>业务分类分布</h3>
+                            {(data?.categoryCounts ?? []).length === 0 ? (
+                                <Empty description="还没有工单数据" image={Empty.PRESENTED_IMAGE_SIMPLE}/>
+                            ) : (
+                                <ol className="akRank">
+                                    {(data?.categoryCounts ?? []).map((c, i) => (
+                                        <li key={c.category}>
+                                            <span className="akRankNo">{i + 1}</span>
+                                            <span className="akRankBody">
+                                                <span className="akRankTitle" title={c.category}>
+                                                    {c.category === 'general' ? '通用咨询/工单' : c.category}
+                                                    <span className="akMuted">（待处理 {fmt(c.open)} / 已解决 {fmt(c.resolved)}）</span>
+                                                </span>
+                                                <span className="akRankBar">
+                                                    <span className="akRankBarFill"
+                                                          style={{width: maxCat > 0 ? `${Math.max(4, (num(c.count) / maxCat) * 100)}%` : '4%'}}/>
+                                                </span>
+                                            </span>
+                                            <span className="akRankNum">{fmt(num(c.count))}</span>
+                                        </li>
+                                    ))}
+                                </ol>
+                            )}
+                        </div>
+
+                        <div className="akPanel">
+                            <h3>服务满意度分布（已评 {fmt(data?.ratedCount ?? 0)} 条）</h3>
+                            {(data?.ratedCount ?? 0) === 0 ? (
+                                <Empty description="暂无用户评分" image={Empty.PRESENTED_IMAGE_SIMPLE}/>
+                            ) : (
+                                <div className="akRoles">
+                                    {[...(data?.ratingDistribution ?? [])].reverse().map((b) => (
+                                        <Tag key={b.stars} color={b.stars >= 4 ? 'green' : b.stars === 3 ? 'blue' : 'orange'}>
+                                            {'★'.repeat(b.stars)}：{fmt(num(b.count))}
+                                        </Tag>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+
+                    <div className="akPanel akPanelWide">
+                        <h3>最近 30 天工单趋势</h3>
+                        <div className="akChart">
+                            {trendData.length === 0
+                                ? <Empty description="还没有数据" image={Empty.PRESENTED_IMAGE_SIMPLE}/>
+                                : (
+                                    <Suspense fallback={<div className="akLoading"><Spin/></div>}>
+                                        <TrendChart data={trendData} isDarkMode={isDarkMode}/>
+                                    </Suspense>
+                                )}
+                        </div>
+                    </div>
+
+                    <div className="akPanel akPanelWide">
+                        <h3>近期工单明细（最近 20 条）</h3>
+                        <Table<SupportCaseSummaryRow>
+                            size="small"
+                            rowKey="id"
+                            pagination={false}
+                            dataSource={data?.recentCases ?? []}
+                            locale={{emptyText: <Empty description="还没有工单记录" image={Empty.PRESENTED_IMAGE_SIMPLE}/>}}
+                            scroll={{y: 420}}
+                            columns={SUPPORT_COLUMNS}
+                        />
+                    </div>
+                </>
+            )}
+        </div>
+    )
+}
+
 const Analytice = () => {
     const [tab, setTab] = useState('notes')
     const items: TabsProps['items'] = [
         {key: 'notes', label: <h3>文章数据</h3>, children: <NoteData/>},
         {key: 'users', label: <h3>用户活跃</h3>, children: <UserActivity/>},
+        {key: 'support', label: <h3>工单报表</h3>, children: <SupportReport/>},
     ]
     return (
         <div className='analyticsBody'>

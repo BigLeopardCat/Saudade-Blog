@@ -1,6 +1,8 @@
 use axum::{extract::State, Json};
+use chrono::{DateTime, Duration, Local, NaiveDate, NaiveDateTime, Utc};
 use sea_orm::{
-    sea_query::Expr, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
+    sea_query::Expr, ColumnTrait, DbBackend, EntityTrait, FromQueryResult, PaginatorTrait,
+    QueryFilter, QueryOrder, QuerySelect, Statement,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -297,10 +299,299 @@ fn grouped_counts(
     }
 }
 
+/// 最近工单明细的上限。
+const MAX_RECENT_SUPPORT_CASES: usize = 20;
+
+/// 工单趋势统计天数（与文章趋势同为 30 天连续补零）。
+const SUPPORT_TREND_DAYS: i64 = 30;
+
+#[derive(Serialize, Default, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SupportCategoryCount {
+    pub category: String,
+    pub count: i64,
+    pub open: i64,
+    pub resolved: i64,
+}
+
+#[derive(Serialize, Default, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SupportRatingBucket {
+    pub stars: i16,
+    pub count: i64,
+}
+
+#[derive(Serialize, Default, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SupportDailyRow {
+    pub date: String,
+    pub created: i64,
+    pub resolved: i64,
+}
+
+#[derive(Serialize, Default, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SupportCaseSummaryRow {
+    pub id: i32,
+    pub owner_id: i32,
+    pub owner_name: String,
+    pub kind: String,
+    pub category: String,
+    pub subject: String,
+    pub status: String,
+    pub rating: Option<i16>,
+    pub updated_at: String,
+}
+
+#[derive(Serialize, Default, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SupportStatsDto {
+    pub generated_at: String,
+    pub total_cases: i64,
+    pub open_cases: i64,
+    pub waiting_staff: i64,
+    pub waiting_user: i64,
+    pub resolved_cases: i64,
+    pub tickets_count: i64,
+    pub questions_count: i64,
+    pub cases_7d: i64,
+    pub cases_30d: i64,
+    pub rated_count: i64,
+    pub avg_rating: Option<f64>,
+    pub category_counts: Vec<SupportCategoryCount>,
+    pub rating_distribution: Vec<SupportRatingBucket>,
+    pub daily: Vec<SupportDailyRow>,
+    pub recent_cases: Vec<SupportCaseSummaryRow>,
+}
+
+#[derive(FromQueryResult, Clone)]
+pub struct SupportCaseRaw {
+    pub id: i32,
+    pub owner_id: i32,
+    pub owner_nickname: String,
+    pub kind: String,
+    pub category: Option<String>,
+    pub subject: String,
+    pub status: String,
+    pub rating: Option<i16>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub resolved_at: Option<DateTime<Utc>>,
+}
+
+fn normalize_category(raw: Option<&str>) -> String {
+    let trimmed = raw.unwrap_or("").trim();
+    if trimmed.is_empty() {
+        "general".to_string()
+    } else {
+        trimmed.to_lowercase()
+    }
+}
+
+fn to_local_naive(dt: DateTime<Utc>) -> NaiveDateTime {
+    dt.with_timezone(&Local).naive_local()
+}
+
+/// 纯函数聚合工单统计，供接口与单元测试共用。
+pub fn build_support_stats(
+    cases: Vec<SupportCaseRaw>,
+    now_local: NaiveDateTime,
+) -> SupportStatsDto {
+    let cutoff_7d = now_local - Duration::days(7);
+    let cutoff_30d = now_local - Duration::days(30);
+    let today: NaiveDate = now_local.date();
+    let window_start = today - Duration::days(SUPPORT_TREND_DAYS - 1);
+
+    let mut total_cases: i64 = 0;
+    let mut waiting_staff: i64 = 0;
+    let mut waiting_user: i64 = 0;
+    let mut resolved_cases: i64 = 0;
+    let mut tickets_count: i64 = 0;
+    let mut questions_count: i64 = 0;
+    let mut cases_7d: i64 = 0;
+    let mut cases_30d: i64 = 0;
+    let mut rated_count: i64 = 0;
+    let mut rating_sum: i64 = 0;
+    let mut rating_buckets: [i64; 5] = [0; 5];
+    let mut cat_map: HashMap<String, (i64, i64, i64)> = HashMap::new();
+    let mut daily_created: HashMap<NaiveDate, i64> = HashMap::new();
+    let mut daily_resolved: HashMap<NaiveDate, i64> = HashMap::new();
+
+    let mut sortable: Vec<(NaiveDateTime, SupportCaseSummaryRow)> = Vec::with_capacity(cases.len());
+
+    for row in cases {
+        total_cases += 1;
+        match row.status.as_str() {
+            "waiting_staff" => waiting_staff += 1,
+            "waiting_user" => waiting_user += 1,
+            "resolved" => resolved_cases += 1,
+            _ => {}
+        }
+        match row.kind.as_str() {
+            "ticket" => tickets_count += 1,
+            "question" => questions_count += 1,
+            _ => {}
+        }
+        let created_local = to_local_naive(row.created_at);
+        let updated_local = to_local_naive(row.updated_at);
+        if created_local >= cutoff_7d {
+            cases_7d += 1;
+        }
+        if created_local >= cutoff_30d {
+            cases_30d += 1;
+        }
+        if created_local.date() >= window_start && created_local.date() <= today {
+            *daily_created.entry(created_local.date()).or_insert(0) += 1;
+        }
+        if row.status == "resolved" {
+            let res_date = to_local_naive(row.resolved_at.unwrap_or(row.updated_at)).date();
+            if res_date >= window_start && res_date <= today {
+                *daily_resolved.entry(res_date).or_insert(0) += 1;
+            }
+        }
+        if let Some(stars) = row.rating {
+            if (1..=5).contains(&stars) {
+                rated_count += 1;
+                rating_sum += i64::from(stars);
+                rating_buckets[(stars - 1) as usize] += 1;
+            }
+        }
+        let category = normalize_category(row.category.as_deref());
+        let entry = cat_map.entry(category.clone()).or_insert((0, 0, 0));
+        entry.0 += 1;
+        if row.status == "resolved" {
+            entry.2 += 1;
+        } else {
+            entry.1 += 1;
+        }
+
+        sortable.push((
+            updated_local,
+            SupportCaseSummaryRow {
+                id: row.id,
+                owner_id: row.owner_id,
+                owner_name: display_name(row.owner_id, &row.owner_nickname),
+                kind: row.kind,
+                category,
+                subject: row.subject,
+                status: row.status,
+                rating: row.rating,
+                updated_at: format_ts(updated_local),
+            },
+        ));
+    }
+
+    let mut category_counts: Vec<SupportCategoryCount> = cat_map
+        .into_iter()
+        .map(|(category, (count, open, resolved))| SupportCategoryCount {
+            category,
+            count,
+            open,
+            resolved,
+        })
+        .collect();
+    category_counts.sort_by(|a, b| b.count.cmp(&a.count).then(a.category.cmp(&b.category)));
+
+    let rating_distribution: Vec<SupportRatingBucket> = (1..=5)
+        .map(|stars| SupportRatingBucket {
+            stars,
+            count: rating_buckets[(stars - 1) as usize],
+        })
+        .collect();
+
+    let daily: Vec<SupportDailyRow> = (0..SUPPORT_TREND_DAYS)
+        .map(|offset| {
+            let day = window_start + Duration::days(offset);
+            SupportDailyRow {
+                date: day.format("%Y-%m-%d").to_string(),
+                created: *daily_created.get(&day).unwrap_or(&0),
+                resolved: *daily_resolved.get(&day).unwrap_or(&0),
+            }
+        })
+        .collect();
+
+    sortable.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.id.cmp(&a.1.id)));
+    let recent_cases: Vec<SupportCaseSummaryRow> = sortable
+        .into_iter()
+        .take(MAX_RECENT_SUPPORT_CASES)
+        .map(|(_, row)| row)
+        .collect();
+
+    let avg_rating = if rated_count > 0 {
+        Some(((rating_sum as f64 / rated_count as f64) * 100.0).round() / 100.0)
+    } else {
+        None
+    };
+
+    SupportStatsDto {
+        generated_at: format_ts(now_local),
+        total_cases,
+        open_cases: waiting_staff + waiting_user,
+        waiting_staff,
+        waiting_user,
+        resolved_cases,
+        tickets_count,
+        questions_count,
+        cases_7d,
+        cases_30d,
+        rated_count,
+        avg_rating,
+        category_counts,
+        rating_distribution,
+        daily,
+        recent_cases,
+    }
+}
+
+/// GET /api/protected/stats/support：管理员可见的工单系统数据报表。
+pub async fn support_stats(
+    State(state): State<Arc<AppState>>,
+) -> Json<ApiResponse<SupportStatsDto>> {
+    if let Err(e) = crate::routes::support::store::ensure_schema(&state.db).await {
+        tracing::error!("[stats] support_case schema 检查失败: {e:?}");
+        return Json(ApiResponse::error("工单报表查询失败，请稍后再试"));
+    }
+
+    let query = Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        r#"SELECT
+            c.id,
+            c.owner_id,
+            COALESCE(u.nickname, '') AS owner_nickname,
+            c.kind,
+            c.category,
+            c.subject,
+            c.status,
+            c.rating,
+            COALESCE((SELECT MIN(e.created_at) FROM support_event e WHERE e.case_id = c.id), c.updated_at) AS created_at,
+            c.updated_at,
+            CASE WHEN c.status = 'resolved' THEN
+                COALESCE(
+                    (SELECT MAX(e.created_at) FROM support_event e WHERE e.case_id = c.id AND e.action IN ('resolve', 'approve', 'reject')),
+                    c.updated_at
+                )
+            ELSE NULL END AS resolved_at
+        FROM support_case c
+        LEFT JOIN "user" u ON u.id = c.owner_id
+        ORDER BY c.updated_at DESC, c.id DESC"#,
+        vec![],
+    );
+
+    let rows = match SupportCaseRaw::find_by_statement(query).all(&state.db).await {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::error!("[stats] support_case 报表查询失败: {e}");
+            return Json(ApiResponse::error("工单报表查询失败，请稍后再试"));
+        }
+    };
+
+    let now = Local::now().naive_local();
+    Json(ApiResponse::success(build_support_stats(rows, now)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::NaiveDate;
 
     fn ts(y: i32, m: u32, d: u32, h: u32) -> chrono::NaiveDateTime {
         NaiveDate::from_ymd_opt(y, m, d)
@@ -443,5 +734,80 @@ mod tests {
     #[test]
     fn 时间戳按本地钟面直出() {
         assert_eq!(format_ts(ts(2026, 9, 21, 14)), "2026-09-21 14:00");
+    }
+
+    #[test]
+    fn 工单报表统计口径与趋势补零正确() {
+        use chrono::TimeZone;
+        let now_local = ts(2026, 12, 21, 20);
+        let to_utc = |ndt: NaiveDateTime| {
+            Local
+                .from_local_datetime(&ndt)
+                .single()
+                .expect("valid local time")
+                .with_timezone(&Utc)
+        };
+        let cases = vec![
+            SupportCaseRaw {
+                id: 1,
+                owner_id: 10,
+                owner_nickname: "访客A".into(),
+                kind: "ticket".into(),
+                category: Some("agent_feedback".into()),
+                subject: "反馈一".into(),
+                status: "resolved".into(),
+                rating: Some(5),
+                created_at: to_utc(ts(2026, 12, 20, 10)),
+                updated_at: to_utc(ts(2026, 12, 21, 9)),
+                resolved_at: Some(to_utc(ts(2026, 12, 21, 9))),
+            },
+            SupportCaseRaw {
+                id: 2,
+                owner_id: 11,
+                owner_nickname: "".into(),
+                kind: "question".into(),
+                category: None,
+                subject: "咨询二".into(),
+                status: "waiting_staff".into(),
+                rating: None,
+                created_at: to_utc(ts(2026, 12, 21, 12)),
+                updated_at: to_utc(ts(2026, 12, 21, 12)),
+                resolved_at: None,
+            },
+            SupportCaseRaw {
+                id: 3,
+                owner_id: 12,
+                owner_nickname: "访客C".into(),
+                kind: "ticket".into(),
+                category: Some("agent_feedback".into()),
+                subject: "历史工单".into(),
+                status: "resolved".into(),
+                rating: Some(4),
+                created_at: to_utc(ts(2026, 10, 1, 8)),
+                updated_at: to_utc(ts(2026, 10, 2, 8)),
+                resolved_at: Some(to_utc(ts(2026, 10, 2, 8))),
+            },
+        ];
+
+        let report = build_support_stats(cases, now_local);
+        assert_eq!(report.total_cases, 3);
+        assert_eq!(report.open_cases, 1);
+        assert_eq!(report.waiting_staff, 1);
+        assert_eq!(report.waiting_user, 0);
+        assert_eq!(report.resolved_cases, 2);
+        assert_eq!(report.tickets_count, 2);
+        assert_eq!(report.questions_count, 1);
+        assert_eq!(report.cases_7d, 2);
+        assert_eq!(report.cases_30d, 2);
+        assert_eq!(report.rated_count, 2);
+        assert_eq!(report.avg_rating, Some(4.5));
+        assert_eq!(report.daily.len(), 30);
+        assert_eq!(report.daily.last().unwrap().date, "2026-12-21");
+        assert_eq!(report.daily.last().unwrap().created, 1);
+        assert_eq!(report.daily.last().unwrap().resolved, 1);
+        assert_eq!(report.category_counts[0].category, "agent_feedback");
+        assert_eq!(report.category_counts[0].count, 2);
+        assert_eq!(report.recent_cases[0].id, 2);
+        assert_eq!(report.recent_cases[0].owner_name, "用户#11");
     }
 }

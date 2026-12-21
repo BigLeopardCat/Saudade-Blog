@@ -139,6 +139,7 @@
 /api/protected/social  [src/routes/mod.rs]
 /api/protected/stats/notes  [src/routes/mod.rs]
 /api/protected/stats/notes/periods  [src/routes/mod.rs]
+/api/protected/stats/support  [src/routes/mod.rs]
 /api/protected/stats/users  [src/routes/mod.rs]
 /api/protected/tag  [src/routes/mod.rs]
 /api/protected/tag-actions  [src/routes/mod.rs]

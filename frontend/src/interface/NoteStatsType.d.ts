@@ -131,3 +131,53 @@ export interface UserStatsReport {
     listedUsers: number;
     users: UserActivityRow[];
 }
+
+export interface SupportCategoryCount {
+    category: string;
+    count: number;
+    open: number;
+    resolved: number;
+}
+
+export interface SupportRatingBucket {
+    stars: number;
+    count: number;
+}
+
+export interface SupportDailyRow {
+    date: string;
+    created: number;
+    resolved: number;
+}
+
+export interface SupportCaseSummaryRow {
+    id: number;
+    ownerId: number;
+    ownerName: string;
+    kind: string;
+    category: string;
+    subject: string;
+    status: string;
+    rating: number | null;
+    updatedAt: string;
+}
+
+/** 工单系统数据报表（`GET /api/protected/stats/support`） */
+export interface SupportStatsReport {
+    generatedAt: string;
+    totalCases: number;
+    openCases: number;
+    waitingStaff: number;
+    waitingUser: number;
+    resolvedCases: number;
+    ticketsCount: number;
+    questionsCount: number;
+    cases7d: number;
+    cases30d: number;
+    ratedCount: number;
+    avgRating: number | null;
+    categoryCounts: SupportCategoryCount[];
+    ratingDistribution: SupportRatingBucket[];
+    daily: SupportDailyRow[];
+    recentCases: SupportCaseSummaryRow[];
+}

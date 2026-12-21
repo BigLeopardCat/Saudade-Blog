@@ -59,8 +59,7 @@ const TalkList = () => {
                     <span className='talkTime-year'>{at.format('YYYY')}</span>
                     <span className='talkTime-day'>{at.format('MM.DD')}</span>
                 </h3>
-                <Card id={`t-${talk.talkKey}`} hoverable
-                    style={{width: 700, marginTop: 25, fontWeight: 600}} className='talk'>
+                <Card id={`t-${talk.talkKey}`} hoverable className='talk'>
                     <Card.Meta avatar={<Avatar src={talk.avatar || undefined} />} description={<>
                         <div className='talk-head'><span className='talk-who'>{talk.nickname}</span>
                             <span className='talk-clock'>{at.format('HH:mm:ss')}</span></div>
