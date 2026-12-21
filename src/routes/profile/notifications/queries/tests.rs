@@ -47,7 +47,7 @@ fn notification_selection_is_bounded_and_unambiguous() {
     let sql = projected(user_notification::Entity::find(), Content::Detail)
         .build(DatabaseBackend::Postgres)
         .sql;
-    assert!(sql.contains("2000") && !sql.contains("*"));
+    assert!(sql.contains("4000") && !sql.contains("*"));
 }
 
 #[tokio::test]

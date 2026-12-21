@@ -1097,6 +1097,11 @@ pub async fn create_announcement(
 }
 
 /// `DELETE /api/v1/admin/announcements`
+fn is_serialization_conflict<E: std::fmt::Display>(err: &E) -> bool {
+    let msg = err.to_string();
+    msg.contains("40001") || msg.contains("could not serialize access")
+}
+
 pub async fn delete_announcements(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -1122,40 +1127,75 @@ pub async fn delete_announcements(
     });
 
     let state_op = Arc::clone(&state);
+    let ids = body.ids.clone();
     run_idempotent(&state.db, ctx, || async move {
-        let txn = state_op
-            .db
-            .begin_with_config(Some(IsolationLevel::Serializable), None)
-            .await
-            .map_err(|e| envelope::db_err("v1_delete_announcements_txn", &e))?;
-        let existing = announcement::Entity::find()
-            .filter(announcement::Column::Id.is_in(body.ids))
-            .all(&txn)
-            .await
-            .map_err(|e| envelope::db_err("v1_delete_announcements_find", &e))?;
-        let mut affected = 0u64;
-        for row in existing {
-            let outcome = announcement_actions::apply_current(
-                &txn,
-                AnnouncementIntent {
-                    action: AnnouncementAction::Delete,
-                    target: Some(AnnouncementTarget {
-                        id: Some(row.id),
-                        title: None,
-                    }),
-                    fields: AnnouncementFields::default(),
-                },
-            )
-            .await
-            .map_err(|e| envelope::db_err("v1_delete_announcements", &e))?;
-            if outcome.changed {
-                affected += 1;
+        let mut last_err: Option<Response> = None;
+        for attempt in 0..3 {
+            let txn = state_op
+                .db
+                .begin_with_config(Some(IsolationLevel::Serializable), None)
+                .await
+                .map_err(|e| envelope::db_err("v1_delete_announcements_txn", &e))?;
+            let existing = match announcement::Entity::find()
+                .filter(announcement::Column::Id.is_in(ids.clone()))
+                .all(&txn)
+                .await
+            {
+                Ok(rows) => rows,
+                Err(e) if attempt < 2 && is_serialization_conflict(&e) => {
+                    let _ = txn.rollback().await;
+                    continue;
+                }
+                Err(e) => return Err(envelope::db_err("v1_delete_announcements_find", &e)),
+            };
+            let mut affected = 0u64;
+            let mut retry_conflict = false;
+            for row in existing {
+                match announcement_actions::apply_current(
+                    &txn,
+                    AnnouncementIntent {
+                        action: AnnouncementAction::Delete,
+                        target: Some(AnnouncementTarget {
+                            id: Some(row.id),
+                            title: None,
+                        }),
+                        fields: AnnouncementFields::default(),
+                    },
+                )
+                .await
+                {
+                    Ok(outcome) => {
+                        if outcome.changed {
+                            affected += 1;
+                        }
+                    }
+                    Err(e) if attempt < 2 && is_serialization_conflict(&e) => {
+                        let _ = txn.rollback().await;
+                        retry_conflict = true;
+                        break;
+                    }
+                    Err(e) => return Err(envelope::db_err("v1_delete_announcements", &e)),
+                }
+            }
+            if retry_conflict {
+                continue;
+            }
+            match txn.commit().await {
+                Ok(()) => return Ok((StatusCode::OK, AffectedResult { affected })),
+                Err(e) if attempt < 2 && is_serialization_conflict(&e) => {
+                    last_err = Some(envelope::db_err("v1_delete_announcements_commit", &e));
+                    continue;
+                }
+                Err(e) => return Err(envelope::db_err("v1_delete_announcements_commit", &e)),
             }
         }
-        txn.commit()
-            .await
-            .map_err(|e| envelope::db_err("v1_delete_announcements_commit", &e))?;
-        Ok((StatusCode::OK, AffectedResult { affected }))
+        Err(last_err.unwrap_or_else(|| {
+            envelope::err(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "serialization_conflict",
+                "并发冲突，请稍后重试",
+            )
+        }))
     })
     .await
 }
