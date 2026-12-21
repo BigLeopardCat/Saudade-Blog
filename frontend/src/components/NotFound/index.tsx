@@ -121,7 +121,7 @@ const NotFound = () => {
     const hasLogin = Boolean(getLiveAuthToken())
 
     useEffect(() => () => {
-        shots.forEach(s => { try { URL.revokeObjectURL(s.previewUrl) } catch {} })
+        shots.forEach(s => { try { URL.revokeObjectURL(s.previewUrl) } catch { /* ignore */ } })
     }, [shots])
 
     const addShotFiles = (files: FileList | null) => {

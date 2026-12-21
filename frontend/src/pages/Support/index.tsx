@@ -45,7 +45,7 @@ function renderInline(text: string): ReactNode[] {
         }
         last = start + match[0].length;
     }
-    if (last < text.length) out.push(<Fragment key={`e-${idx++}`}>{text.slice(last)}</Fragment>);
+    if (last < text.length) out.push(<Fragment key={`e-${idx}`}>{text.slice(last)}</Fragment>);
     return out;
 }
 

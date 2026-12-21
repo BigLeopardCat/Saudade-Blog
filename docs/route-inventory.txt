@@ -255,6 +255,7 @@
 /api/v1/me/notifications/read  [src/routes/v1/mod.rs]
 /api/v1/me/quota  [src/routes/v1/mod.rs]
 /api/v1/me/quota/apply  [src/routes/v1/mod.rs]
+/api/v1/me/support/attachments  [src/routes/v1/mod.rs]
 /api/v1/me/support/cases  [src/routes/v1/mod.rs]
 /api/v1/me/support/cases/{id}  [src/routes/v1/mod.rs]
 /api/v1/me/support/cases/{id}/action  [src/routes/v1/mod.rs]
