@@ -530,7 +530,17 @@ async fn apply_case_action(
             };
             ("rate", text, String::new())
         }
-        "escalate" => ("escalate", String::new(), String::new()),
+        "escalate" => {
+            let text = req.body.trim();
+            if text.chars().count() > 4000 || text.contains('\0') {
+                return Err(envelope::err(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_support_body",
+                    "工单诉求说明须在 4000 字以内",
+                ));
+            }
+            ("escalate", text.to_owned(), String::new())
+        }
         "reopen" => ("reopen", String::new(), String::new()),
         _ => {
             return Err(envelope::err(

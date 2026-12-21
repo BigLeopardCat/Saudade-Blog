@@ -1,5 +1,10 @@
 import {describe, expect, it} from 'vitest'
-import {hasArticleInvalidation} from '../../src/components/UserCenter/agentTurn'
+import {
+    hasArticleInvalidation,
+    hasCatalogMutation,
+    hasFavoriteMutation,
+    hasGalleryMutation,
+} from '../../src/components/UserCenter/agentTurn'
 
 describe('article invalidation hints', () => {
     it('ignores chat, read-only and prepare-only turns, and malformed IDs', () => {
@@ -14,5 +19,18 @@ describe('article invalidation hints', () => {
         expect(hasArticleInvalidation(new CustomEvent('agent-turn-done', {detail: {
             confirmationAttempted: true, articleIdsToRefresh: [42],
         }}))).toBe(true)
+    })
+    it('invalidates gallery, catalog and favorites caches on Tier 1 tool mutations', () => {
+        const chatOnly = new CustomEvent('agent-turn-done', {detail: {confirmationAttempted: false, mutatedTools: ['admin_list']}})
+        expect(hasGalleryMutation(chatOnly)).toBe(false)
+        expect(hasCatalogMutation(chatOnly)).toBe(false)
+        expect(hasFavoriteMutation(chatOnly)).toBe(false)
+
+        const galleryWrite = new CustomEvent('agent-turn-done', {detail: {confirmationAttempted: false, mutatedTools: ['admin_manage_gallery']}})
+        expect(hasGalleryMutation(galleryWrite)).toBe(true)
+        expect(hasCatalogMutation(galleryWrite)).toBe(false)
+
+        const favWrite = new CustomEvent('agent-turn-done', {detail: {confirmationAttempted: false, mutatedTools: ['my_favorite']}})
+        expect(hasFavoriteMutation(favWrite)).toBe(true)
     })
 })

@@ -38,10 +38,12 @@ const NewNotesRoute = () => {
 
 const ProfileRedirect = () => {
     useEffect(() => {
-        const timer = setTimeout(() => {
-            window.dispatchEvent(new Event('saudade-open-user-center'));
-        }, 50);
-        return () => clearTimeout(timer);
+        try {
+            sessionStorage.setItem('saudade_open_user_center', '1');
+        } catch {
+            // Private browsing may disallow sessionStorage.
+        }
+        window.dispatchEvent(new Event('saudade-open-user-center'));
     }, []);
     return <Navigate to="/" replace />;
 };

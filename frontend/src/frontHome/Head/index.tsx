@@ -81,10 +81,18 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
         };
         window.addEventListener('moon-sun-animation', handleMoonSun);
         const handleOpenCenter = () => {
+            try {
+                sessionStorage.removeItem('saudade_open_user_center');
+            } catch { /* ignore */ }
             if (getToken()) setCenterOpen(true);
             else navigate('/login');
         };
         window.addEventListener('saudade-open-user-center', handleOpenCenter);
+        try {
+            if (sessionStorage.getItem('saudade_open_user_center') === '1') {
+                handleOpenCenter();
+            }
+        } catch { /* ignore */ }
         return () => {
             window.removeEventListener('moon-sun-animation', handleMoonSun);
             window.removeEventListener('saudade-open-user-center', handleOpenCenter);
