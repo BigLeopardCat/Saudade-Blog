@@ -84,6 +84,10 @@ body {
     padding-right: 10px;
 }
 
+.shell.close .nav-links {
+    padding-right: 0;
+}
+
 .shell .nav-links:active {
     transform: scale(0.985);
 }
