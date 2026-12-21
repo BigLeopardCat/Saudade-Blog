@@ -138,6 +138,7 @@ if [ -f saudade_blog_bin ]; then
     rm -f saudade_blog_bin
     exit 1
   fi
+  mkdir -p target/release
   cp -f saudade_blog_bin target/release/saudade_blog_bin
   chmod +x target/release/saudade_blog_bin
   rm -f saudade_blog_bin
