@@ -5,7 +5,7 @@
 [English](README.md) · **简体中文**
 
 [![构建与检查](https://github.com/BigLeopardCat/Saudade-Blog/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/BigLeopardCat/Saudade-Blog/actions/workflows/deploy.yml)
-[![Rust 1.92+ / React 19](https://img.shields.io/badge/Rust_1.92%2B-React_19-CE422B?style=flat&logo=rust&logoColor=white)](Cargo.toml)
+[![Rust 1.100+ / React 18](https://img.shields.io/badge/Rust_1.100%2B-React_18-CE422B?style=flat&logo=rust&logoColor=white)](Cargo.toml)
 [![代码许可: GPL-2.0+](https://img.shields.io/badge/license-GPL--2.0%2B-64748B?style=flat)](LICENSE)
 
 [在线演示](https://saudade.site/) · [项目文档](docs/README.md) · [工程案例](docs/engineering-cases.md) · [Wiki 教程](https://github.com/BigLeopardCat/Saudade-Blog/wiki)
@@ -86,7 +86,7 @@ flowchart LR
 
 ## 本地开发起步
 
-环境要求：**Rust 1.92+**、Node（见 [.node-version](.node-version)）和 **PostgreSQL 16**：
+环境要求：**Rust 1.100+**、Node（见 [.node-version](.node-version)）和 **PostgreSQL 16**：
 
 ```sh
 git clone https://github.com/BigLeopardCat/Saudade-Blog.git

@@ -5,7 +5,7 @@
 **English** · [简体中文](README.zh-CN.md)
 
 [![Build and checks](https://github.com/BigLeopardCat/Saudade-Blog/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/BigLeopardCat/Saudade-Blog/actions/workflows/deploy.yml)
-[![Rust 1.92+ / React 19](https://img.shields.io/badge/Rust_1.92%2B-React_19-CE422B?style=flat&logo=rust&logoColor=white)](Cargo.toml)
+[![Rust 1.100+ / React 18](https://img.shields.io/badge/Rust_1.100%2B-React_18-CE422B?style=flat&logo=rust&logoColor=white)](Cargo.toml)
 [![License: GPL-2.0+](https://img.shields.io/badge/license-GPL--2.0%2B-64748B?style=flat)](LICENSE)
 
 [Live Demo](https://saudade.site/) · [Documentation](docs/en/README.md) · [Engineering Cases](docs/en/engineering-cases.md) · [Wiki](https://github.com/BigLeopardCat/Saudade-Blog/wiki)
@@ -76,7 +76,7 @@ The Rust backend exposes a consistent REST & SSE surface shared by the web app a
 
 ## Quick start (local development)
 
-Requires **Rust 1.92+**, Node (**see [.node-version](.node-version)**), and **PostgreSQL 16**:
+Requires **Rust 1.100+**, Node (**see [.node-version](.node-version)**), and **PostgreSQL 16**:
 
 ```sh
 git clone https://github.com/BigLeopardCat/Saudade-Blog.git

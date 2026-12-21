@@ -10,7 +10,7 @@ The steps below are for an isolated development machine. Do not initialize a pro
 
 ## Prerequisites and checkout
 
-Use Git, Rust 1.92+, Node as pinned in [.node-version](../../.node-version), and PostgreSQL 16. Exact dependency versions come from the lockfiles.
+Use Git, Rust 1.100+, Node as pinned in [.node-version](../../.node-version), and PostgreSQL 16. Exact dependency versions come from the lockfiles.
 
 ```sh
 git clone --branch main https://github.com/BigLeopardCat/Saudade-Blog.git
