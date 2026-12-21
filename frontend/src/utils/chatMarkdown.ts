@@ -232,10 +232,8 @@ export const decorateChatMediaAndLinks = (root: HTMLElement | null): void => {
   root.querySelectorAll<HTMLImageElement>('img').forEach((img) => {
     const rawSrc = img.getAttribute('src') || ''
     if (!rawSrc || img.classList.contains('sticker') || rawSrc.startsWith('/stickers/')) return
-    let resolved = rawSrc
     if (CDN_BASE && rawSrc.startsWith('/gallery/')) {
-      resolved = `${CDN_BASE}${rawSrc}`
-      img.src = resolved
+      img.src = `${CDN_BASE}${rawSrc}`
     }
     if (!img.dataset.chatImgBound) {
       img.dataset.chatImgBound = '1'

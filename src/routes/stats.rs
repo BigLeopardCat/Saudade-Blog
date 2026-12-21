@@ -548,7 +548,7 @@ pub async fn support_stats(
     State(state): State<Arc<AppState>>,
 ) -> Json<ApiResponse<SupportStatsDto>> {
     if let Err(e) = crate::routes::support::store::ensure_schema(&state.db).await {
-        tracing::error!("[stats] support_case schema 检查失败: {e:?}");
+        tracing::error!("[stats] support_case schema 检查失败: {} ({})", e.1, e.0);
         return Json(ApiResponse::error("工单报表查询失败，请稍后再试"));
     }
 
