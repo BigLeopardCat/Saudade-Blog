@@ -44,6 +44,10 @@ window.addEventListener(FAVORITES_CHANGED_EVENT, () => {
 window.addEventListener(UNREAD_CHANGED_EVENT, () => store.dispatch(privateApi.util.invalidateTags(['Unread'])));
 
 function resetPrivateQueries() {
+    if (delayedUnreadTimer) {
+        clearTimeout(delayedUnreadTimer);
+        delayedUnreadTimer = null;
+    }
     for (const query of store.dispatch(privateApi.util.getRunningQueriesThunk())) query.abort();
     for (const query of store.dispatch(galleryApi.util.getRunningQueriesThunk())) query.abort();
     store.dispatch(privateApi.util.resetApiState());

@@ -119,10 +119,10 @@ describe('private query identity and framework lifecycle', () => {
         await expect(store.dispatch(privateApi.endpoints.favoriteState.initiate(stateArg())).unwrap()).rejects.toBeTruthy()
     })
 
-    it('does not refresh private queries for chat, reads, preparations or inactive subscribers', async () => {
-        http.mockResolvedValue(envelope(counts(3)))
-        const read = store.dispatch(privateApi.endpoints.unread.initiate(1))
-        await read.unwrap()
+    it('refreshes unread on any agent turn while gating other private queries on confirmationAttempted', async () => {
+        http.mockResolvedValue(envelope([favorite(54)]))
+        const fav = store.dispatch(privateApi.endpoints.favorites.initiate(1))
+        await fav.unwrap()
         for (const detail of [undefined, {}, {confirmationAttempted:false}])
             window.dispatchEvent(new CustomEvent('agent-turn-done',{detail}))
         await flush()
@@ -130,6 +130,16 @@ describe('private query identity and framework lifecycle', () => {
         window.dispatchEvent(new CustomEvent('agent-turn-done',{detail:{confirmationAttempted:true}}))
         await waitFor(() => expect(http).toHaveBeenCalledTimes(2))
         await store.dispatch(privateApi.util.getRunningQueriesThunk())[0]
+        fav.unsubscribe()
+        reset()
+        http.mockClear()
+        http.mockResolvedValue(envelope(counts(3)))
+        const unread = store.dispatch(privateApi.endpoints.unread.initiate(1))
+        await unread.unwrap()
+        window.dispatchEvent(new CustomEvent('agent-turn-done',{detail:{confirmationAttempted:false}}))
+        await waitFor(() => expect(http).toHaveBeenCalledTimes(2))
+        await store.dispatch(privateApi.util.getRunningQueriesThunk())[0]
+        unread.unsubscribe()
         reset()
         http.mockClear()
         http.mockResolvedValue(envelope([favorite(54)]))
@@ -138,7 +148,6 @@ describe('private query identity and framework lifecycle', () => {
         await flush()
         expect(http).toHaveBeenCalledTimes(1)
         expect(privateApi.endpoints.favorites.select(1)(store.getState()).isUninitialized).toBe(true)
-        read.unsubscribe()
     })
 
     it('retains every unread counter, including isolated moderation and quota changes', async () => {
@@ -170,18 +179,18 @@ describe('mounted private consumers', () => {
         try {
             await act(async()=>{await vi.advanceTimersByTimeAsync(1000)})
             expect(http).toHaveBeenCalledTimes(1)
-            await act(async()=>{await vi.advanceTimersByTimeAsync(61_000)})
+            await act(async()=>{await vi.advanceTimersByTimeAsync(16_000)})
             expect(http).toHaveBeenCalledTimes(2)
             visibility.mockReturnValue('hidden')
             act(()=>window.dispatchEvent(new Event('visibilitychange')))
-            await act(async()=>{await vi.advanceTimersByTimeAsync(61_000)})
+            await act(async()=>{await vi.advanceTimersByTimeAsync(31_000)})
             expect(http).toHaveBeenCalledTimes(2)
             visibility.mockReturnValue('visible')
             act(()=>window.dispatchEvent(new Event('visibilitychange')))
             await act(async()=>{await vi.advanceTimersByTimeAsync(1000)})
             expect(http).toHaveBeenCalledTimes(3)
             mounted.unmount()
-            await act(async()=>{await vi.advanceTimersByTimeAsync(121_000)})
+            await act(async()=>{await vi.advanceTimersByTimeAsync(61_000)})
             expect(http).toHaveBeenCalledTimes(3)
         } finally {mounted.unmount();visibility.mockRestore();vi.useRealTimers()}
     })
