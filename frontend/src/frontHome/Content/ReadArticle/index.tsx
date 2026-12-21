@@ -513,10 +513,7 @@ const ReadArticle = () => {
     const {id = ''} = useParams()
     // Reject the complete route parameter; never silently parse a valid numeric prefix.
     if (!/^[0-9]+$/.test(id) || Number(id) < 1 || Number(id) > 2_147_483_647) {
-        return <div className="readContainer">
-            <SeoHelmet title={tr("文章不存在")} url={`/article/${id}`} noindex />
-            <ArticleNotFound id={id} />
-        </div>
+        return <NotFound />;
     }
     return <ArticleResource key={id} id={id} />
 }

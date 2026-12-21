@@ -1130,7 +1130,7 @@ pub async fn delete_announcements(
     let ids = body.ids.clone();
     run_idempotent(&state.db, ctx, || async move {
         let mut last_err: Option<Response> = None;
-        for attempt in 0..3 {
+        'retry: for attempt in 0..3 {
             let txn = state_op
                 .db
                 .begin_with_config(Some(IsolationLevel::Serializable), None)
@@ -1144,12 +1144,11 @@ pub async fn delete_announcements(
                 Ok(rows) => rows,
                 Err(e) if attempt < 2 && is_serialization_conflict(&e) => {
                     let _ = txn.rollback().await;
-                    continue;
+                    continue 'retry;
                 }
                 Err(e) => return Err(envelope::db_err("v1_delete_announcements_find", &e)),
             };
             let mut affected = 0u64;
-            let mut retry_conflict = false;
             for row in existing {
                 match announcement_actions::apply_current(
                     &txn,
@@ -1171,20 +1170,16 @@ pub async fn delete_announcements(
                     }
                     Err(e) if attempt < 2 && is_serialization_conflict(&e) => {
                         let _ = txn.rollback().await;
-                        retry_conflict = true;
-                        break;
+                        continue 'retry;
                     }
                     Err(e) => return Err(envelope::db_err("v1_delete_announcements", &e)),
                 }
-            }
-            if retry_conflict {
-                continue;
             }
             match txn.commit().await {
                 Ok(()) => return Ok((StatusCode::OK, AffectedResult { affected })),
                 Err(e) if attempt < 2 && is_serialization_conflict(&e) => {
                     last_err = Some(envelope::db_err("v1_delete_announcements_commit", &e));
-                    continue;
+                    continue 'retry;
                 }
                 Err(e) => return Err(envelope::db_err("v1_delete_announcements_commit", &e)),
             }
