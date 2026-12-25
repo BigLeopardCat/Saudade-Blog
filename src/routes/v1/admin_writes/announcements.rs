@@ -91,57 +91,88 @@ pub async fn create_announcement(
     });
 
     let state_op = Arc::clone(&state);
+    let title = body.title.trim().to_owned();
+    let content = body.content.trim().to_owned();
     run_idempotent(&state.db, ctx, || async move {
-        let txn = state_op
-            .db
-            .begin_with_config(Some(IsolationLevel::Serializable), None)
-            .await
-            .map_err(|e| envelope::db_err("v1_create_announcement_txn", &e))?;
-        let outcome = announcement_actions::apply_current(
-            &txn,
-            AnnouncementIntent {
-                action: AnnouncementAction::Create,
-                target: None,
-                fields: AnnouncementFields {
-                    title: Some(body.title.trim().to_owned()),
-                    content: Some(body.content.trim().to_owned()),
+        let mut last_err: Option<Response> = None;
+        for attempt in 0..5 {
+            let txn = state_op
+                .db
+                .begin_with_config(Some(IsolationLevel::Serializable), None)
+                .await
+                .map_err(|e| envelope::db_err("v1_create_announcement_txn", &e))?;
+            let outcome = match announcement_actions::apply_current(
+                &txn,
+                AnnouncementIntent {
+                    action: AnnouncementAction::Create,
+                    target: None,
+                    fields: AnnouncementFields {
+                        title: Some(title.clone()),
+                        content: Some(content.clone()),
+                    },
                 },
-            },
-        )
-        .await
-        .map_err(|e| envelope::db_err("v1_create_announcement", &e))?;
-        let created_id = outcome.state.after.and_then(|a| a.id).ok_or_else(|| {
-            envelope::err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "announcement_create_missing",
-                "公告写入后缺少编号",
             )
-        })?;
-        let row = announcement::Entity::find_by_id(created_id)
-            .one(&txn)
             .await
-            .map_err(|e| envelope::db_err("v1_create_announcement_read", &e))?
-            .ok_or_else(|| {
+            {
+                Ok(v) => v,
+                Err(e) if attempt < 4 && is_serialization_conflict(&e) => {
+                    let _ = txn.rollback().await;
+                    last_err = Some(envelope::db_err("v1_create_announcement", &e));
+                    continue;
+                }
+                Err(e) => return Err(envelope::db_err("v1_create_announcement", &e)),
+            };
+            let created_id = outcome.state.after.and_then(|a| a.id).ok_or_else(|| {
                 envelope::err(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "announcement_create_missing",
-                    "未能读取新建公告",
+                    "公告写入后缺少编号",
                 )
             })?;
-        txn.commit()
-            .await
-            .map_err(|e| envelope::db_err("v1_create_announcement_commit", &e))?;
-        Ok((
-            StatusCode::CREATED,
-            super::super::public::AnnouncementItem {
-                id: row.id,
-                title: row.title,
-                content: row.content,
-                created_at: row
-                    .created_at
-                    .map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
-            },
-        ))
+            let row = match announcement::Entity::find_by_id(created_id).one(&txn).await {
+                Ok(Some(r)) => r,
+                Ok(None) => {
+                    return Err(envelope::err(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "announcement_create_missing",
+                        "未能读取新建公告",
+                    ));
+                }
+                Err(e) if attempt < 4 && is_serialization_conflict(&e) => {
+                    let _ = txn.rollback().await;
+                    last_err = Some(envelope::db_err("v1_create_announcement_read", &e));
+                    continue;
+                }
+                Err(e) => return Err(envelope::db_err("v1_create_announcement_read", &e)),
+            };
+            match txn.commit().await {
+                Ok(()) => {
+                    return Ok((
+                        StatusCode::CREATED,
+                        super::super::public::AnnouncementItem {
+                            id: row.id,
+                            title: row.title,
+                            content: row.content,
+                            created_at: row
+                                .created_at
+                                .map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
+                        },
+                    ));
+                }
+                Err(e) if attempt < 4 && is_serialization_conflict(&e) => {
+                    last_err = Some(envelope::db_err("v1_create_announcement_commit", &e));
+                    continue;
+                }
+                Err(e) => return Err(envelope::db_err("v1_create_announcement_commit", &e)),
+            }
+        }
+        Err(last_err.unwrap_or_else(|| {
+            envelope::err(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "serialization_conflict",
+                "并发冲突，请稍后重试",
+            )
+        }))
     })
     .await
 }
@@ -184,7 +215,7 @@ pub async fn delete_announcements(
     let ids = body.ids.clone();
     run_idempotent(&state.db, ctx, || async move {
         let mut last_err: Option<Response> = None;
-        'retry: for attempt in 0..3 {
+        'retry: for attempt in 0..5 {
             let txn = state_op
                 .db
                 .begin_with_config(Some(IsolationLevel::Serializable), None)
@@ -196,7 +227,7 @@ pub async fn delete_announcements(
                 .await
             {
                 Ok(rows) => rows,
-                Err(e) if attempt < 2 && is_serialization_conflict(&e) => {
+                Err(e) if attempt < 4 && is_serialization_conflict(&e) => {
                     let _ = txn.rollback().await;
                     continue 'retry;
                 }
@@ -222,7 +253,7 @@ pub async fn delete_announcements(
                             affected += 1;
                         }
                     }
-                    Err(e) if attempt < 2 && is_serialization_conflict(&e) => {
+                    Err(e) if attempt < 4 && is_serialization_conflict(&e) => {
                         let _ = txn.rollback().await;
                         continue 'retry;
                     }
@@ -231,7 +262,7 @@ pub async fn delete_announcements(
             }
             match txn.commit().await {
                 Ok(()) => return Ok((StatusCode::OK, AffectedResult { affected })),
-                Err(e) if attempt < 2 && is_serialization_conflict(&e) => {
+                Err(e) if attempt < 4 && is_serialization_conflict(&e) => {
                     last_err = Some(envelope::db_err("v1_delete_announcements_commit", &e));
                     continue 'retry;
                 }
@@ -303,30 +334,59 @@ pub async fn update_announcement(
         }
 
         if has_text {
-            let txn = state_op
-                .db
-                .begin_with_config(Some(IsolationLevel::Serializable), None)
-                .await
-                .map_err(|e| envelope::db_err("v1_update_announcement_txn", &e))?;
-            announcement_actions::apply_current(
-                &txn,
-                AnnouncementIntent {
-                    action: AnnouncementAction::Update,
-                    target: Some(AnnouncementTarget {
-                        id: Some(id),
-                        title: None,
-                    }),
-                    fields: AnnouncementFields {
-                        title: body.title.as_deref().map(|s| s.trim().to_owned()),
-                        content: body.content.as_deref().map(|s| s.trim().to_owned()),
+            let mut last_err: Option<Response> = None;
+            let mut committed = false;
+            for attempt in 0..5 {
+                let txn = state_op
+                    .db
+                    .begin_with_config(Some(IsolationLevel::Serializable), None)
+                    .await
+                    .map_err(|e| envelope::db_err("v1_update_announcement_txn", &e))?;
+                match announcement_actions::apply_current(
+                    &txn,
+                    AnnouncementIntent {
+                        action: AnnouncementAction::Update,
+                        target: Some(AnnouncementTarget {
+                            id: Some(id),
+                            title: None,
+                        }),
+                        fields: AnnouncementFields {
+                            title: body.title.as_deref().map(|s| s.trim().to_owned()),
+                            content: body.content.as_deref().map(|s| s.trim().to_owned()),
+                        },
                     },
-                },
-            )
-            .await
-            .map_err(|e| envelope::db_err("v1_update_announcement", &e))?;
-            txn.commit()
+                )
                 .await
-                .map_err(|e| envelope::db_err("v1_update_announcement_commit", &e))?;
+                {
+                    Ok(_) => {}
+                    Err(e) if attempt < 4 && is_serialization_conflict(&e) => {
+                        let _ = txn.rollback().await;
+                        last_err = Some(envelope::db_err("v1_update_announcement", &e));
+                        continue;
+                    }
+                    Err(e) => return Err(envelope::db_err("v1_update_announcement", &e)),
+                }
+                match txn.commit().await {
+                    Ok(()) => {
+                        committed = true;
+                        break;
+                    }
+                    Err(e) if attempt < 4 && is_serialization_conflict(&e) => {
+                        last_err = Some(envelope::db_err("v1_update_announcement_commit", &e));
+                        continue;
+                    }
+                    Err(e) => return Err(envelope::db_err("v1_update_announcement_commit", &e)),
+                }
+            }
+            if !committed {
+                return Err(last_err.unwrap_or_else(|| {
+                    envelope::err(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "serialization_conflict",
+                        "并发冲突，请稍后重试",
+                    )
+                }));
+            }
         }
 
         if let Some(pinned) = body.pinned {
