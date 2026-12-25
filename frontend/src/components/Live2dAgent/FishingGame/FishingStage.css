@@ -50,18 +50,31 @@ body.saudade-fishing-active #waifu-tool {
 .saudade-fishing-btn {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 6px;
     height: 36px;
-    padding: 0 13px;
+    padding: 0 14px;
+    margin: 0;
+    box-sizing: border-box;
     border-radius: 999px;
     border: 1px solid rgba(166, 78, 112, 0.24);
     background: rgba(255, 250, 253, 0.93);
     color: #4b3447;
     font-size: 13px;
     font-weight: 600;
+    line-height: 1;
+    text-align: center;
+    white-space: nowrap;
     box-shadow: 0 6px 20px rgba(64, 38, 60, 0.14);
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
+}
+
+.saudade-fishing-pill > span {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
 }
 
 .saudade-fishing-pill.is-bag {
@@ -151,13 +164,19 @@ body.saudade-fishing-active #waifu-tool {
     transform: translateX(-50%);
     z-index: 15;
     pointer-events: none;
-    padding: 8px 18px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 9px 18px;
+    box-sizing: border-box;
     border-radius: 999px;
     background: rgba(255, 250, 253, 0.92);
     border: 1px solid rgba(166, 78, 112, 0.25);
     color: #5a3752;
     font-size: 13.5px;
     font-weight: 600;
+    line-height: 1.2;
+    text-align: center;
     box-shadow: 0 8px 24px rgba(64, 38, 60, 0.14);
     backdrop-filter: blur(8px);
     white-space: nowrap;
@@ -167,15 +186,20 @@ body.saudade-fishing-active #waifu-tool {
     pointer-events: auto;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 10px;
 }
 
 .saudade-fishing-beg-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     border: 0;
     border-radius: 999px;
-    padding: 5px 12px;
+    padding: 6px 13px;
     font-size: 12.5px;
     font-weight: 700;
+    line-height: 1;
     color: #fff;
     background: linear-gradient(135deg, #ec4899, #a855f7);
     cursor: pointer;
@@ -553,9 +577,13 @@ body.saudade-fishing-active #waifu-tool {
 }
 
 .saudade-fishing-rarity {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     font-size: 11px;
     font-weight: 700;
-    padding: 2px 8px;
+    line-height: 1;
+    padding: 4px 8px;
     border-radius: 999px;
     color: #fff;
     white-space: nowrap;
@@ -618,13 +646,18 @@ body.saudade-fishing-active #waifu-tool {
 
 .saudade-fishing-tab {
     flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     height: 32px;
+    padding: 0 8px;
     border-radius: 10px;
     border: 1px solid rgba(166, 78, 112, 0.2);
     background: rgba(255, 255, 255, 0.65);
     color: #6b4e66;
     font-size: 12.5px;
     font-weight: 700;
+    line-height: 1;
     cursor: pointer;
 }
 
@@ -797,13 +830,18 @@ body.saudade-fishing-active #waifu-tool {
 
 .saudade-fishing-lb-sort {
     flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     height: 28px;
+    padding: 0 6px;
     border-radius: 8px;
     border: 1px solid rgba(166, 78, 112, 0.22);
     background: transparent;
     color: inherit;
     font-size: 11.5px;
     font-weight: 600;
+    line-height: 1;
     cursor: pointer;
 }
 
@@ -904,10 +942,14 @@ body.saudade-fishing-active #waifu-tool {
 }
 
 .saudade-fishing-lb-badge {
-    padding: 3px 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 5px 10px;
     border-radius: 999px;
     font-size: 11.5px;
     font-weight: 800;
+    line-height: 1;
     white-space: nowrap;
     flex-shrink: 0;
 }
