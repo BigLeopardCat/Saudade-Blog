@@ -13,12 +13,14 @@
 
 ## 2. 代码质量与验证环境
 
-- Rust 新代码遵循 `cargo fmt --check` 与 `cargo clippy --lib --bins -- -D warnings`，使用标准 HTTP 状态码与统一响应结构。
-- **生产服务器资源保护**：维护机同时是生产服务器，严禁在本机跑重型全量编译或 `cargo clean`；本地仅做有界定向检查，完整编译、跨仓契约与浏览器测试交给 CI（`.github/workflows/deploy.yml`）。
-- 开发工作树不是生产发布目录；凭据留在私有运行配置，严禁入 Git。
+- **统一本地校验入口**：提交前按改动面运行 `./scripts/dev/verify.sh --frontend` / `--migrations` / `--rust`（或 `--all`）；脚本内置磁盘余量保护与 Rust `--release` 约束。
+- Rust 新代码遵循 `cargo fmt --check` 与 `cargo clippy --lib --bins --release -- -D warnings`，使用标准 HTTP 状态码与统一响应结构。
+- **生产服务器资源保护**：维护机同时是生产服务器，严禁在本机跑 `target/debug` 全量编译或 `cargo clean`；本地仅做有界定向检查，完整编译、跨仓契约与浏览器测试交给 CI（`.github/workflows/deploy.yml`）。
+- 开发工作树不是生产发布目录；凭据与内部运维拓扑留在私有运行配置，严禁入 Git。
 
 ## 3. 分支与跨仓协作
 
-- `main` 即生产主线，与 `saudade-blog-agent` 的 `main` 主线保持契约联动（`deploy.yml` 固定对端提交 SHA 跑跨仓契约演练，`frontend/widget.lock.json` 固定看板娘子树）。
-- 提交信息、PR 标题与 PR 正文统一使用英文 Conventional Commits（标题 ≤ 60 字符）。
+- `main` 即生产主线，与 `saudade-blog-agent` 的 `main` 主线保持契约联动（`deploy.yml` 固定对端提交 SHA 跑跨仓契约演练，`frontend/widget.lock.json` 固定看板娘子树；对端修改 `live2d-widgets` 后需同步更新 `widget.lock.json` 并运行 `npm run fetch:widget -- --check`）。
+- 跨仓契约变更遵循 **Expand & Contract**（先兼容扩展服务端，再切换前端，最后下线旧轨）；重大架构/安全变更先写 ADR 再实现。
+- 提交信息、PR 标题与 PR 正文统一使用英文 Conventional Commits（标题 ≤ 60 字符）；推送前由 `.githooks/pre-push` 自动拦检凭据与 `.env`。
 - 功能分支从 `main` 切出，合并后立即删除；临时 `git worktree` 交付即清。
