@@ -540,5 +540,7 @@ export const english: Record<string, string> = {
     "了解站点缘起、博主简介与联系方式。": "Learn about this blog, its author, and ways to get in touch.",
     "记录日常灵感、心绪随笔与不定期的碎碎念。": "Everyday thoughts, brief reflections, and casual notes.",
     "按时间轴浏览站内全部公开文章与过往沉淀。": "Browse all published articles and past notes in chronological order.",
-    "放一盏河灯，留下你的足迹、问候与想说的话。": "Release a river lantern and leave a greeting or note."
+    "放一盏河灯，留下你的足迹、问候与想说的话。": "Release a river lantern and leave a greeting or note.",
+    "陪泠月喵钓鱼": "Go fishing with Lingyue",
+    "泠月喵钓鱼小游戏": "Lingyue Fishing Mini-Game"
 };
