@@ -56,6 +56,7 @@ export const test = base.extend<{ entry: Entry; cdnBaseURL: string; sandboxURL: 
       '/': { type: 'text/html', body: '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><link rel="stylesheet" href="/bundle.css"><style>body{margin:0;font-family:"Noto Sans CJK SC",sans-serif}</style><div id="root"></div><script src="/bundle.js"></script></html>' },
       '/bundle.js': { type: 'text/javascript', body: script },
       '/bundle.css': { type: 'text/css', body: css },
+      '/site-tours.json': { type: 'application/json', body: readFileSync(path.join(frontend, 'public/site-tours.json'), 'utf8') },
       '/login': { type: 'text/html', body: '<!doctype html><html lang="zh-CN"><title>登录落点</title><body>登录落点</body></html>' },
     }
     if (entry === 'seo') {
