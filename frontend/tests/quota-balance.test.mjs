@@ -80,7 +80,7 @@ console.log('\n④ ⭐ 源码锁：四个显示点都得**真的** import 这个
 // 数值断言抓不住"抄了第二份"——两份恰好相等时全绿。只有"谁在用它"这条能抓。
 const SITES = [
     ['src/components/UserCenter/index.tsx', '个人中心「对话额度」页签'],
-    ['src/pages/Dashboard/Users/index.tsx', '后台账号行那枚 chip'],
+    ['src/pages/Dashboard/Users/helpers.ts', '后台账号行那枚 chip'],
     ['src/pages/Dashboard/QuotaManage/index.tsx', '后台额度管理那一列'],
 ];
 for (const [rel, what] of SITES) {

@@ -42,7 +42,7 @@ class Element {
     this._listeners = {};
     this._attrs = {};
     this.scrollTop = 0; this.scrollHeight = 0; this.clientHeight = 0;
-    this.textContent = '';
+    this._text = '';
     this._html = '';
     this.disabled = false;
     this.title = '';
@@ -51,6 +51,8 @@ class Element {
     this.type = '';
     allEls.push(this);
   }
+  get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+  set textContent(v) { this._text = String(v); for (const c of [...this.children]) this.removeChild(c); }
   get className() { return this._className || ''; }
   set className(v) { this._className = v; this.classList = new ClassList(); String(v).split(/\s+/).filter(Boolean).forEach(c => this.classList.add(c)); }
   get firstChild() { return this.children[0] || null; }
@@ -120,7 +122,7 @@ class Element {
     walk(this); return out;
   }
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
-  set innerHTML(v) { this._html = v; this.textContent = String(v).replace(/<[^>]*>/g, ''); this._htmlSets = (this._htmlSets || 0) + 1; }
+  set innerHTML(v) { this._html = v; for (const c of [...this.children]) this.removeChild(c); this._text = String(v).replace(/<[^>]*>/g, ''); this._htmlSets = (this._htmlSets || 0) + 1; }
   get innerHTML() { return this._html; }
   insertAdjacentHTML(pos, html) {
     // 极简 HTML 解析：只认开始/结束标签 + id/class 两个属性，按**栈**还原嵌套
@@ -198,6 +200,7 @@ const document = {
   head: new Element('head'),
   body: new Element('body'),
   createElement(tag) { return new Element(tag); },
+  createElementNS(_ns, tag) { return new Element(tag); },
   createTextNode(t) {
     const n = new Element('text');
     n.textContent = String(t);

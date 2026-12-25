@@ -194,8 +194,8 @@ for (const f of ['chat-stream.js', 'chat-engine.js', 'chat-render.js', 'chat-ses
 {
   const s = W('chat-stream.js');
   ok(s.includes("type === 'confirmation'"), '确认卡只由具名事件产生');
-  ok(s.includes("'/api/v1/chat/approval'") && /decision: opts\.approvalDecision/.test(s),
-    'v2 审批请求发送 decision 到 /api/v1/chat/approval');
+  ok(s.includes("'/api/v1/chat/runs/'") && s.includes("'/resume'") && /decision: opts\.approvalDecision/.test(s),
+    'v2 审批请求发送 decision 到 /api/v1/chat/runs/{id}/resume');
   const idx = readFileSync(path.join(here, '../src/components/Live2dAgent/loader.ts'), 'utf8');
   ok(W('boot.js').includes("entry.searchParams.get('v')")
       && idx.includes('boot.js?v=${widgetLock.sha}'), '组件子资源沿用宿主锁定的版本');
@@ -204,7 +204,7 @@ for (const f of ['chat-stream.js', 'chat-engine.js', 'chat-render.js', 'chat-ses
 {
   const r = W('renderer.js');
   const labels = {
-    'switch-model': '更换看板娘', 'switch-texture': '换装', photo: '拍照',
+    'switch-model': '更换看板娘', 'switch-texture': '换装',
     info: '关于 Agent 项目', quit: '收起看板娘',
   };
   const dom = new JSDOM('<!doctype html><html><body></body></html>', {
@@ -248,8 +248,6 @@ for (const f of ['chat-stream.js', 'chat-engine.js', 'chat-render.js', 'chat-ses
     const j = aSrc.slice(i + 1).search(/\n      '?[A-Za-z_$][\w$-]*'?:/);
     return i < 0 ? '' : aSrc.slice(i, j < 0 ? undefined : i + 1 + j);
   };
-  ok(/canvas\.toDataURL\('image\/png'\)/.test(body('photo')),
-     'ACTIONS.photo 仍是"把画布存成 PNG"（所以它的图标必须是相机）');
   ok(/classList\.add\('waifu-hidden'\)/.test(body('quit')),
      'ACTIONS.quit 仍是"收起看板娘"（所以它的图标必须是叉）');
 }

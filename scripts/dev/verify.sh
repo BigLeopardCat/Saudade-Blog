@@ -34,13 +34,15 @@ check_disk_guard() {
 }
 
 run_frontend() {
-  echo "==> [frontend 1/4] ESLint (quiet errors)"
+  echo "==> [frontend 1/5] ESLint (quiet errors)"
   (cd "$repo_root/frontend" && npx eslint --quiet .)
-  echo "==> [frontend 2/4] TypeScript typecheck"
+  echo "==> [frontend 2/5] TypeScript typecheck"
   (cd "$repo_root/frontend" && npm run typecheck && npm run typecheck:unit)
-  echo "==> [frontend 3/4] Unit tests (vitest)"
+  echo "==> [frontend 3/5] Legacy contract suites"
+  (cd "$repo_root/frontend" && npm run test:legacy)
+  echo "==> [frontend 4/5] Unit tests (vitest)"
   (cd "$repo_root/frontend" && npm run test:unit)
-  echo "==> [frontend 4/4] Widget lock check"
+  echo "==> [frontend 5/5] Widget lock check"
   if [[ -d "$repo_root/../saudade-blog-agent/.git" ]]; then
     (cd "$repo_root/frontend" && WIDGET_REPO="$repo_root/../saudade-blog-agent" npm run fetch:widget:check)
   else

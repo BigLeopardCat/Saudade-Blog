@@ -57,18 +57,24 @@ let pullCount = 0;
 
 globalThis.fetch = async (url, opts) => {
   const u = String(url);
-  if (u.includes('/api/chat/history')) {
+  if (u.includes('/api/chat/history') || /\/api\/v1\/chat\/conversations\/\d+\/messages/.test(u)) {
     pullCount++;
-    return { ok: true, json: async () => ({ items: HISTORY, conversation_id: CONV_ID }) };
+    return { ok: true, json: async () => ({ data: { messages: HISTORY, conversation_id: CONV_ID }, items: HISTORY, conversation_id: CONV_ID }) };
   }
-  if (u.includes('/api/chat/conversations')) return { ok: true, json: async () => ({ id: CONV_ID }) };
+  if (u.includes('/api/chat/conversations')) return { ok: true, json: async () => ({ id: CONV_ID, conversations: [{ id: CONV_ID }] }) };
   if (u.includes('/api/monitor/log')) return { ok: true, json: async () => ({}) };
-  if (u.includes('/api/chat/discard')) {
-    discardCalls.push(JSON.parse(opts.body));
+  if (u.includes('/api/chat/discard') || /\/api\/v1\/chat\/conversations\/(\d+)\/rewind/.test(u)) {
+    const body = JSON.parse(opts.body);
+    const m = u.match(/\/api\/v1\/chat\/conversations\/(\d+)\/rewind/);
+    discardCalls.push({
+      ...body,
+      conversation_id: m ? Number(m[1]) : body.conversation_id,
+      turn_id: body.client_turn_id || body.turn_id,
+    });
     if (discardMode === 'throw') throw new TypeError('Failed to fetch');
-    if (discardMode === 'mismatch') return { ok: true, json: async () => ({ success: false, reason: 'mismatch' }) };
-    if (discardMode === 'unauthorized') return { ok: true, json: async () => ({ success: false, error: 'unauthorized' }) };
-    return { ok: true, json: async () => ({ success: true }) };
+    if (discardMode === 'mismatch') return { ok: false, status: 400, json: async () => ({ error: { code: 'mismatch' } }) };
+    if (discardMode === 'unauthorized') return { ok: false, status: 401, json: async () => ({ error: { code: 'unauthorized' } }) };
+    return { ok: true, status: 200, json: async () => ({ data: { rewound: true }, success: true }) };
   }
   if (u.includes('/api/chat/stream')) {
     streamCalls++;

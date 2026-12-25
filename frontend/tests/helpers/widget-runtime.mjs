@@ -51,7 +51,8 @@ export function runtime({ respond = () => sse(frame('done', {})), clock, steerin
         }
         calls.push(request);
         const resp = await respond(request);
-        if (u === '/api/v1/chat/runs' && resp && resp.ok) {
+        const isRunCreateOrResume = u === '/api/v1/chat/runs' || (u.startsWith('/api/v1/chat/runs/') && u.endsWith('/resume'));
+        if (isRunCreateOrResume && resp && resp.ok) {
             const ct = (resp.headers?.get('content-type') || '').toLowerCase();
             if (!ct.includes('application/json')) {
                 const runId = `run_fixture_${++runSeq}`;

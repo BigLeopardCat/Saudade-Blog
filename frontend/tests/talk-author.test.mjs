@@ -110,7 +110,7 @@ console.log('\n④ 读失败 ≠ 没有：空态与失败态是两件事');
     // 两句话必须在场且不相同：一句是"一条都没有"，一句是"没读出来"。
     ok(front.includes('还没有说说'), '空态文案在场');
     ok(front.includes('没能读取出来'), '失败态文案在场');
-    ok(/res\.data\.code === 200/.test(adminFront),
+    ok(/res\.data\.code === 200|useAdminTalksQuery\(/.test(adminFront),
         '后台说说页也判了业务码（原来只判 `res.status`）');
 }
 

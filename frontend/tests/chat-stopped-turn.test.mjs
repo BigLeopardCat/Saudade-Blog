@@ -66,25 +66,31 @@ const snapshot = () => ({
 
 globalThis.fetch = async (url, opts) => {
   const u = String(url);
-  if (u.includes('/api/chat/history')) {
+  if (u.includes('/api/chat/history') || /\/api\/v1\/chat\/conversations\/\d+\/messages/.test(u)) {
     pullCount++;
     if (wantSnapshot) { wantSnapshot = false; atStopSnapshot = snapshot(); }
-    return { ok: true, json: async () => ({ items: DB.slice(), conversation_id: CONV_ID }) };
+    return { ok: true, json: async () => ({ data: { messages: DB.slice(), conversation_id: CONV_ID }, items: DB.slice(), conversation_id: CONV_ID }) };
   }
-  if (u.includes('/api/chat/conversations')) return { ok: true, json: async () => ({ id: CONV_ID }) };
+  if (u.includes('/api/chat/conversations')) return { ok: true, json: async () => ({ id: CONV_ID, conversations: [{ id: CONV_ID }] }) };
   if (u.includes('/api/monitor/log')) return { ok: true, json: async () => ({}) };
-  if (u.includes('/api/chat/discard')) {
+  if (u.includes('/api/chat/discard') || /\/api\/v1\/chat\/conversations\/(\d+)\/rewind/.test(u)) {
     const body = JSON.parse(opts.body);
-    discardCalls.push(body);
-    seq.push(['discard', body.turn_id]);
-    let idx = DB.findIndex(r => r.role === 'user' && r.turn_id === body.turn_id);
+    const m = u.match(/\/api\/v1\/chat\/conversations\/(\d+)\/rewind/);
+    const turnId = body.client_turn_id || body.turn_id;
+    discardCalls.push({
+      ...body,
+      conversation_id: m ? Number(m[1]) : body.conversation_id,
+      turn_id: turnId,
+    });
+    seq.push(['discard', turnId]);
+    let idx = DB.findIndex(r => r.role === 'user' && r.turn_id === turnId);
     if (idx < 0) {
       for (let k = DB.length - 1; k >= 0; k--) {
         if (DB[k].role === 'user') { idx = k; break; }
       }
     }
     if (idx >= 0) DB = DB.slice(0, idx);
-    return { ok: true, json: async () => ({ success: true }) };
+    return { ok: true, status: 200, json: async () => ({ data: { rewound: true }, success: true }) };
   }
   const pendingRunBodies = globalThis.__stoppedPendingRuns || (globalThis.__stoppedPendingRuns = new Map());
   if (u === '/api/v1/chat/runs') {

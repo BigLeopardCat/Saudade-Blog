@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { flush, frame, runtime, sse } from './helpers/widget-runtime.mjs';
 
-const card = (v2 = true) => ({ id: 'batch', token: 'fixture-only', v2, q: '选择待办', exp: Date.now() / 1000 + 600,
+const card = (v2 = true) => ({ id: 'batch', token: 'fixture-only', v2,
+    ...(v2 ? { run_id: 'run_fixture_1', proposal_id: 'prop_fixture_1' } : {}),
+    q: '选择待办', exp: Date.now() / 1000 + 600,
     opts: [{ value: 'yes', label: '确认' }, ...[0, 1, 2].map(i => ({ value: 'pick:' + i, label: '待办 ' + i })),
         { value: 'other', label: '修改' }, { value: 'no', label: '取消' }] });
 const show = (f, v2 = true) => { f.approval.receive(card(v2), 42, null); f.approval.syncAsk(); };
@@ -21,8 +23,8 @@ for (const value of ['yes', 'pick:1']) {
         assert.ok(activeSubmit);
         activeSubmit.click(); await f.idle();
         assert.equal(f.calls.length, 1);
-        assert.equal(f.calls[0].url, '/api/v1/chat/approval');
-        assert.equal(f.calls[0].body.conversation_id, 42);
+        assert.equal(f.calls[0].url, '/api/v1/chat/runs/run_fixture_1/resume');
+        assert.equal(f.calls[0].body.proposal_id, 'prop_fixture_1');
         assert.equal(f.calls[0].body.decision, 'approve');
         assert.equal(f.ctx.state.items.some(item => item.type === 'user'), false);
         assert.equal(f.settlements[0][0], '确认中…');
@@ -34,7 +36,8 @@ for (const value of ['yes', 'pick:1']) {
     try {
         show(f, true); await f.choose('no'); await f.idle();
         assert.equal(f.calls.length, 1);
-        assert.equal(f.calls[0].url, '/api/v1/chat/approval');
+        assert.equal(f.calls[0].url, '/api/v1/chat/runs/run_fixture_1/resume');
+        assert.equal(f.calls[0].body.proposal_id, 'prop_fixture_1');
         assert.equal(f.calls[0].body.decision, 'reject');
     } finally { f.close(); }
 }

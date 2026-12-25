@@ -38,9 +38,9 @@ const userStore = read('src/store/components/user.tsx');
 console.log('① 后台壳挂载时读取社媒设置');
 const dashEffect = effectBodyAfter(dash, 'const Dashboard =');
 ok(dashEffect !== null, '取到了后台壳的挂载 effect 函数体', dashEffect);
-ok(dashEffect && /dispatch<any>\(fetchUserInfo\(/.test(dashEffect),
+ok(dashEffect && /dispatch(?:<any>)?\(fetchUserInfo\(/.test(dashEffect),
     '切片抓对了 effect（同一段里有 fetchUserInfo 这句锚）');
-ok(dashEffect && /dispatch<any>\(fetchSocial\(/.test(dashEffect),
+ok(dashEffect && /dispatch(?:<any>)?\(fetchSocial\(/.test(dashEffect),
     '后台挂载 effect 里派发了 fetchSocial（漏了它 = 直接进后台时图为空）');
 ok(/import\s*\{[^}]*\bfetchSocial\b[^}]*\}\s*from\s*["'][^"']*store\/components\/user/.test(dash),
     'fetchSocial 是从 store/components/user 引进来（不是别处另写一份）');
@@ -48,7 +48,7 @@ ok(/import\s*\{[^}]*\bfetchSocial\b[^}]*\}\s*from\s*["'][^"']*store\/components\
 console.log('② 前台壳那一句仍在（两条入口各拉各的，不许二选一）');
 const headEffect = effectBodyAfter(head, 'const blogTitle = useSelector');
 ok(headEffect !== null, '取到了前台壳的挂载 effect 函数体', headEffect);
-ok(headEffect && /dispatch<any>\(fetchSocial\(/.test(headEffect),
+ok(headEffect && /dispatch(?:<any>)?\(fetchSocial\(/.test(headEffect),
     '前台壳挂载 effect 里仍派发 fetchSocial');
 
 console.log('③ 消费侧：图的名字只从站点设置现取，没有第二处来源');

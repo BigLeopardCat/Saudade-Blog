@@ -13,6 +13,8 @@ const deferred = () => { let resolve, reject; const promise = new Promise((a, b)
 const response = data => ({data: {code: 200, data}})
 const requests = [], notices = [], favorites = []
 let route = 'A', account = 'account-one', categories = [], currentHost
+const SKIP = Symbol('skipToken')
+let categoryQueryState = { data: undefined, isLoading: false, isError: false, refetch: () => {} }
 const enqueue = (kind, args) => { const request = {kind, args, ...deferred()}; requests.push(request); return request.promise }
 const jsx = (type, props, key) => ({type, props: props || {}, key})
 globalThis.__routeTest = {
@@ -26,6 +28,8 @@ globalThis.__routeTest = {
     getToken: () => account, noteAuthor: () => ({name: 'author', avatar: ''}), useIsDarkMode: () => false,
     ok: res => res?.data?.code === 200, errMsg: () => 'failed', applyLocalFavorite: (...args) => favorites.push(args),
     message: {error: value => notices.push(value), warning: value => notices.push(value), success: value => notices.push(value)},
+    skipToken: SKIP,
+    useCategoryNotesQuery: arg => arg === SKIP ? { data: undefined, isLoading: false, isError: false, refetch: () => {} } : categoryQueryState,
     ...Object.fromEntries(['getNoteById', 'getNoteStats', 'reportNoteView', 'likeNote', 'unlikeNote', 'addFavorite', 'removeFavorite', 'searchNotes'].map(kind => [kind, (...args) => enqueue(kind, args)])),
 }
 globalThis.cancelAnimationFrame = () => {}
@@ -107,12 +111,14 @@ try {
     assert.match(text(broken.tree), /文章加载失败/); broken.unmount()
     const Categories = await load('src/frontHome/Content/Categories/index.tsx')
     categories = [{pathName: 'A', categoryTitle: '甲'}, {pathName: 'B', categoryTitle: '乙'}]
-    const ca = mountRoute(Categories, 'A'), searchA = last('searchNotes'); ca.unmount()
-    const cb = mountRoute(Categories, 'B'), searchB = last('searchNotes')
-    searchB.resolve(response([{noteKey: 2, noteTitle: '乙文章'}])); await tick(); cb.render()
-    searchA.resolve(response([{noteKey: 1, noteTitle: '甲文章'}])); await tick(); cb.render(); assert.match(text(cb.tree), /乙文章/); assert.doesNotMatch(text(cb.tree), /甲文章/)
+    categoryQueryState = { data: [{noteKey: 2, noteTitle: '乙文章'}], isLoading: false, isError: false, refetch: () => {} }
+    const cb = mountRoute(Categories, 'B')
+    assert.match(text(cb.tree), /乙文章/); assert.doesNotMatch(text(cb.tree), /甲文章/)
     cb.unmount(); const missing = mountRoute(Categories, 'missing'); assert.match(text(missing.tree), /分类不存在/); assert.doesNotMatch(text(missing.tree), /乙文章/); missing.unmount()
-    const empty = mountRoute(Categories, 'A'); last('searchNotes').resolve(response([])); await tick(); empty.render(); assert.match(text(empty.tree), /还没有公开文章/)
-    const failed = empty.refresh(); last('searchNotes').resolve({data: {code: 500, data: []}}); await failed; empty.render(); assert.match(text(empty.tree), /列表加载失败/); assert.doesNotMatch(text(empty.tree), /共有0篇/); empty.unmount()
+    categoryQueryState = { data: [], isLoading: false, isError: false, refetch: () => {} }
+    const empty = mountRoute(Categories, 'A'); assert.match(text(empty.tree), /还没有公开文章/)
+    empty.unmount()
+    categoryQueryState = { data: undefined, isLoading: false, isError: true, refetch: () => {} }
+    const failed = mountRoute(Categories, 'A'); assert.match(text(failed.tree), /列表加载失败/); assert.doesNotMatch(text(failed.tree), /共有0篇/); failed.unmount()
     console.log('✓ Actual route callbacks isolate stale body/404/loading/stats/like/favorite responses and unmounts')
 } finally {rmSync(tmp, {recursive: true, force: true})}

@@ -59,7 +59,9 @@ const tempUser = read('src/routes/temp_user.rs');
 const authz = read('src/authz.rs');
 const authRs = read('src/routes/auth.rs');
 const profileRs = read('src/routes/profile.rs');
-const usersPage = read('frontend/src/pages/Dashboard/Users/index.tsx');
+const usersPage = read('frontend/src/pages/Dashboard/Users/index.tsx')
+    + '\n' + read('frontend/src/pages/Dashboard/Users/helpers.ts')
+    + '\n' + read('frontend/src/pages/Dashboard/Users/UserModals.tsx');
 const cmPage = read('frontend/src/pages/Dashboard/CommentManage/index.tsx');
 const ucPage = read('frontend/src/components/UserCenter/index.tsx') + read('frontend/src/components/UserCenter/useUserCenterModel.tsx');
 const profileType = read('frontend/src/interface/ProfileType.d.ts');
@@ -244,7 +246,7 @@ console.log('\n⑤ 前端控制面');
 ok(/\/api\/temp-users\/' \+ user\.id \+ '\/mute'/.test(usersPage), '账号页打的是 /mute 端点');
 ok(/\{ muted, hours: muted \? hours : null \}/.test(usersPage),
     '传目标状态（muted）+ 时长；解禁方向不带 hours');
-ok(/const isMuted = \(u: any\) => !!u\.muted/.test(usersPage),
+ok(/const isMuted = \(u:\s*(?:any|TempUser)\)(?::\s*boolean)?\s*=>\s*!!u\.muted/.test(usersPage),
     '禁言判据取后端算好的 muted（前端不自行比时间）');
 ok(/MUTE_DURATIONS/.test(usersPage) && /hours: 0, label: '永久'/.test(usersPage),
     '四个时长档，其中"永久"用 0 表达（后端认 <=0）');
@@ -282,7 +284,7 @@ ok(/return;\s*\n\s*\}\s*\n\s*payload\[f\.key\] = Number\(raw\)/.test(cmPage),
 ok(cmPage.includes("riskForm[f.key] ?? ''"), '缺键回空串（不替管理员决定"就是 0"）');
 ok(cmPage.includes("'没有要保存的项"), '全空时不发请求（"存了个空"与"什么都没改"不是一回事）');
 ok(/http\.post\('\/api\/protected\/websetting'/.test(cmPage), '保存走既有的 web_info 接口');
-ok(/await loadSwitches\(\)/.test(bodyOf(cmPage, 'const saveRisk = async () =>')),
+ok(/await loadSwitches\(\)|invalidateTags\(\['WebSettings'\]\)/.test(bodyOf(cmPage, 'const saveRisk = async () =>')),
     '保存成功后**回读**（库是真值，输入框不是）');
 
 // 个人中心横幅

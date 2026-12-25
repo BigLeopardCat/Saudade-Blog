@@ -86,7 +86,7 @@ console.log('\n身份 —— 复用文章点赞那一份，不另写一遍：');
 // ③ 值域：−1 / 0 / 1，且 0 是撤回
 console.log('\n值域 —— ±1 是票，0 是撤回（不是缺省）：');
 {
-    ok(/matches!\(payload\.value, -1 \| 0 \| 1\)/.test(rustVotes),
+    ok(/matches!\(payload\.value,\s*(?:-1 \| 0 \| 1|-1\.\.=1)\)/.test(rustVotes),
         '后端校验三种取值，0 被显式认成合法（当缺省处理 ⇒ 想撤回反而投了一票）');
     ok(/0 => withdraw_vote\(/.test(rustVotes) && /=> set_vote\(/.test(rustVotes),
         '0 走撤回（DELETE 行）、±1 走 upsert —— 库里没有"0 分票"这一档');
@@ -123,7 +123,7 @@ console.log('\n排序 —— 默认热度（20261020 改口径），且判据不
     const listBody = bodyOf(rustComments, 'pub async fn list_comments');
     ok(/hot_score\(/.test(listBody),
         'list_comments 真的**调用**了 hot_score（只在别处定义不调用 ⇒ 默认档静默退回时间序）');
-    ok(/\.sort_by\(/.test(listBody) && /hot_key\(/.test(listBody),
+    ok(/\.sort_by(?:_key)?\(/.test(listBody) && /hot_key\(/.test(listBody),
         '内存排序那一步在（删掉 `sort_by` ⇒ hot 与 new 排出同一个顺序，而页签看起来是活的）');
     ok(/let sort_hot = !matches!\(q\.sort\.as_deref\(\), Some\("new"\)\)/.test(listBody),
         '口径：**缺省与未知值都当 hot**（`Option<String>` + matches，不是会 reject 的强类型枚举'

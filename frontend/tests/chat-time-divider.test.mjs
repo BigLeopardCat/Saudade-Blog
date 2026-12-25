@@ -130,13 +130,13 @@ globalThis.Date = class extends RealDate {
 let unhandled = [];
 process.on('unhandledRejection', (e) => { unhandled.push(String((e && e.message) || e)); });
 globalThis.fetch = async (url, opts) => {
-  if (String(url).includes('/api/chat/history')) {
+  if (String(url).includes('/api/chat/history') || /\/api\/v1\/chat\/conversations\/\d+\/messages/.test(String(url))) {
     pullCount++;
-    return { ok: true, json: async () => ({ items: HISTORY }) };
+    return { ok: true, json: async () => ({ data: { messages: HISTORY, conversation_id: 1 }, items: HISTORY }) };
   }
-  if (String(url).includes('/api/chat/discard')) return { ok: true, json: async () => ({}) };
+  if (String(url).includes('/api/chat/discard') || /\/api\/v1\/chat\/conversations\/\d+\/rewind/.test(String(url))) return { ok: true, json: async () => ({ data: { rewound: true } }) };
   if (String(url).includes('/api/chat/conversations')) {
-    return { ok: true, json: async () => ({ id: 1 }) };
+    return { ok: true, json: async () => ({ id: 1, conversations: [{ id: 1 }] }) };
   }
   if (String(url).includes('/api/monitor/log')) return { ok: true, json: async () => ({}) };
   if (String(url) === '/api/v1/chat/runs') {
