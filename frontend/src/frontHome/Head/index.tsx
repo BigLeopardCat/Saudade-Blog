@@ -179,7 +179,21 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
     };
 
     const [isModalOpen, setIsModalOpen] = useState(false);
-    const navigation = useAutoHideHeader(location.key, phoneBarShow || centerOpen || isModalOpen || sceneOpen || (showStatus && isHovered));
+    const [tourLocked, setTourLocked] = useState(() =>
+        typeof document !== 'undefined' && document.body.classList.contains('saudade-tour-active'),
+    );
+    useEffect(() => {
+        const onTourActive = (ev: Event) => {
+            const active = Boolean((ev as CustomEvent<{active?: boolean}>).detail?.active);
+            setTourLocked(active);
+        };
+        window.addEventListener('saudade-tour-active', onTourActive);
+        return () => window.removeEventListener('saudade-tour-active', onTourActive);
+    }, []);
+    const navigation = useAutoHideHeader(
+        location.key,
+        phoneBarShow || centerOpen || isModalOpen || sceneOpen || tourLocked || (showStatus && isHovered),
+    );
 
     const showModal = () => {
         setIsModalOpen(true);

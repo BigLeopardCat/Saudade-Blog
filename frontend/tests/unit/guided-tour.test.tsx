@@ -103,4 +103,59 @@ describe('GuidedTour manifest, role filtering & spotlight overlay', () => {
         expect(await screen.findByRole('dialog', {name: '泠月喵交互式导览'})).toBeTruthy();
         expect(screen.getByText(/上新①：陪泠月喵钓鱼抢鱼/)).toBeTruthy();
     });
+
+    it('broadcasts header reveal lock, scrolls off-screen targets into view, and tracks moving targets continuously', async () => {
+        const events: boolean[] = [];
+        const onTourActive = (ev: Event) => {
+            events.push(Boolean((ev as CustomEvent<{active?: boolean}>).detail?.active));
+        };
+        window.addEventListener('saudade-tour-active', onTourActive);
+
+        // Create a search button that starts hidden off-top (simulating auto-hidden header), then slides in and shifts right
+        const searchBtn = document.createElement('button');
+        searchBtn.setAttribute('data-tour', 'nav-search');
+        let currentRect = {left: 120, top: -80, width: 64, height: 32, right: 184, bottom: -48, x: 120, y: -80, toJSON: () => ({})};
+        searchBtn.getBoundingClientRect = () => currentRect as DOMRect;
+        const scrollSpy = vi.fn();
+        searchBtn.scrollIntoView = scrollSpy;
+        document.body.appendChild(searchBtn);
+
+        render(<GuidedTour />);
+        window.dispatchEvent(new CustomEvent('saudade-tour-start', {detail: {tourId: 'onboarding-visitor'}}));
+        expect(await screen.findByRole('dialog', {name: '泠月喵交互式导览'})).toBeTruthy();
+        expect(document.body.classList.contains('saudade-tour-active')).toBe(true);
+        expect(events).toContain(true);
+
+        // Advance to step 2 (targets [data-tour="nav-search"])
+        fireEvent.click(screen.getByRole('button', {name: '下一步'}));
+        expect(await screen.findByText('全站聚合搜索')).toBeTruthy();
+
+        // While off-screen (top: -80), no phantom spotlight ring should be shown, and scrollIntoView is invoked
+        await waitFor(() => expect(scrollSpy).toHaveBeenCalled());
+        expect(document.querySelector('.saudade-tour-ring')).toBeNull();
+
+        // Simulate header sliding into view at (120, 14)
+        currentRect = {left: 120, top: 14, width: 64, height: 32, right: 184, bottom: 46, x: 120, y: 14, toJSON: () => ({})};
+        await waitFor(() => {
+            const ring = document.querySelector<HTMLElement>('.saudade-tour-ring');
+            expect(ring).toBeTruthy();
+            expect(parseFloat(ring!.style.left)).toBeCloseTo(110, 0);
+        });
+
+        // Simulate dynamic layout shift (e.g. sidebar expanding) moving element to left: 300
+        currentRect = {left: 300, top: 14, width: 64, height: 32, right: 364, bottom: 46, x: 300, y: 14, toJSON: () => ({})};
+        await waitFor(() => {
+            const ring = document.querySelector<HTMLElement>('.saudade-tour-ring');
+            expect(ring).toBeTruthy();
+            expect(parseFloat(ring!.style.left)).toBeGreaterThan(260);
+        });
+
+        // Closing releases header reveal lock
+        fireEvent.keyDown(window, {key: 'Escape'});
+        await waitFor(() => {
+            expect(document.body.classList.contains('saudade-tour-active')).toBe(false);
+        });
+        expect(events[events.length - 1]).toBe(false);
+        window.removeEventListener('saudade-tour-active', onTourActive);
+    });
 });

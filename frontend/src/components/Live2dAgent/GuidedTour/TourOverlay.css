@@ -1,4 +1,5 @@
 /* Keep Live2D toolbar visible while spotlight tour highlights mascot buttons */
+body.saudade-tour-active #waifu-tool,
 body.saudade-tour-reveal-waifu #waifu-tool {
     opacity: 1 !important;
     visibility: visible !important;
@@ -28,7 +29,7 @@ body.saudade-tour-reveal-waifu #waifu-tool {
     border: 2.5px solid #f472b6;
     box-shadow: 0 0 0 4px rgba(244, 114, 182, 0.25), 0 0 28px rgba(244, 114, 182, 0.45);
     pointer-events: none;
-    transition: left 0.26s ease, top 0.26s ease, width 0.26s ease, height 0.26s ease;
+    will-change: left, top, width, height;
     animation: saudade-tour-pulse 1.8s ease-in-out infinite;
 }
 
