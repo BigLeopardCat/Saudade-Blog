@@ -112,6 +112,7 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/health/ready", get(health::ready))
         // Auth
         .route("/api/login", post(auth::login))
+        .route("/api/logout", post(auth::logout))
         .route("/api/password/reset", post(auth::reset_password))
         .route(
             "/api/protected/profile",
@@ -435,6 +436,7 @@ pub fn create_router(state: AppState) -> Router {
     let app = public_routes
         .merge(protected_routes)
         .merge(v1::router())
+        .layer(middleware::from_fn(crate::middleware::csrf_guard))
         .layer(middleware::from_fn(crate::middleware::public_read_cache))
         .layer(middleware::from_fn(crate::auth_jwt::delegation::boundary))
         .layer(cors)

@@ -68,6 +68,8 @@ fn weak_etag_match(if_none_match: &str, etag: &str) -> bool {
 pub async fn public_read_cache(req: Request, next: Next) -> Response {
     let eligible = req.method() == Method::GET
         && !req.headers().contains_key(header::AUTHORIZATION)
+        && crate::auth_jwt::extract_cookie(req.headers(), crate::auth_jwt::AUTH_COOKIE_NAME)
+            .is_none()
         && is_cacheable_public_path(req.uri().path());
     if !eligible {
         return next.run(req).await;
@@ -150,18 +152,32 @@ pub async fn download_headers(req: Request, next: Next) -> Response {
     resp
 }
 
+/// Enforce double-submit CSRF validation for state-changing requests authenticated via cookie.
+pub async fn csrf_guard(req: Request<Body>, next: Next) -> Result<Response, StatusCode> {
+    let is_mutation = matches!(
+        *req.method(),
+        Method::POST | Method::PUT | Method::PATCH | Method::DELETE
+    );
+    if is_mutation
+        && !req.headers().contains_key(header::AUTHORIZATION)
+        && crate::auth_jwt::extract_cookie(req.headers(), crate::auth_jwt::AUTH_COOKIE_NAME)
+            .is_some()
+        && !crate::auth_jwt::verify_cookie_csrf(req.headers())
+    {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    Ok(next.run(req).await)
+}
+
 pub async fn auth_guard(
     State(state): State<Arc<AppState>>,
     req: Request<Body>,
     next: Next,
 ) -> Result<Response, StatusCode> {
-    let auth_header = req.headers()
-        .get(header::AUTHORIZATION)
-        .and_then(|header| header.to_str().ok());
+    let clean_token = crate::auth_jwt::extract_token(req.headers());
 
-    match auth_header {
-        Some(token) => {
-            let clean_token = token.strip_prefix("Bearer ").unwrap_or(token);
+    match clean_token {
+        Some(clean_token) => {
             if let Some(claims) = crate::auth_jwt::verify_token(clean_token) {
                 let user_db = user::Entity::find_by_id(claims.sub)
                     .one(&state.db)

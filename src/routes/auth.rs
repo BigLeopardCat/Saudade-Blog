@@ -73,16 +73,30 @@ pub(crate) fn get_client_ip(headers: &HeaderMap) -> String {
     forwarded_ip_from_headers(headers).unwrap_or_else(|| "unknown".to_string())
 }
 
+fn is_secure_cookie_request(headers: &HeaderMap) -> bool {
+    if std::env::var("COOKIE_SECURE")
+        .ok()
+        .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+    {
+        return true;
+    }
+    headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|p| p.trim().eq_ignore_ascii_case("https"))
+}
+
 pub async fn login(
     State(state): State<Arc<AppState>>,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     Json(payload): Json<LoginRequest>,
-) -> Json<ApiResponse<String>> {
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
     // 在凭据验证前原子计数，包含在途请求和每 IP 总量。
     let ip = client_ip_from_connect(peer.map(|Extension(ConnectInfo(addr))| addr), &headers);
     if let Err(msg) = state.rate_limiter.admit_auth(&ip, &payload.username) {
-        return Json(ApiResponse::error(&msg));
+        return Json(ApiResponse::<String>::error(&msg)).into_response();
     }
 
     for name in [payload.username.clone(), encrypt_password(&payload.username)] {
@@ -96,20 +110,20 @@ pub async fn login(
         };
         let verified = match verify_password_async(payload.password.clone(), u.password.clone()).await {
             Ok(v) => v,
-            Err(msg) => return Json(ApiResponse::error(msg)),
+            Err(msg) => return Json(ApiResponse::<String>::error(msg)).into_response(),
         };
         if !verified {
             continue;
         }
         if crate::authz::is_frozen(u.status) {
-            return Json(ApiResponse::error("账号已被冻结，请联系管理员"));
+            return Json(ApiResponse::<String>::error("账号已被冻结，请联系管理员")).into_response();
         }
         // 登录成功后升级 SHA-256 密码哈希；升级失败记日志，不中断本次登录。
         if needs_rehash(&u.password) {
             let uid = u.id;
             let password_hash = match hash_password_async(payload.password.clone()).await {
                 Ok(v) => v,
-                Err(msg) => return Json(ApiResponse::error(msg)),
+                Err(msg) => return Json(ApiResponse::<String>::error(msg)).into_response(),
             };
             let upgraded = user::Entity::update_many()
                 .col_expr(user::Column::Password, sea_orm::sea_query::Expr::value(password_hash))
@@ -119,16 +133,39 @@ pub async fn login(
                 .exec(&state.db).await;
             match upgraded {
                 Ok(r) if r.rows_affected == 1 => tracing::info!("用户 {} 的密码哈希已升级为 Argon2id", uid),
-                Ok(_) => return Json(ApiResponse::error("账号凭据已改变，请重新登录")),
+                Ok(_) => return Json(ApiResponse::<String>::error("账号凭据已改变，请重新登录")).into_response(),
                 Err(e) => tracing::warn!("用户 {} 的密码哈希升级失败: {}", uid, e),
             }
         }
         let token = crate::auth_jwt::create_token(u.id, &u.role, u.token_version);
-        return Json(ApiResponse::success(token));
+        let (auth_cookie, csrf_cookie) =
+            crate::auth_jwt::build_auth_cookies(&token, is_secure_cookie_request(&headers));
+        let mut resp = Json(ApiResponse::success(token)).into_response();
+        if let Ok(v) = axum::http::HeaderValue::from_str(&auth_cookie) {
+            resp.headers_mut().append(axum::http::header::SET_COOKIE, v);
+        }
+        if let Ok(v) = axum::http::HeaderValue::from_str(&csrf_cookie) {
+            resp.headers_mut().append(axum::http::header::SET_COOKIE, v);
+        }
+        return resp;
     }
 
     // Return generic error if not found
-    Json(ApiResponse::error("账号或密码错误"))
+    Json(ApiResponse::<String>::error("账号或密码错误")).into_response()
+}
+
+pub async fn logout(headers: HeaderMap) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let (auth_cookie, csrf_cookie) =
+        crate::auth_jwt::build_clear_auth_cookies(is_secure_cookie_request(&headers));
+    let mut resp = Json(ApiResponse::success("已退出登录")).into_response();
+    if let Ok(v) = axum::http::HeaderValue::from_str(&auth_cookie) {
+        resp.headers_mut().append(axum::http::header::SET_COOKIE, v);
+    }
+    if let Ok(v) = axum::http::HeaderValue::from_str(&csrf_cookie) {
+        resp.headers_mut().append(axum::http::header::SET_COOKIE, v);
+    }
+    resp
 }
 
 /// 无邮箱账号的安全找回：恢复码由管理员签发，15 分钟内只能使用一次。

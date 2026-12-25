@@ -6,10 +6,12 @@ import { message } from "antd";
 import { runtimeBaseURL } from "../utils/runtimeApi";
 import { reportError } from "../utils/report";
 import { isOwnReport, shouldReportStatus } from "../utils/reportCore";
+import { isMutatingMethod, readCsrfToken } from "../utils/csrf";
 
 const http = axios.create({
     baseURL: runtimeBaseURL,
-    timeout: 15000
+    timeout: 15000,
+    withCredentials: true,
 })
 
 // 添加请求拦截器
@@ -19,6 +21,10 @@ http.interceptors.request.use(
         if (token) {
             // 后端统一 Bearer 解析（strip_prefix("Bearer ")），裸 token 会导致鉴权失败
             config.headers.Authorization = token.startsWith('Bearer ') ? token : 'Bearer ' + token;
+        }
+        if (isMutatingMethod(config.method)) {
+            const csrf = readCsrfToken();
+            if (csrf) config.headers['X-CSRF-Token'] = csrf;
         }
         return config;
     },

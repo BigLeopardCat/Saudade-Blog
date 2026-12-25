@@ -17,11 +17,91 @@ pub struct Claims {
     pub aud: Option<String>,
 }
 
+pub const AUTH_COOKIE_NAME: &str = "saudade_auth";
+pub const CSRF_COOKIE_NAME: &str = "saudade_csrf";
+pub const CSRF_HEADER_NAME: &str = "x-csrf-token";
+
+/// Extract a named cookie value from the `Cookie` request header.
+pub fn extract_cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    let raw = headers.get(header::COOKIE)?.to_str().ok()?;
+    for pair in raw.split(';') {
+        let trimmed = pair.trim();
+        if let Some((k, v)) = trimmed.split_once('=') {
+            if k.trim() == name {
+                let val = v.trim();
+                if !val.is_empty() {
+                    return Some(val);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Extract the bearer token from `Authorization` header (preferred) or `saudade_auth` HttpOnly cookie.
+pub fn extract_token(headers: &HeaderMap) -> Option<&str> {
+    if let Some(value) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+    {
+        let token = value.strip_prefix("Bearer ").unwrap_or(value).trim();
+        if !token.is_empty() {
+            return Some(token);
+        }
+    }
+    extract_cookie(headers, AUTH_COOKIE_NAME)
+}
+
+/// Build `(auth_cookie, csrf_cookie)` `Set-Cookie` header values for browser sessions.
+pub fn build_auth_cookies(token: &str, secure: bool) -> (String, String) {
+    let secure_flag = if secure { "; Secure" } else { "" };
+    let csrf = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
+    let auth_cookie = format!(
+        "{AUTH_COOKIE_NAME}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800{secure_flag}"
+    );
+    let csrf_cookie = format!(
+        "{CSRF_COOKIE_NAME}={csrf}; SameSite=Lax; Path=/; Max-Age=604800{secure_flag}"
+    );
+    (auth_cookie, csrf_cookie)
+}
+
+/// Build `Set-Cookie` header values that immediately expire the session and CSRF cookies.
+pub fn build_clear_auth_cookies(secure: bool) -> (String, String) {
+    let secure_flag = if secure { "; Secure" } else { "" };
+    let auth_cookie = format!(
+        "{AUTH_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0{secure_flag}"
+    );
+    let csrf_cookie = format!(
+        "{CSRF_COOKIE_NAME}=; SameSite=Lax; Path=/; Max-Age=0{secure_flag}"
+    );
+    (auth_cookie, csrf_cookie)
+}
+
+/// Constant-time double-submit CSRF verification for cookie-authenticated mutations.
+pub fn verify_cookie_csrf(headers: &HeaderMap) -> bool {
+    let Some(cookie_val) = extract_cookie(headers, CSRF_COOKIE_NAME) else {
+        return false;
+    };
+    let Some(header_val) = headers
+        .get(CSRF_HEADER_NAME)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    else {
+        return false;
+    };
+    aws_lc_rs::constant_time::verify_slices_are_equal(
+        cookie_val.as_bytes(),
+        header_val.as_bytes(),
+    )
+    .is_ok()
+}
+
 /// Parse a validated login token for transaction services that recheck the locked actor row.
 /// This does not replace the subsequent database token-generation and role checks.
 pub fn claims_from_headers(headers: &HeaderMap) -> Option<Claims> {
-    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
-    verify_token(value.strip_prefix("Bearer ").unwrap_or(value))
+    let token = extract_token(headers)?;
+    verify_token(token)
 }
 
 pub fn create_token(user_id: i32, role: &str, token_version: i32) -> String {
@@ -215,10 +295,7 @@ impl AuthError {
 }
 
 pub async fn auth_uid(db: &DatabaseConnection, headers: &HeaderMap) -> Result<i32, AuthError> {
-    let claims = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
+    let claims = extract_token(headers)
         .and_then(verify_token)
         .ok_or(AuthError::Missing)?;
     // 查不到人（token 有效但账号已删）与查库失败都按 `Missing` 处理：
@@ -236,4 +313,49 @@ pub async fn auth_uid(db: &DatabaseConnection, headers: &HeaderMap) -> Result<i3
         }
     })?;
     Ok(claims.sub)
+}
+
+#[cfg(test)]
+mod cookie_csrf_tests {
+    use super::*;
+    use axum::http::HeaderValue;
+
+    #[test]
+    fn extract_token_prefers_authorization_and_falls_back_to_httponly_cookie() {
+        let mut h = HeaderMap::new();
+        h.insert(
+            header::COOKIE,
+            HeaderValue::from_static("foo=1; saudade_auth=cookie.jwt.tok; saudade_csrf=abc"),
+        );
+        assert_eq!(extract_token(&h), Some("cookie.jwt.tok"));
+
+        h.insert(header::AUTHORIZATION, HeaderValue::from_static("Bearer header.jwt.tok"));
+        assert_eq!(extract_token(&h), Some("header.jwt.tok"));
+    }
+
+    #[test]
+    fn build_auth_cookies_sets_httponly_samesite_and_secure_flags() {
+        let (auth, csrf) = build_auth_cookies("tok123", true);
+        assert!(auth.contains("saudade_auth=tok123"));
+        assert!(auth.contains("HttpOnly"));
+        assert!(auth.contains("SameSite=Lax"));
+        assert!(auth.contains("Secure"));
+        assert!(csrf.contains("saudade_csrf="));
+        assert!(!csrf.contains("HttpOnly"));
+        assert!(csrf.contains("SameSite=Lax"));
+        assert!(csrf.contains("Secure"));
+    }
+
+    #[test]
+    fn verify_cookie_csrf_enforces_matching_double_submit_token() {
+        let mut h = HeaderMap::new();
+        h.insert(header::COOKIE, HeaderValue::from_static("saudade_csrf=secret_nonce_123"));
+        assert!(!verify_cookie_csrf(&h));
+
+        h.insert(CSRF_HEADER_NAME, HeaderValue::from_static("wrong_nonce"));
+        assert!(!verify_cookie_csrf(&h));
+
+        h.insert(CSRF_HEADER_NAME, HeaderValue::from_static("secret_nonce_123"));
+        assert!(verify_cookie_csrf(&h));
+    }
 }
