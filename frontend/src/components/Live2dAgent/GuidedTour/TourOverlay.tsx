@@ -8,6 +8,7 @@ import {
     filterToursForAudience,
     markTourCompleted,
     resolveTourById,
+    saveActiveTourSession,
 } from './manifest';
 import './TourOverlay.css';
 
@@ -22,6 +23,7 @@ interface TourOverlayProps {
     manifest: TourManifest;
     audience: TourAudience;
     initialTourId?: string;
+    initialStepIdx?: number;
     onClose: () => void;
 }
 
@@ -89,11 +91,15 @@ function shouldNavigateForStep(step: TourStep): boolean {
     if (step.route !== '/') {
         return current !== step.route;
     }
-    // Step targets public layout ('/'): stay on current public page if target is already visible!
-    if (current.startsWith('/dashboard') || current.startsWith('/login')) {
-        return true;
+    // Step targets a public layout element ('/'):
+    // Stay in place whenever the target element is already visible on the current page (even on /dashboard for mascot steps)!
+    if (step.beforeEnterEvent) {
+        return current.startsWith('/dashboard') || current.startsWith('/login');
     }
-    return !queryVisibleTarget(step);
+    if (queryVisibleTarget(step)) {
+        return false;
+    }
+    return true;
 }
 
 function navigateSpa(route: string): void {
@@ -146,7 +152,13 @@ function computeCardPosition(rect: SpotlightRect | null, vw: number, vh: number,
     return {mode: 'center' as const, left: 0, top: 0};
 }
 
-export default function TourOverlay({manifest, audience, initialTourId, onClose}: TourOverlayProps) {
+export default function TourOverlay({
+    manifest,
+    audience,
+    initialTourId,
+    initialStepIdx = 0,
+    onClose,
+}: TourOverlayProps) {
     useLocale();
     const isEn = readLocale() === 'en';
     const maskId = useId();
@@ -155,7 +167,7 @@ export default function TourOverlay({manifest, audience, initialTourId, onClose}
     const [activeTour, setActiveTour] = useState<TourScript>(() =>
         resolveTourById(manifest, initialTourId, audience),
     );
-    const [stepIdx, setStepIdx] = useState(0);
+    const [stepIdx, setStepIdx] = useState(() => Math.max(0, Math.min(initialStepIdx, activeTour.steps.length - 1)));
     const [dark, setDark] = useState(isDarkTheme);
     const [rect, setRect] = useState<SpotlightRect | null>(null);
     const [viewport, setViewport] = useState(() => ({
@@ -235,7 +247,11 @@ export default function TourOverlay({manifest, audience, initialTourId, onClose}
         window.dispatchEvent(new CustomEvent('saudade-tour-sidebar', {detail: {expand: needsExpandedSidebar}}));
 
         if (shouldNavigateForStep(step) && step.route) {
+            // Persist active tour across top-level route switches (/dashboard <-> /) where <Live2dAgent> remounts!
+            saveActiveTourSession(activeTour.id, stepIdx);
             navigateSpa(step.route);
+        } else if (step.beforeEnterEvent) {
+            window.dispatchEvent(new CustomEvent(step.beforeEnterEvent));
         }
 
         const measure = () => {
@@ -322,8 +338,11 @@ export default function TourOverlay({manifest, audience, initialTourId, onClose}
             cancelAnimationFrame(rafId);
             window.removeEventListener('resize', onMove);
             window.removeEventListener('scroll', onMove, true);
+            if (step.afterLeaveEvent) {
+                window.dispatchEvent(new CustomEvent(step.afterLeaveEvent));
+            }
         };
-    }, [step]);
+    }, [activeTour.id, step, stepIdx]);
 
     if (!step) return null;
 

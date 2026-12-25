@@ -9,7 +9,7 @@ body.saudade-tour-reveal-waifu #waifu-tool {
 .saudade-tour-root {
     position: fixed;
     inset: 0;
-    z-index: 1060;
+    z-index: 1350;
     pointer-events: auto;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
 }

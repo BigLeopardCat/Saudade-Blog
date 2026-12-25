@@ -88,7 +88,9 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
             if (getToken()) setCenterOpen(true);
             else navigate('/login');
         };
+        const handleCloseCenter = () => setCenterOpen(false);
         window.addEventListener('saudade-open-user-center', handleOpenCenter);
+        window.addEventListener('saudade-close-user-center', handleCloseCenter);
         try {
             if (sessionStorage.getItem('saudade_open_user_center') === '1') {
                 handleOpenCenter();
@@ -97,6 +99,7 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
         return () => {
             window.removeEventListener('moon-sun-animation', handleMoonSun);
             window.removeEventListener('saudade-open-user-center', handleOpenCenter);
+            window.removeEventListener('saudade-close-user-center', handleCloseCenter);
             window.removeEventListener('auth-change', onAuthChange);
         };
     }, []);
@@ -229,7 +232,7 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
             <div id="public-navigation-drawer" aria-hidden={!phoneBarShow} className={`${phoneBarShow ? 'openBar' : ''} phoneSide`} onClick={(e) => e.stopPropagation()}>
                 <div className="phoneBarContainer">
                     {phoneBarShow && <button type="button" className="sceneTool drawerClose" aria-label={tr("关闭导航菜单")} onClick={closePhoneBar}><SceneIcon name="close"/></button>}
-                    <div className="barLogo" onDoubleClick={admin ? openDashboard : undefined}>
+                    <div className="barLogo" onDoubleClick={admin ? openDashboard : undefined} title={admin ? tr("双击头像快捷进入管理后台") : undefined}>
                         {avatarWithDot(<Avatar src={viewerAvatar} size={100} />, 100)}
                          <div style={{ marginTop: "5px", display: "flex", justifyContent: "center", gap: "10px" }}>
                             {isLogin ? (
@@ -302,7 +305,8 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
                     <ScenePicker dark={isDark} onOpenChange={setSceneOpen}/>
                     <button type="button" className="sceneTool homeSwitch" data-tour="nav-theme" aria-label={isDark ? tr("切换日间模式") : tr("切换夜间模式")} title={isDark ? tr("切换日间模式") : tr("切换夜间模式")} aria-pressed={isDark} onClick={handleModeSwitch}><SceneIcon name={isDark ? "sun" : "moon"}/></button>
                     <div className={`homeLogo ${isHovered&&'BigAvatar'}`} data-tour="nav-avatar" onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}
-                        onDoubleClick={admin ? openDashboard : undefined}>
+                        onDoubleClick={admin ? openDashboard : undefined}
+                        title={admin ? tr("双击头像快捷进入管理后台") : undefined}>
                         {avatarWithDot(<Avatar src={viewerAvatar} size={40} />, 40)}
                         <div className="loginCard" style={{
                             display: (showStatus && isHovered) ? 'flex' : 'none',
@@ -312,6 +316,11 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
                             {isLogin ? (
                                 <>
                                 <div className="theme-btn" onClick={openUserCenter}>{tr("设置")}</div>
+                                {admin && (
+                                    <div className="theme-btn" onClick={openDashboard} title={tr("也可直接双击头像进入")}>
+                                        {tr("后台")}
+                                    </div>
+                                )}
                                 <div className="theme-btn logout-btn" onClick={() => { localStorage.removeItem('tokenKey'); setLogin(0); navigate('/'); window.dispatchEvent(new CustomEvent('auth-change')); }}>{tr("退出")}</div>
                                 </>
                             ) : (

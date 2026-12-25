@@ -646,40 +646,42 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
                 {!loggedIn ? (
                     <Empty description={tr("请先登录")} />
                 ) : (
-                    <Tabs
-                        activeKey={tab}
-                        onChange={onTabChange}
-                        items={[
-                            { key: 'settings', label: tr("用户设置"), children: settingsPane },
-                            {
-                                key: 'favorites',
-                                label: favorites ? tr("收藏的文章（{count}）", {count: favorites.length}) : tr("收藏的文章"),
-                                children: favoritesPane,
-                            },
-                            {
-                                key: 'talks',
-                                label: tr("留言记录"),
-                                children: talksPane,
-                            },
-                            {
-                                key: 'notices',
-                                label: (
-                                    <Badge count={unreadOf(counts, 'notifications')} size="small" offset={[8, -2]}>
-                                        {tr("公告和通知")}</Badge>
-                                ),
-                                children: noticesPane,
-                            },
-                            {
-                                key: 'mailbox',
-                                label: (
-                                    <Badge count={unreadOf(counts, 'messages')} size="small" offset={[8, -2]}>
-                                        {tr("站内信箱")}</Badge>
-                                ),
-                                children: mailboxPane,
-                            },
-                            { key: 'quota', label: tr("对话额度"), children: quotaPane },
-                        ]}
-                    />
+                    <div data-tour="uc-tabs">
+                        <Tabs
+                            activeKey={tab}
+                            onChange={onTabChange}
+                            items={[
+                                { key: 'settings', label: tr("用户设置"), children: settingsPane },
+                                {
+                                    key: 'favorites',
+                                    label: favorites ? tr("收藏的文章（{count}）", {count: favorites.length}) : tr("收藏的文章"),
+                                    children: favoritesPane,
+                                },
+                                {
+                                    key: 'talks',
+                                    label: tr("留言记录"),
+                                    children: talksPane,
+                                },
+                                {
+                                    key: 'notices',
+                                    label: (
+                                        <Badge count={unreadOf(counts, 'notifications')} size="small" offset={[8, -2]}>
+                                            {tr("公告和通知")}</Badge>
+                                    ),
+                                    children: noticesPane,
+                                },
+                                {
+                                    key: 'mailbox',
+                                    label: (
+                                        <Badge count={unreadOf(counts, 'messages')} size="small" offset={[8, -2]}>
+                                            {tr("站内信箱")}</Badge>
+                                    ),
+                                    children: mailboxPane,
+                                },
+                                { key: 'quota', label: tr("对话额度"), children: quotaPane },
+                            ]}
+                        />
+                    </div>
                 )}
             </Modal>
 

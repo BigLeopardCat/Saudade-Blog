@@ -17,6 +17,8 @@ export interface TourStep {
     actionLabel?: string;
     enActionLabel?: string;
     actionEvent?: string;
+    beforeEnterEvent?: string;
+    afterLeaveEvent?: string;
 }
 
 export interface TourScript {
@@ -49,6 +51,42 @@ export interface TourManifest {
 }
 
 export const TOUR_STORAGE_KEY = 'saudade_seen_tours_v1';
+export const ACTIVE_TOUR_SESSION_KEY = 'saudade_active_tour_session_v1';
+
+export interface ActiveTourSession {
+    tourId: string;
+    stepIdx: number;
+    ts: number;
+}
+
+export function saveActiveTourSession(tourId: string, stepIdx: number): void {
+    try {
+        const payload: ActiveTourSession = {tourId, stepIdx, ts: Date.now()};
+        sessionStorage.setItem(ACTIVE_TOUR_SESSION_KEY, JSON.stringify(payload));
+    } catch {
+        /* Ignore storage restrictions. */
+    }
+}
+
+export function consumeActiveTourSession(): ActiveTourSession | null {
+    try {
+        const raw = sessionStorage.getItem(ACTIVE_TOUR_SESSION_KEY);
+        if (!raw) return null;
+        sessionStorage.removeItem(ACTIVE_TOUR_SESSION_KEY);
+        const parsed = JSON.parse(raw) as Partial<ActiveTourSession>;
+        if (
+            typeof parsed.tourId === 'string' &&
+            typeof parsed.stepIdx === 'number' &&
+            typeof parsed.ts === 'number' &&
+            Date.now() - parsed.ts < 6000
+        ) {
+            return {tourId: parsed.tourId, stepIdx: Math.max(0, Math.floor(parsed.stepIdx)), ts: parsed.ts};
+        }
+    } catch {
+        /* Ignore malformed data. */
+    }
+    return null;
+}
 
 interface SeenTourStorage {
     seenVersions: string[];
@@ -148,23 +186,35 @@ export const FALLBACK_TOUR_MANIFEST: TourManifest = {
         },
         {
             id: 'onboarding-user',
-            version: '1',
+            version: '2',
             audience: ['user', 'admin'],
             badge: '用户指南',
             enBadge: 'Member Guide',
-            title: '登录用户与助手进阶',
-            enTitle: 'Member & Assistant Guide',
-            summary: '介绍个人中心未读红点、私密通知、助手交互能力、钓鱼账号排行与帮助工单中心。',
-            enSummary: 'Explore your profile badge, private notifications, assistant perks, ranked fishing, and support tickets.',
+            title: '登录用户与个人中心',
+            enTitle: 'Member & User Center',
+            summary: '介绍个人中心六大面板（设置/收藏/私密通知/站内信/对话额度）、管理员双击头像进后台、助手进阶与工单中心。',
+            enSummary: 'Explore User Center tabs, private notices, quota, admin quick-entry, assistant perks, and Support tickets.',
             steps: [
                 {
                     id: 'u-avatar',
                     route: '/',
                     target: "[data-tour='nav-avatar']",
-                    title: '个人中心与未读红点',
-                    enTitle: 'Profile & Unread Dot',
-                    body: '有新的站内通知或私信时，头像右上角会亮起红点；悬停后点「设置」即可查收消息、管理收藏，带「私密」标签的通知内容 AI 不可读。',
-                    enBody: 'A red dot lights up whenever you have unread notices or messages. Hover and click Settings to manage bookmarks and private notices.',
+                    title: '右上角头像与快捷入口',
+                    enTitle: 'Avatar Menu & Shortcuts',
+                    body: '有未读通知或站内信时头像右上角会亮红点，悬停点「设置」打开个人中心；如果你是管理员，直接双击头像就能一键直达管理后台！',
+                    enBody: 'A red dot shows unread notices or messages. Hover and click Settings for User Center—and admins can double-click the avatar to jump straight to Dashboard!',
+                    placement: 'bottom',
+                },
+                {
+                    id: 'u-center',
+                    route: '/',
+                    target: "[data-tour='uc-tabs']",
+                    beforeEnterEvent: 'saudade-open-user-center',
+                    afterLeaveEvent: 'saudade-close-user-center',
+                    title: '个人中心六大功能区',
+                    enTitle: 'User Center Hub',
+                    body: '这里集中管理：改昵称头像密码、查看收藏文章与留言记录、查收公告与私密通知（含 AI 不可读私密标签）、收发站内信箱，以及查看/申请重置 AI 对话额度。',
+                    enBody: 'Manage your profile, saved articles, comments, notices (with AI-unreadable private tags), inbox messages, and AI chat quota resets all in one place.',
                     placement: 'bottom',
                 },
                 {
@@ -174,8 +224,8 @@ export const FALLBACK_TOUR_MANIFEST: TourManifest = {
                     fallbackTarget: '#waifu-toggle, #waifu',
                     title: '你的专属站内助手',
                     enTitle: 'Your Personal Site Assistant',
-                    body: '登录后，我可以帮你查站内信和收藏、申请额度、提交客服工单；钓鱼没鱼饵了还能来对话框撒娇向本喵讨鱼饵喵！',
-                    enBody: 'Once signed in, I can check your inbox and bookmarks, submit support tickets, and even gift you extra fishing bait if you ask nicely!',
+                    body: '工具栏第一个按钮就是对话入口！我可以帮你查站内信和收藏、申请额度、提交客服工单；钓鱼没鱼饵了还能来向本喵撒娇讨鱼饵喵！',
+                    enBody: 'The first toolbar button opens chat! I can check your inbox, bookmarks, tickets, and even gift extra fishing bait if you ask nicely!',
                     placement: 'left',
                 },
                 {
@@ -203,23 +253,45 @@ export const FALLBACK_TOUR_MANIFEST: TourManifest = {
         },
         {
             id: 'onboarding-admin',
-            version: '1',
+            version: '2',
             audience: ['admin'],
             badge: '站长后台',
             enBadge: 'Admin Tour',
-            title: '管理后台与运营速览',
-            enTitle: 'Admin Dashboard Overview',
-            summary: '快速浏览可悬浮展开的二级后台侧栏、数据报表、工单审批台与站长级泠月喵能力。',
-            enSummary: 'Tour the hover-expand sidebar, analytics dashboard, ticket approval desk, and admin AI tools.',
+            title: '管理后台全功能速览',
+            enTitle: 'Admin Dashboard Walkthrough',
+            summary: '全面覆盖后台自适应侧栏、文章/图库管理、数据报表、客服工单审批、用户审核、双击头像快捷入口与站长级泠月喵。',
+            enSummary: 'Full tour of the admin sidebar, notes, gallery, analytics, support approval desk, user moderation, and admin AI tools.',
             steps: [
                 {
                     id: 'a-sidebar',
                     route: '/dashboard',
                     target: "[data-tour='dashboard-sidebar']",
-                    title: '二级自适应后台侧栏',
-                    enTitle: 'Adaptive Admin Sidebar',
-                    body: '主人好！侧栏默认收纳为图标栏，鼠标悬浮即丝滑展开，点顶部箭头可固定展开，全站管理模块一步切换。',
-                    enBody: 'Welcome, Admin! Hover the collapsed sidebar to expand smoothly, or pin it open with the top arrow.',
+                    title: '二级自适应后台侧栏 & 快捷入口',
+                    enTitle: 'Adaptive Admin Sidebar & Shortcut',
+                    body: '主人好！小技巧：在前台任意页面双击右上角头像就能一键进后台。侧栏平时折叠为图标栏，鼠标悬浮自动展开，点顶部箭头可固定。',
+                    enBody: 'Tip: double-click your top-right avatar on any public page to jump here! Hover the collapsed sidebar to expand, or pin it open at the top.',
+                    placement: 'right',
+                },
+                {
+                    id: 'a-notes',
+                    route: '/dashboard',
+                    target: "[data-tour='dashboard-nav-notes']",
+                    fallbackTarget: "[data-tour='dashboard-sidebar']",
+                    title: '文章、分类与标签管理',
+                    enTitle: 'Articles, Categories & Tags',
+                    body: '在这里新建与编辑 Markdown 文章、设置封面和置顶推荐，也能统一维护全站分类与标签目录。',
+                    enBody: 'Draft and edit Markdown articles, toggle pinned posts, and organize blog categories and tags here.',
+                    placement: 'right',
+                },
+                {
+                    id: 'a-albums',
+                    route: '/dashboard',
+                    target: "[data-tour='dashboard-nav-albums']",
+                    fallbackTarget: "[data-tour='dashboard-sidebar']",
+                    title: '图库相册与 AI 生图',
+                    enTitle: 'Gallery & AI Image Studio',
+                    body: '支持按分类文件夹管理站点图片、查看 R2 云存储迁移任务，也能直接调用 AI 生图并一键入库。',
+                    enBody: 'Organize gallery folders, inspect R2 storage transfers, and generate AI images directly into your library.',
                     placement: 'right',
                 },
                 {
@@ -240,8 +312,19 @@ export const FALLBACK_TOUR_MANIFEST: TourManifest = {
                     fallbackTarget: "[data-tour='dashboard-sidebar']",
                     title: '客服工单审批工作台',
                     enTitle: 'Support & Approval Desk',
-                    body: '集中处理用户咨询与扩展业务工单；扩展类申请支持批准/驳回并自动联动站内私密通知。',
+                    body: '集中处理用户咨询与扩展业务申请；扩展类工单支持「批准/驳回」，审批后会自动触发站内私密通知履约。',
                     enBody: 'Review user inquiries and approve/reject extension service requests with automatic private notification delivery.',
+                    placement: 'right',
+                },
+                {
+                    id: 'a-users',
+                    route: '/dashboard',
+                    target: "[data-tour='dashboard-nav-users']",
+                    fallbackTarget: "[data-tour='dashboard-sidebar']",
+                    title: '用户、评论与额度审核',
+                    enTitle: 'Users, Comments & Quotas',
+                    body: '在这里统一审核待审评论、处理用户 AI 对话额度重置申请，以及调整账号角色与风控状态。',
+                    enBody: 'Moderate pending comments, approve AI chat quota resets, and manage user account permissions here.',
                     placement: 'right',
                 },
                 {

@@ -4,6 +4,7 @@ import {readLocale, t, useLocale} from '../../../i18n';
 import {
     FALLBACK_TOUR_MANIFEST,
     type TourManifest,
+    consumeActiveTourSession,
     getCurrentTourAudience,
     loadTourManifest,
     markTourVersionSeen,
@@ -27,8 +28,10 @@ export default function GuidedTour() {
     const isEn = readLocale() === 'en';
     const [toolBar, setToolBar] = useState<HTMLElement | null>(null);
     const [manifest, setManifest] = useState<TourManifest>(FALLBACK_TOUR_MANIFEST);
-    const [active, setActive] = useState(false);
-    const [requestedTourId, setRequestedTourId] = useState<string | undefined>(undefined);
+    const [resumedSession] = useState(() => consumeActiveTourSession());
+    const [active, setActive] = useState(() => Boolean(resumedSession));
+    const [requestedTourId, setRequestedTourId] = useState<string | undefined>(() => resumedSession?.tourId);
+    const [requestedStepIdx, setRequestedStepIdx] = useState<number>(() => resumedSession?.stepIdx ?? 0);
     const [nudgeVisible, setNudgeVisible] = useState(false);
     const [dark, setDark] = useState(isDarkNow);
 
@@ -106,9 +109,10 @@ export default function GuidedTour() {
         };
     }, []);
 
-    const openTour = useCallback((tourId?: string) => {
+    const openTour = useCallback((tourId?: string, stepIdx = 0) => {
         setNudgeVisible(false);
         setRequestedTourId(tourId);
+        setRequestedStepIdx(stepIdx);
         setActive(true);
         void loadTourManifest().then(loaded => setManifest(loaded));
     }, []);
@@ -242,6 +246,7 @@ export default function GuidedTour() {
                             manifest={manifest}
                             audience={audience}
                             initialTourId={requestedTourId}
+                            initialStepIdx={requestedStepIdx}
                             onClose={() => setActive(false)}
                         />
                     </Suspense>,
