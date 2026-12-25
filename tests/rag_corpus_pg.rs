@@ -1,6 +1,7 @@
 //! Public RAG export: run against an explicitly supplied disposable TEST_PG_URL.
 use axum::{
     body::Body,
+    extract::ConnectInfo,
     http::{Request, StatusCode},
     Router,
 };
@@ -13,12 +14,25 @@ use sea_orm::{
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::time::Duration;
+use std::{
+    net::SocketAddr,
+    sync::atomic::{AtomicU8, Ordering},
+};
 use tower::ServiceExt;
 
 async fn get(app: &Router, path: &str) -> (StatusCode, Value) {
+    static NEXT_PEER: AtomicU8 = AtomicU8::new(1);
+    let octet = NEXT_PEER.fetch_add(1, Ordering::Relaxed);
+    let peer = SocketAddr::from(([198, 51, 100, octet], 12345));
     let response = app
         .clone()
-        .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .uri(path)
+                .extension(ConnectInfo(peer))
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     let status = response.status();
