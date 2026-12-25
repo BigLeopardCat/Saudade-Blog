@@ -1,5 +1,5 @@
 import SeoHelmet from '../../components/SeoHelmet';
-import {useEffect, useRef, useState, type MouseEvent, type ReactNode} from 'react';
+import {startTransition, useEffect, useRef, useState, type MouseEvent, type ReactNode} from 'react';
 import './index.css';
 import {Outlet, useLocation, useNavigate} from "react-router-dom";
 import {Card, Spin, Avatar, ConfigProvider, message, theme as antdTheme} from "antd";
@@ -17,6 +17,7 @@ import Live2dAgent from "../../components/Live2dAgent";
 import { useViewerProfile } from "../../components/UserCenter/identity";
 import AnnouncementModal from "../../components/AnnouncementModal";
 import { DASHBOARD_NAV_ITEMS } from "./navItems";
+import { prefetchDashboardRoute } from "../../router/dashboardPrefetch";
 
 const NAV_FILL_SVG: Record<string, { viewBox: string; body: ReactNode }> = {
     'svg-announcement': {
@@ -264,8 +265,12 @@ const Dashboard = () => {
                                                 const fillSvg = NAV_FILL_SVG[item.icon];
                                                 return (
                                                 <li className={`nav-links ${activeIndex === item.index ? 'nav_select' : ''}`}
+                                                    onMouseEnter={() => prefetchDashboardRoute(item.to)}
+                                                    onFocus={() => prefetchDashboardRoute(item.to)}
                                                     onClick={() => {
-                                                        navigate(item.to ? `/dashboard/${item.to}` : '/dashboard')
+                                                        startTransition(() => {
+                                                            navigate(item.to ? `/dashboard/${item.to}` : '/dashboard')
+                                                        })
                                                         closeNav()
                                                     }} key={item.index}>
                                                     {fillSvg ? (
@@ -288,8 +293,12 @@ const Dashboard = () => {
 
                                     <div className="bottom-content">
                                         <li className={`nav-links ${activeIndex === 8 ? 'nav_select' : ''}`}
+                                            onMouseEnter={() => prefetchDashboardRoute('usercontrol')}
+                                            onFocus={() => prefetchDashboardRoute('usercontrol')}
                                             onClick={() => {
-                                                navigate('/dashboard/usercontrol');
+                                                startTransition(() => {
+                                                    navigate('/dashboard/usercontrol');
+                                                });
                                                 closeNav()
                                             }}>
                                             <i className="iconfont icon-iconfontcog icon"></i>

@@ -1,29 +1,13 @@
 import './index.sass'
 import { useEffect, useRef, useState } from "react";
+import { useDispatch } from "react-redux";
 import { Button, Grid, Input, Modal, Pagination, Popconfirm, Switch, Table, Tag, Tooltip, message } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
 import type { ColumnsType } from 'antd/es/table';
+import type { AppDispatch } from "../../../store";
 import http from "../../../apis/axios.tsx";
-import { useLiveRefresh } from "../../../utils/liveRefresh.ts";
+import { adminApi, useAdminBoardQuery, useWebSettingsQuery, type BoardAdminItem as BoardItem } from "../../../apis/adminApi";
 import { BOARD_REJECT_PRESETS, REJECT_REASON_MAX, aiTip } from "../ContentManage/shared";
-
-interface BoardItem {
-    talkKey: number;
-    content: string;
-    cat: string;
-    v: number;
-    author: string;
-    createTime: string;
-    userId: number;
-    username: string;
-    nickname: string;
-    approved: number;
-    /** AI 审核判定留痕：pass / reject / flag（存疑）/ null=未审 */
-    ai_result?: string | null;
-    rejectReason?: string | null;
-    aiReason?: string | null;
-}
-
 
 const CATS = ['愿', '寄', '忆', '诉'];
 const LAMP_NAMES = ['莲花灯', '八角灯', '圆笼灯'];
@@ -32,16 +16,18 @@ const PAGE_SIZE = 10;
 const QUERY_DEBOUNCE_MS = 400;
 
 const BoardManage = () => {
-    const [items, setItems] = useState<BoardItem[]>([]);
-    /** 满足筛选条件的**总条数**（服务端信封里的 `total`，不是本页条数）——
-     *  外面那条 Pagination 与工具栏的「共 N 条留言」都用它。 */
-    const [total, setTotal] = useState(0);
-    const [loading, setLoading] = useState(false);
+    const dispatch = useDispatch<AppDispatch>();
     const [catFilter, setCatFilter] = useState(''); // 类型筛选（空 = 全部）
     const [query, setQuery] = useState(''); // 检索框里**显示**的那个词（每次击键都变）
     const [applied, setApplied] = useState(''); // 真正发给服务端的那个关键词（防抖之后）
     const [asc, setAsc] = useState(false); // 时序正序/倒序
     const [page, setPage] = useState(1);
+    const boardQuery = useAdminBoardQuery({ page, pageSize: PAGE_SIZE, asc, catFilter, applied });
+    const settingsQuery = useWebSettingsQuery();
+    const pageData = boardQuery.data;
+    const items = pageData?.items ?? [];
+    const total = pageData?.total ?? 0;
+    const loading = boardQuery.isFetching;
     // 审核开关（web_info key-value，缺省关）
     const [aiOn, setAiOn] = useState(false);
     const [manualOn, setManualOn] = useState(false);
@@ -49,54 +35,15 @@ const BoardManage = () => {
     const [rejectReason, setRejectReason] = useState('');
     const [rejectBusy, setRejectBusy] = useState(false);
 
-    /** 用请求序号丢弃迟到响应，防止旧筛选结果覆盖新结果。 */
-    const listSeq = useRef(0);
+    useEffect(() => {
+        const d = settingsQuery.data;
+        if (!d) return;
+        setAiOn(!!d.aiReviewEnabled);
+        setManualOn(!!d.manualReviewEnabled);
+    }, [settingsQuery.data]);
 
-    const load = async (opts?: { silent?: boolean }) => {
-        const seq = ++listSeq.current;
-        if (!opts?.silent) setLoading(true);
-        try {
-            const res = await http.get('/api/protect/board', {
-                params: {
-                    page,
-                    page_size: PAGE_SIZE,
-                    order: asc ? 'asc' : 'desc',
-                    // 空筛选**整条不发**：服务端把"少了这个参数"与"空串"归成同一件事，
-                    // 少发一个也让请求 URL 与手测时敲的那条命令逐字对得上
-                    ...(catFilter ? { cat: catFilter } : {}),
-                    ...(applied.trim() ? { q: applied.trim() } : {}),
-                },
-            });
-            if (seq !== listSeq.current) return;
-            const rows = Array.isArray(res?.data?.data) ? res.data.data : [];
-            setItems(rows);
-            // 优先使用服务端总数；缺失时只显示当前页可核实的条数。
-            const t = res?.data?.total;
-            setTotal(typeof t === 'number' ? t : rows.length);
-        } catch {
-            if (!opts?.silent && seq === listSeq.current) message.error('获取留言失败');
-        } finally {
-            if (!opts?.silent && seq === listSeq.current) setLoading(false);
-        }
-    };
-
-    const loadSwitches = async () => {
-        try {
-            const res = await http.get('/api/protected/websetting');
-            const d = res?.data?.data;
-            if (d) {
-                setAiOn(!!d.aiReviewEnabled);
-                setManualOn(!!d.manualReviewEnabled);
-            }
-        } catch { /* 读取失败保持默认关，入库判定与服务端一致 */ }
-    };
-
-    /** 这一页的「重拉一次」= 列表 + 两个审核开关（开关也可能在别处被改，是同一份服务端状态）。
-     *  工具栏「刷新」、事件与轮询走这一条，少一条路径就少一处会漂的判据。
-     *  （**挂载**不走它：挂载那一次由下面「条件变了就拉一页」那条 effect 承担，走它会把
-     *  列表请求发两遍。） */
-    const refresh = async (opts?: { silent?: boolean }) => {
-        await Promise.all([load(opts), loadSwitches()]);
+    const refresh = async () => {
+        await Promise.all([boardQuery.refetch(), settingsQuery.refetch()]);
     };
 
     const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -120,30 +67,12 @@ const BoardManage = () => {
         }, QUERY_DEBOUNCE_MS);
     };
 
-    // 卸载时把挂着的那一次清掉（清理体**内联**在这里、不调 `cancelScheduledSearch`：那样
-    // 会让 exhaustive-deps 要求把它列进依赖，而依赖一变这个 effect 就重跑、每次都把挂着的
-    // 定时器清掉——防抖直接失效。同 `frontHome/Head`）。
     useEffect(() => () => {
         if (searchTimer.current !== null) {
             clearTimeout(searchTimer.current);
             searchTimer.current = null;
         }
     }, []);
-
-    /* 列表：挂载 + 四个条件里任何一个变了就拉一页（这就是"服务端筛选"的全部接线）。
-     * ⚠️ `load` 每轮渲染都是新闭包（读的正是列在这条依赖里的那几个原始值），把它本身列进
-     * 依赖等于每次渲染都重拉一遍 —— 所以依赖只列原始值。**回第一页**不在这里做，在各条件
-     * 的改动处做（那里才知道该不该回：翻页时当然不回）。 */
-    useEffect(() => {
-        void load();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [page, catFilter, applied, asc]);
-
-    useEffect(() => {
-        void loadSwitches();
-    }, []);
-
-    useLiveRefresh(() => refresh({ silent: true }), { skip: () => !!rejecting });
 
     /** 开关切换：乐观更新，POST websetting 落 web_info；失败回滚 */
     const toggleReview = async (key: 'aiReviewEnabled' | 'manualReviewEnabled', on: boolean) => {
@@ -155,6 +84,8 @@ const BoardManage = () => {
             if (res.data?.code !== 200) {
                 setter(prev);
                 message.error(res.data?.message || '保存失败');
+            } else {
+                dispatch(adminApi.util.invalidateTags(['WebSettings']));
             }
         } catch {
             setter(prev);
@@ -167,20 +98,7 @@ const BoardManage = () => {
             const res = await http.put(`/api/protect/board/${id}/audit`, { approved, reason });
             if (res.data?.code === 200) {
                 message.success(approved === 1 ? '已通过，留言板展示' : '已驳回（未通过），不展示');
-                const stored = approved === 1 ? 1 : 2;
-                // 只改本地那一行（接口已确认成功）：不要每条都 load() 重拉全量列表，
-                // 连审 10 条就是 11 次全量请求、每次带全部content
-                // 驳回后的理由以后端为准：本次没填而后端回落到已有理由/AI 说明时，
-                // 本地不能显示成空（回落链与后端一致：人工 > reject_reason > aiReason）
-                setItems((prev) => prev.map((it) => (it.talkKey === id
-                    ? {
-                        ...it,
-                        approved: stored,
-                        rejectReason: stored === 2
-                            ? (reason?.trim() || it.rejectReason || it.aiReason || null)
-                            : null, // 通过（含改判）后端会清空理由（aiReason 留痕不动）
-                    }
-                    : it)));
+                dispatch(adminApi.util.invalidateTags(['AdminBoard']));
             } else {
                 message.error(res.data?.message || '操作失败');
             }
@@ -203,20 +121,13 @@ const BoardManage = () => {
         }
     };
 
-    /* 查询筛选（类型 + 关键词 + 时序）与分页**都在服务端做** —— 三个条件连同 `page` 一起
-     * 发给 `/api/protect/board`，`items` 里装的就是"当前这一页"，这里不再 filter/sort/slice。
-     * 判据只有服务端那一处（`talks.rs::board_admin_filter`）：前端搜到的 = 全库里符合条件
-     * 的，而不是"已经加载进来的那份里符合条件的"。 */
-
     /* 删除留言：管理员确认后删除，留言板不再展示 */
     const del = async (id: number) => {
         try {
             const res = await http.delete(`/api/protect/board/${id}`);
             if (res.data?.code === 200) {
                 message.success('已删除');
-                setItems((prev) => prev.filter((it) => it.talkKey !== id)); // 同上：本地剔除，不重拉
-                // 删除当前筛选中的一行后同步减少总数。
-                setTotal((t) => Math.max(0, t - 1));
+                dispatch(adminApi.util.invalidateTags(['AdminBoard']));
             } else {
                 message.error(res.data?.message || '删除失败');
             }

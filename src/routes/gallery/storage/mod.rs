@@ -226,6 +226,7 @@ pub fn public_id(url: &str) -> Option<uuid::Uuid> {
 pub async fn media(
     axum::extract::State(state): axum::extract::State<Arc<crate::routes::AppState>>,
     axum::extract::Path(id): axum::extract::Path<String>,
+    headers: axum::http::HeaderMap,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
     let Some(public_id) = public_id(&format!("/api/public/media/{id}")) else {
@@ -241,7 +242,7 @@ pub async fn media(
         .await;
     match result {
         Ok(Some(row)) => match row.try_get::<i32>("", "image_id") {
-            Ok(id) => serve(state, id, true).await,
+            Ok(id) => serve(state, id, true, Some(&headers)).await,
             Err(_) => axum::http::StatusCode::NOT_FOUND.into_response(),
         },
         Ok(None) => axum::http::StatusCode::NOT_FOUND.into_response(),
@@ -253,13 +254,14 @@ pub async fn content(
     axum::extract::State(state): axum::extract::State<Arc<crate::routes::AppState>>,
     axum::extract::Path(id): axum::extract::Path<i32>,
 ) -> axum::response::Response {
-    serve(state, id, false).await
+    serve(state, id, false, None).await
 }
 
 async fn serve(
     state: Arc<crate::routes::AppState>,
     id: i32,
     redirect: bool,
+    headers: Option<&axum::http::HeaderMap>,
 ) -> axum::response::Response {
     use axum::{http::StatusCode, response::IntoResponse};
     let result = async {
@@ -284,6 +286,31 @@ async fn serve(
                     .into_response(),
             );
         }
+        let etag = format!("W/\"media-{}\"", &image.version[..image.version.len().min(16)]);
+        if redirect {
+            let matched = headers
+                .and_then(|h| h.get(axum::http::header::IF_NONE_MATCH))
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|raw| {
+                    raw.split(',').map(str::trim).any(|tag| {
+                        tag == "*"
+                            || tag == etag
+                            || tag.trim_start_matches("W/") == etag.trim_start_matches("W/")
+                    })
+                });
+            if matched {
+                return Ok::<_, DbErr>(
+                    (
+                        StatusCode::NOT_MODIFIED,
+                        [
+                            ("cache-control", "public,max-age=300".into()),
+                            ("etag", etag),
+                        ],
+                    )
+                        .into_response(),
+                );
+            }
+        }
         let bytes = read(&state.db, &loc).await?;
         let ext = crate::utils::sniff_image_ext(&bytes).ok_or_else(error)?;
         let ct = if ext == "jpg" {
@@ -296,6 +323,7 @@ async fn serve(
                 [
                     ("content-type", ct),
                     ("x-content-type-options", "nosniff".into()),
+                    ("etag", etag),
                     (
                         "cache-control",
                         if redirect {

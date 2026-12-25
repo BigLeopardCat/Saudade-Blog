@@ -117,6 +117,9 @@ async fn work(db: &DatabaseConnection, job: &Job) -> Result<(), DbErr> {
         }
     }
     db.execute(sql("UPDATE image_transfer SET status='complete',finished_at=now(),last_error=NULL WHERE id=$1 AND lease::text=$2 AND status='published'",vec![job.id.clone().into(),job.lease.clone().into()])).await?;
+    if spec.file_transfers().any(|(_, src, dest)| src.storage == storage::Kind::R2 || dest.storage == storage::Kind::R2) {
+        crate::routes::upload::invalidate_r2_usage_cache().await;
+    }
     Ok(())
 }
 async fn deliver(db: &DatabaseConnection) -> Result<bool, DbErr> {

@@ -1,12 +1,17 @@
-import React, {Suspense, lazy, useCallback, useEffect, useState} from "react";
+import React, {Suspense, lazy, useMemo, useState} from "react";
 import {Button, Card, Collapse, Empty, Segmented, Spin, Statistic, Table, Tag, Tabs} from "antd";
 import type {TabsProps} from "antd";
 import type {ColumnsType} from 'antd/es/table';
+import {useSearchParams} from "react-router-dom";
 import CountUpDefault from "react-countup";
 import { cjsDefault } from "../../../utils/cjsDefault";
 import './index.sass'
-import {errMsg, ok} from "../../../apis/ProfileMethods.tsx";
-import {getNotePeriodReport, getNoteStatsReport, getSupportStatsReport, getUserStatsReport} from "../../../apis/NoteStatsMethods.tsx";
+import {
+    useNotePeriodReportQuery,
+    useNoteStatsReportQuery,
+    useSupportStatsReportQuery,
+    useUserStatsReportQuery,
+} from "../../../apis/adminApi";
 import type {
     DailyRow,
     NoteRankRow,
@@ -120,78 +125,53 @@ const rankPanel = (
     )
 }
 
+const errText = (error: unknown, fallback: string): string =>
+    error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
+        ? error.message : fallback;
+
 /* * 页签一：文章数据 */
 const NoteData = () => {
     const isDarkMode = useIsDarkMode()
-    const [report, setReport] = useState<NoteStatsReport | null>(null)
-    const [loading, setLoading] = useState(true)
-    const [err, setErr] = useState('')
-
-    // 分期报表**单独一套状态**：切换粒度只该重拉这半边，不该把汇总卡与趋势
-    // 一起带回加载屏（那是"换一个下拉框，整页闪一下"）。
     const [kind, setKind] = useState<PeriodKind>('week')
-    const [periods, setPeriods] = useState<PeriodReport | null>(null)
-    const [pLoading, setPLoading] = useState(true)
-    const [pErr, setPErr] = useState('')
-    // 失败后重试要能真的再发一次。**不能靠 `setKind(kind)`**——值没变，
-    // React 会跳过重渲染，下面那个 effect 也就不会重跑（"点了没反应"）。
-    const [pTick, setPTick] = useState(0)
+    const limit = KINDS.find((k) => k.value === kind)?.limit ?? 12
 
-    // `useCallback` 不是装饰：它让下面那个 effect 的依赖能**写实**
-    // （`[load]` 而不是空数组 + 一条压告警的注释）。它的依赖确实是空的——
-    // 里面只碰 setState（React 保证引用稳定）与模块级函数。
-    const load = useCallback(() => {
-        setLoading(true)
-        setErr('')
-        getNoteStatsReport().then((res) => {
-            if (!ok(res)) {
-                setErr(errMsg(res, '报表加载失败，请稍后再试'))
-                return
-            }
-            const d = res.data.data
-            setReport({
-                generatedAt: typeof d?.generatedAt === 'string' ? d.generatedAt : '',
-                totalViews: num(d?.totalViews),
-                totalLikes: num(d?.totalLikes),
-                totalFavorites: num(d?.totalFavorites),
-                totalComments: num(d?.totalComments),
-                topViewed: asRows(d?.topViewed),
-                topLiked: asRows(d?.topLiked),
-                topFavorited: asRows(d?.topFavorited),
-                topCommented: asRows(d?.topCommented),
-                daily: asDaily(d?.daily),
-                dailyWindow: d.dailyWindow,
-            })
-        }).catch(() => {
-            setErr('网络异常，请稍后再试')
-        }).finally(() => setLoading(false))
-    }, [])
+    const reportQuery = useNoteStatsReportQuery()
+    const periodQuery = useNotePeriodReportQuery({ kind, limit })
 
-    // 请求成功后更新一次本地快照。
-    useEffect(() => {
-        load()
-    }, [load])
+    const report = useMemo<NoteStatsReport | null>(() => {
+        const d = reportQuery.data
+        if (!d) return null
+        return {
+            generatedAt: typeof d.generatedAt === 'string' ? d.generatedAt : '',
+            totalViews: num(d.totalViews),
+            totalLikes: num(d.totalLikes),
+            totalFavorites: num(d.totalFavorites),
+            totalComments: num(d.totalComments),
+            topViewed: asRows(d.topViewed),
+            topLiked: asRows(d.topLiked),
+            topFavorited: asRows(d.topFavorited),
+            topCommented: asRows(d.topCommented),
+            daily: asDaily(d.daily),
+            dailyWindow: d.dailyWindow,
+        }
+    }, [reportQuery.data])
 
-    useEffect(() => {
-        const limit = KINDS.find((k) => k.value === kind)?.limit ?? 12
-        setPLoading(true)
-        setPErr('')
-        getNotePeriodReport(kind, limit).then((res) => {
-            if (!ok(res)) {
-                setPErr(errMsg(res, '分期报表加载失败，请稍后再试'))
-                return
-            }
-            const d = res.data.data
-            setPeriods({
-                generatedAt: typeof d?.generatedAt === 'string' ? d.generatedAt : '',
-                kind,
-                since: typeof d?.since === 'string' ? d.since : null,
-                periods: asPeriods(d?.periods).map((p) => ({...p, topNotes: asRows(p.topNotes)})),
-            })
-        }).catch(() => {
-            setPErr('网络异常，请稍后再试')
-        }).finally(() => setPLoading(false))
-    }, [kind, pTick])
+    const periods = useMemo<PeriodReport | null>(() => {
+        const d = periodQuery.data
+        if (!d) return null
+        return {
+            generatedAt: typeof d.generatedAt === 'string' ? d.generatedAt : '',
+            kind,
+            since: typeof d.since === 'string' ? d.since : null,
+            periods: asPeriods(d.periods).map((p) => ({...p, topNotes: asRows(p.topNotes)})),
+        }
+    }, [periodQuery.data, kind])
+
+    const loading = reportQuery.isFetching
+    const err = reportQuery.isError && !report ? errText(reportQuery.error, '报表加载失败，请稍后再试') : ''
+    const pLoading = periodQuery.isFetching
+    const pErr = periodQuery.isError && !periods ? errText(periodQuery.error, '分期报表加载失败，请稍后再试') : ''
+    const load = () => { void reportQuery.refetch(); void periodQuery.refetch() }
 
     const trendData = (report?.daily ?? []).flatMap((d) => [
         {date: d.date, type: '阅读量', value: num(d.views)},
@@ -273,7 +253,7 @@ const NoteData = () => {
                         {pErr ? (
                             <div className="akErr">
                                 <p>{pErr}</p>
-                                <Button size="small" onClick={() => setPTick((n) => n + 1)}>重试</Button>
+                                <Button size="small" onClick={() => { void periodQuery.refetch() }}>重试</Button>
                             </div>
                         ) : pLoading && !periods ? (
                             <div className="akLoading"><Spin/></div>
@@ -357,40 +337,27 @@ const USER_COLUMNS: ColumnsType<UserActivityRow> = [
 
 /* * 页签二：用户活跃 */
 const UserActivity = () => {
-    const [data, setData] = useState<UserStatsReport | null>(null)
-    const [loading, setLoading] = useState(true)
-    const [err, setErr] = useState('')
-
-    const load = useCallback(() => {
-        setLoading(true)
-        setErr('')
-        getUserStatsReport().then((res) => {
-            if (!ok(res)) {
-                setErr(errMsg(res, '用户报表加载失败，请稍后再试'))
-                return
-            }
-            const d = res.data.data
-            setData({
-                generatedAt: typeof d?.generatedAt === 'string' ? d.generatedAt : '',
-                roleCounts: Array.isArray(d?.roleCounts) ? d.roleCounts : [],
-                totalUsers: num(d?.totalUsers),
-                totalConversations: num(d?.totalConversations),
-                totalMessages: num(d?.totalMessages),
-                totalExecutions: num(d?.totalExecutions),
-                totalComments: num(d?.totalComments),
-                activeUsers7d: num(d?.activeUsers7d),
-                activeUsers30d: num(d?.activeUsers30d),
-                listedUsers: num(d?.listedUsers),
-                users: asUsers(d?.users),
-            })
-        }).catch(() => {
-            setErr('网络异常，请稍后再试')
-        }).finally(() => setLoading(false))
-    }, [])
-
-    useEffect(() => {
-        load()
-    }, [load])
+    const query = useUserStatsReportQuery()
+    const data = useMemo<UserStatsReport | null>(() => {
+        const d = query.data
+        if (!d) return null
+        return {
+            generatedAt: typeof d.generatedAt === 'string' ? d.generatedAt : '',
+            roleCounts: Array.isArray(d.roleCounts) ? d.roleCounts : [],
+            totalUsers: num(d.totalUsers),
+            totalConversations: num(d.totalConversations),
+            totalMessages: num(d.totalMessages),
+            totalExecutions: num(d.totalExecutions),
+            totalComments: num(d.totalComments),
+            activeUsers7d: num(d.activeUsers7d),
+            activeUsers30d: num(d.activeUsers30d),
+            listedUsers: num(d.listedUsers),
+            users: asUsers(d.users),
+        }
+    }, [query.data])
+    const loading = query.isFetching
+    const err = query.isError && !data ? errText(query.error, '用户报表加载失败，请稍后再试') : ''
+    const load = () => { void query.refetch() }
 
     const cards: { title: string; value: number; bg: string; bgDark: string }[] = [
         {title: '活跃用户（7 天）', value: data?.activeUsers7d ?? 0, bg: '#d8ecd6', bgDark: 'rgba(150, 220, 150, 0.16)'},
@@ -504,45 +471,32 @@ const SUPPORT_COLUMNS: ColumnsType<SupportCaseSummaryRow> = [
 /* * 页签三：工单报表 */
 const SupportReport = () => {
     const isDarkMode = useIsDarkMode()
-    const [data, setData] = useState<SupportStatsReport | null>(null)
-    const [loading, setLoading] = useState(true)
-    const [err, setErr] = useState('')
-
-    const load = useCallback(() => {
-        setLoading(true)
-        setErr('')
-        getSupportStatsReport().then((res) => {
-            if (!ok(res)) {
-                setErr(errMsg(res, '工单报表加载失败，请稍后再试'))
-                return
-            }
-            const d = res.data.data
-            setData({
-                generatedAt: typeof d?.generatedAt === 'string' ? d.generatedAt : '',
-                totalCases: num(d?.totalCases),
-                openCases: num(d?.openCases),
-                waitingStaff: num(d?.waitingStaff),
-                waitingUser: num(d?.waitingUser),
-                resolvedCases: num(d?.resolvedCases),
-                ticketsCount: num(d?.ticketsCount),
-                questionsCount: num(d?.questionsCount),
-                cases7d: num(d?.cases7d),
-                cases30d: num(d?.cases30d),
-                ratedCount: num(d?.ratedCount),
-                avgRating: typeof d?.avgRating === 'number' && Number.isFinite(d.avgRating) ? d.avgRating : null,
-                categoryCounts: asSupportCategories(d?.categoryCounts),
-                ratingDistribution: asSupportRatings(d?.ratingDistribution),
-                daily: asSupportDaily(d?.daily),
-                recentCases: asSupportCases(d?.recentCases),
-            })
-        }).catch(() => {
-            setErr('网络异常，请稍后再试')
-        }).finally(() => setLoading(false))
-    }, [])
-
-    useEffect(() => {
-        load()
-    }, [load])
+    const query = useSupportStatsReportQuery()
+    const data = useMemo<SupportStatsReport | null>(() => {
+        const d = query.data
+        if (!d) return null
+        return {
+            generatedAt: typeof d.generatedAt === 'string' ? d.generatedAt : '',
+            totalCases: num(d.totalCases),
+            openCases: num(d.openCases),
+            waitingStaff: num(d.waitingStaff),
+            waitingUser: num(d.waitingUser),
+            resolvedCases: num(d.resolvedCases),
+            ticketsCount: num(d.ticketsCount),
+            questionsCount: num(d.questionsCount),
+            cases7d: num(d.cases7d),
+            cases30d: num(d.cases30d),
+            ratedCount: num(d.ratedCount),
+            avgRating: typeof d.avgRating === 'number' && Number.isFinite(d.avgRating) ? d.avgRating : null,
+            categoryCounts: asSupportCategories(d.categoryCounts),
+            ratingDistribution: asSupportRatings(d.ratingDistribution),
+            daily: asSupportDaily(d.daily),
+            recentCases: asSupportCases(d.recentCases),
+        }
+    }, [query.data])
+    const loading = query.isFetching
+    const err = query.isError && !data ? errText(query.error, '工单报表加载失败，请稍后再试') : ''
+    const load = () => { void query.refetch() }
 
     const cards: { title: string; value: number | string; bg: string; bgDark: string; isText?: boolean }[] = [
         {title: '工单总数', value: data?.totalCases ?? 0, bg: '#dbe7f5', bgDark: 'rgba(120, 170, 230, 0.16)'},
@@ -674,7 +628,17 @@ const SupportReport = () => {
 }
 
 const Analytice = () => {
-    const [tab, setTab] = useState('notes')
+    const [searchParams, setSearchParams] = useSearchParams()
+    const rawTab = searchParams.get('tab')
+    const tab = rawTab === 'users' || rawTab === 'support' ? rawTab : 'notes'
+    const handleTabChange = (next: string) => {
+        setSearchParams(prev => {
+            const updated = new URLSearchParams(prev)
+            if (next === 'notes') updated.delete('tab')
+            else updated.set('tab', next)
+            return updated
+        }, { replace: true })
+    }
     const items: TabsProps['items'] = [
         {key: 'notes', label: <h3>文章数据</h3>, children: <NoteData/>},
         {key: 'users', label: <h3>用户活跃</h3>, children: <UserActivity/>},
@@ -683,7 +647,7 @@ const Analytice = () => {
     return (
         <div className='analyticsBody'>
             <h2 className="akTitle">数据统计</h2>
-            <Tabs activeKey={tab} onChange={setTab} items={items}/>
+            <Tabs activeKey={tab} onChange={handleTabChange} items={items}/>
         </div>
     );
 };

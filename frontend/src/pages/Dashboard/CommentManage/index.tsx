@@ -1,14 +1,15 @@
 import './index.sass'
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { useDispatch } from "react-redux";
 import { Alert, Button, Grid, Input, Modal, Pagination, Popconfirm, Switch, Table, Tag, Tooltip, message } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
 import type { ColumnsType } from 'antd/es/table';
+import type { AppDispatch } from "../../../store";
 import http from "../../../apis/axios.tsx";
-import { useLiveRefresh } from "../../../utils/liveRefresh.ts";
+import { adminApi, useWebSettingsQuery } from "../../../apis/adminApi";
 import { COMMENT_REJECT_PRESETS, REJECT_REASON_MAX, aiTip } from "../ContentManage/shared";
 
 import {skipToken} from '@reduxjs/toolkit/query'
-import {isConfirmationAttempt} from '../../../components/UserCenter/agentTurn'
 import {useAuthToken} from '../../../utils/useAuthToken'
 import {getUidFromToken} from '../../../utils/auth'
 import {COMMENT_PAGE_SIZE as PAGE_SIZE, useAdminCommentsQuery, useAuditCommentMutation,
@@ -51,17 +52,20 @@ const actionError = (error: unknown, fallback: string): string =>
         ? error.message : fallback;
 
 const CommentManage = () => {
+    const dispatch = useDispatch<AppDispatch>();
     const token = useAuthToken();
     const ownerUserId = getUidFromToken(token);
     const [filters, setFilters] = useState<{status: CommentFilter; query: string; sort: 'asc' | 'desc'; page: number}>(
         {status: 'all', query: '', sort: 'desc', page: 1});
     const {status: statusFilter, query, sort, page} = filters;
-    const {currentData, isFetching: loading, isError, error, refetch} = useAdminCommentsQuery(
+    const {data, currentData, isFetching: loading, isError, error, refetch} = useAdminCommentsQuery(
         ownerUserId ? {ownerUserId, ...filters} : skipToken);
+    const settingsQuery = useWebSettingsQuery();
     const [auditComment, {isLoading: auditing}] = useAuditCommentMutation();
     const [deleteComment, {isLoading: deleting}] = useDeleteCommentMutation();
-    const pageRows = currentData?.items ?? [];
-    const total = currentData?.total;
+    const displayPage = currentData ?? data;
+    const pageRows = displayPage?.items ?? [];
+    const total = displayPage?.total;
     const updateFilters = (next: Partial<typeof filters>) => setFilters(prev => ({...prev, ...next, page: 1}));
     useEffect(() => {
         if (total === undefined) return;
@@ -77,25 +81,19 @@ const CommentManage = () => {
     const [rejectReason, setRejectReason] = useState('');
     const [rejectBusy, setRejectBusy] = useState(false);
 
-    const loadSwitches = useCallback(async () => {
-        try {
-            const res = await http.get('/api/protected/websetting');
-            const d = res?.data?.data;
-            if (d) {
-                setAiOn(!!d[AI_KEY]);
-                setManualOn(!!d[MANUAL_KEY]);
-                setRiskForm(Object.fromEntries(
-                    RISK_FIELDS.map((f) => [f.key, d[f.key] == null ? '' : String(d[f.key])]),
-                ));
-            }
-        } catch { /* Preserve the last loaded settings on refresh failure. */ }
-    }, []);
+    useEffect(() => {
+        const d = settingsQuery.data;
+        if (!d) return;
+        setAiOn(!!d[AI_KEY]);
+        setManualOn(!!d[MANUAL_KEY]);
+        setRiskForm(Object.fromEntries(
+            RISK_FIELDS.map((f) => [f.key, d[f.key] == null ? '' : String(d[f.key])]),
+        ));
+    }, [settingsQuery.data]);
 
     const refresh = async () => {
-        await Promise.all([ownerUserId ? refetch() : Promise.resolve(), loadSwitches()]);
+        await Promise.all([ownerUserId ? refetch() : Promise.resolve(), settingsQuery.refetch()]);
     };
-    useEffect(() => { void loadSwitches(); }, [loadSwitches]);
-    useLiveRefresh(refresh, {skip: () => !!rejecting || !ownerUserId, agentEvent: isConfirmationAttempt});
 
     const toggleReview = async (key: typeof AI_KEY | typeof MANUAL_KEY, on: boolean) => {
         const setter = key === AI_KEY ? setAiOn : setManualOn;
@@ -106,6 +104,8 @@ const CommentManage = () => {
             if (res.data?.code !== 200) {
                 setter(prev);
                 message.error(res.data?.message || '保存失败');
+            } else {
+                dispatch(adminApi.util.invalidateTags(['WebSettings']));
             }
         } catch {
             setter(prev);
@@ -133,7 +133,7 @@ const CommentManage = () => {
             const res = await http.post('/api/protected/websetting', payload);
             if (res.data?.code === 200) {
                 message.success('风控阈值已保存，下一条评论 / 留言起生效');
-                await loadSwitches();
+                dispatch(adminApi.util.invalidateTags(['WebSettings']));
             } else {
                 message.error(res.data?.message || '保存失败');
             }

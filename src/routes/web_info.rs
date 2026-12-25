@@ -366,6 +366,7 @@ pub async fn update_web_info(
         return super::db_error("保存站点设置", &e);
     }
     super::seo::invalidate_site_meta_cache().await;
+    super::upload::invalidate_r2_usage_cache().await;
 
     Json(ApiResponse::success("Settings updated".to_string()))
 }
@@ -390,6 +391,7 @@ pub async fn update_social_info(
         return super::db_error("保存社交信息", &e);
     }
     super::seo::invalidate_site_meta_cache().await;
+    super::upload::invalidate_r2_usage_cache().await;
 
     Json(ApiResponse::success("Social info updated".to_string()))
 }

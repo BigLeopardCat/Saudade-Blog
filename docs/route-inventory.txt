@@ -1,6 +1,6 @@
 # Saudade-Blog HTTP Route Inventory Snapshot (ADR-0041 Decision 6)
 # Auto-verified by `cargo test --test route_inventory`.
-# Total mounted routes: 260
+# Total mounted routes: 269
 
 /_site/index.html  [src/routes/mod.rs]
 /api/category  [src/routes/mod.rs]
@@ -29,6 +29,7 @@
 /api/knowledge  [src/routes/mod.rs]
 /api/knowledge/{id}  [src/routes/mod.rs]
 /api/login  [src/routes/mod.rs]
+/api/logout  [src/routes/mod.rs]
 /api/monitor/log  [src/routes/mod.rs]
 /api/password/reset  [src/routes/mod.rs]
 /api/protect/board  [src/routes/mod.rs]
@@ -171,6 +172,7 @@
 /api/public/comments/{id}/vote  [src/routes/mod.rs]
 /api/public/documents/validate  [src/routes/mod.rs]
 /api/public/documents/{kind}/{id}/read  [src/routes/mod.rs]
+/api/public/gallery/thumbs/{id}  [src/routes/mod.rs]
 /api/public/graph/artifact/{file}  [src/routes/mod.rs]
 /api/public/graph/manifest  [src/routes/mod.rs]
 /api/public/graph/query  [src/routes/mod.rs]
@@ -234,7 +236,6 @@
 /api/v1/admin/taxonomy/{resource}/{id}  [src/routes/v1/mod.rs]
 /api/v1/admin/todos  [src/routes/v1/mod.rs]
 /api/v1/admin/todos/{id}  [src/routes/v1/mod.rs]
-/api/v1/chat/approval  [src/routes/v1/mod.rs]
 /api/v1/chat/conversations/{id}/messages  [src/routes/v1/mod.rs]
 /api/v1/chat/conversations/{id}/rewind  [src/routes/v1/mod.rs]
 /api/v1/chat/runs  [src/routes/v1/mod.rs]
@@ -242,7 +243,8 @@
 /api/v1/chat/runs/{run_id}/cancel  [src/routes/v1/mod.rs]
 /api/v1/chat/runs/{run_id}/events  [src/routes/v1/mod.rs]
 /api/v1/chat/runs/{run_id}/resume  [src/routes/v1/mod.rs]
-/api/v1/chat/stream  [src/routes/v1/mod.rs]
+/api/v1/internal/escalations/mark-injected  [src/routes/v1/mod.rs]
+/api/v1/internal/escalations/pending-injection  [src/routes/v1/mod.rs]
 /api/v1/internal/events  [src/routes/v1/mod.rs]
 /api/v1/internal/mcp/mint-delegation  [src/routes/v1/mod.rs]
 /api/v1/internal/messages  [src/routes/v1/mod.rs]
@@ -260,6 +262,7 @@
 /api/v1/me/support/cases  [src/routes/v1/mod.rs]
 /api/v1/me/support/cases/{id}  [src/routes/v1/mod.rs]
 /api/v1/me/support/cases/{id}/action  [src/routes/v1/mod.rs]
+/api/v1/me/support/escalations  [src/routes/v1/mod.rs]
 /api/v1/public/articles  [src/routes/v1/mod.rs]
 /api/v1/public/articles/{id}  [src/routes/v1/mod.rs]
 /api/v1/public/site-overview  [src/routes/v1/mod.rs]

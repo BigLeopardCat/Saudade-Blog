@@ -3,8 +3,11 @@ import type { TabsProps } from 'antd';
 import { ArrowLeftOutlined } from '@ant-design/icons';
 import "./index.sass"
 import React, {useEffect, useState} from "react";
+import { useDispatch } from "react-redux";
+import type { AppDispatch } from "../../../store";
 import { webInfo } from "../../../interface/Setting";
 import http from "../../../apis/axios.tsx";
+import { adminApi, useWebSettingsQuery } from "../../../apis/adminApi";
 import {useLocation, useNavigate} from "react-router-dom";
 import { resetPublicProfileCache } from "../../../store/components/user";
 import R2Storage from "./R2Storage";
@@ -27,44 +30,32 @@ const EMPTY: webInfo = {
 
 const UserControl = () => {
     const navigate = useNavigate()
+    const dispatch = useDispatch<AppDispatch>()
     // 落在哪个页签，默认第一个。图库页那颗「R2 存储 · N%」按钮带 `{tab:'4'}` 跳过来——
     // 少了这一步，用户点"设置"却落在「站点信息」上，读起来就像那颗按钮没干它说的事。
     // 只影响首次挂载（`defaultActiveKey` 是非受控的），之后随用户点。
     const initialTab = ((useLocation().state as { tab?: string } | null)?.tab) ?? '1'
+    const { data: settingsData } = useWebSettingsQuery()
     const [webInfo, setWebInfo] = useState<webInfo>(EMPTY);
 
     useEffect(() => {
-        getSetting()
-    }, []);
-
-    const getSetting = () => {
-        http({
-            url: '/api/protected/websetting',
-            method: 'GET'
-        }).then((res) => {
-            if(res.status === 200 && res.data?.code === 200){
-                const d = res.data.data || {}
-                // 后端这些字段是 `Option<String>`，没配过就是 **null**（不是空串）。
-                // 直接把 null 塞进 MUI TextField 的 value 会退成非受控并警告一片，
-                // 所以逐字段过一道"不是字符串就当没填"。
-                const pick = (k: keyof webInfo) => (typeof d[k] === 'string' ? d[k] : '')
-                setWebInfo({
-                    blogTitle: pick('blogTitle'),
-                    siteTitle: pick('siteTitle'),
-                    blogDescription: pick('blogDescription'),
-                    blogAuthor: pick('blogAuthor'),
-                    blogIcp: pick('blogIcp'),
-                    blogPublicIcp: pick('blogPublicIcp'),
-                    blogCopyright: pick('blogCopyright'),
-                    userTalk: pick('userTalk'),
-                    socialGithub: pick('socialGithub'),
-                    socialBilibili: pick('socialBilibili'),
-                    socialEmail: pick('socialEmail'),
-                    socialQQ: pick('socialQQ'),
-                })
-            }
+        if (!settingsData) return
+        const pick = (k: keyof webInfo) => (typeof settingsData[k] === 'string' ? (settingsData[k] as string) : '')
+        setWebInfo({
+            blogTitle: pick('blogTitle'),
+            siteTitle: pick('siteTitle'),
+            blogDescription: pick('blogDescription'),
+            blogAuthor: pick('blogAuthor'),
+            blogIcp: pick('blogIcp'),
+            blogPublicIcp: pick('blogPublicIcp'),
+            blogCopyright: pick('blogCopyright'),
+            userTalk: pick('userTalk'),
+            socialGithub: pick('socialGithub'),
+            socialBilibili: pick('socialBilibili'),
+            socialEmail: pick('socialEmail'),
+            socialQQ: pick('socialQQ'),
         })
-    }
+    }, [settingsData]);
 
     const comeBack = () => {
         navigate(-1)
@@ -84,7 +75,7 @@ const UserControl = () => {
         }).then((res) => {
             if(res.status === 200 && res.data?.code === 200){
                 resetPublicProfileCache()
-                getSetting()
+                dispatch(adminApi.util.invalidateTags(['WebSettings']))
                 message.success("保存成功")
             } else {
                 message.error(res.data?.message || "保存失败")

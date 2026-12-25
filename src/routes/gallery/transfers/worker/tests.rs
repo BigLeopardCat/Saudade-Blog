@@ -147,6 +147,7 @@ async fn postgres_local_copy_move_replay_and_reference_integrity() {
     let response = storage::media(
         axum::extract::State(state.clone()),
         axum::extract::Path(public_id.to_string()),
+        axum::http::HeaderMap::new(),
     )
     .await;
     assert_eq!(response.status(), axum::http::StatusCode::OK);
@@ -160,6 +161,7 @@ async fn postgres_local_copy_move_replay_and_reference_integrity() {
         let response = storage::media(
             axum::extract::State(state.clone()),
             axum::extract::Path(hidden),
+            axum::http::HeaderMap::new(),
         )
         .await;
         assert_eq!(response.status(), axum::http::StatusCode::NOT_FOUND);

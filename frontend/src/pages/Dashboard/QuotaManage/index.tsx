@@ -1,31 +1,13 @@
 import './index.sass'
 import { useEffect, useMemo, useState } from "react";
+import { useDispatch } from "react-redux";
 import { Button, Grid, Input, Modal, Pagination, Table, Tag, Tooltip, message } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
 import type { ColumnsType } from 'antd/es/table';
-// 走接口层而不是就地写 URL（这一页与 agent 的 `list_quota_requests` 工具**共用同一条
-// 接口**，端点字符串只该有一份；`ok`/`errMsg` 也是那一层收口的 `code === 200` 口径）
-import { errMsg, getQuotaRequests, ok, reviewQuotaRequest } from "../../../apis/ProfileMethods.tsx";
-import { useLiveRefresh } from "../../../utils/liveRefresh.ts";
+import type { AppDispatch } from "../../../store";
+import { errMsg, ok, reviewQuotaRequest } from "../../../apis/ProfileMethods.tsx";
+import { adminApi, useQuotaRequestsQuery, type QuotaAdminRow as QuotaRow } from "../../../apis/adminApi";
 import { quotaBalanceText, quotaLevel } from "../../../utils/quota.ts";
-
-interface QuotaRow {
-    id: number;
-    userId: number;
-    username: string;
-    nickname: string;
-    /** 申请人**当前**已用轮数（不是提交那一刻的快照——审核看的是"他现在还剩多少"） */
-    used: number;
-    /** 上限；**0 = 不限额**（别把 0 读成"用完了"） */
-    limit: number;
-    reason?: string | null;
-    /** 0 待处理 / 1 已批准 / 2 已驳回 */
-    status: number;
-    /** 管理员的驳回理由（批准时为 null） */
-    note?: string | null;
-    createdAt: string;
-    handledAt?: string | null;
-}
 
 /** 常见驳回理由预设：点一下填进**可编辑**的文本框，管理员按需改。
  *  只放"一眼能判、与额度这件事对得上"的类型；不放"其他"这种等于没填的项
@@ -52,11 +34,13 @@ const STATUS_TAG: Record<number, { text: string; color: string; tip: string }> =
 }
 
 const QuotaManage = () => {
-    const [rows, setRows] = useState<QuotaRow[]>([]);
-    const [loading, setLoading] = useState(false);
+    const dispatch = useDispatch<AppDispatch>();
     /** 只看待处理 / 全部。判据交给**服务端**（`?status=pending`）而不是本地过滤：
      *  队列是全局的（所有人的申请），本地过滤会先被 `limit(200)` 截一次。 */
     const [onlyPending, setOnlyPending] = useState(true);
+    const quotaQuery = useQuotaRequestsQuery(onlyPending ? 'pending' : 'all');
+    const rows = quotaQuery.data ?? [];
+    const loading = quotaQuery.isFetching;
     /** 驳回弹窗 */
     const [rejecting, setRejecting] = useState<QuotaRow | null>(null);
     const [rejectReason, setRejectReason] = useState('');
@@ -67,27 +51,13 @@ const QuotaManage = () => {
      *  切到"待处理"（可能只有 2 条）会停在一个空页面上。 */
     const [page, setPage] = useState(1);
 
-    /** 静默刷新不显示加载动画或重复错误提示；手动操作保留反馈。 */
-    const load = async (opts?: { silent?: boolean }) => {
-        if (!opts?.silent) setLoading(true);
-        try {
-            const res = await getQuotaRequests(onlyPending ? 'pending' : 'all');
-            // 信封口径：`{code,message,data}`，data 是数组（与本页其它后台列表一致）
-            setRows(Array.isArray(res?.data?.data) ? res.data.data : []);
-        } catch {
-            if (!opts?.silent) message.error('获取额度申请失败');
-        } finally {
-            if (!opts?.silent) setLoading(false);
-        }
+    const load = async () => {
+        await quotaQuery.refetch();
     };
 
     useEffect(() => {
         setPage(1);
-        void load();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [onlyPending]);
-
-    useLiveRefresh(() => load({ silent: true }), { skip: () => !!rejecting || !!approving });
 
     /** 当前页那几条。**只切显示、不改 rows**：上面那个「共 N 条」与页脚的总数都读全量。 */
     const pageRows = useMemo(
@@ -102,13 +72,11 @@ const QuotaManage = () => {
             const res = await reviewQuotaRequest(row.id, approved, reason);
             if (ok(res)) {
                 message.success(res.data.data || '已处理');
-                await load({ silent: true });
+                dispatch(adminApi.util.invalidateTags(['QuotaRequests']));
                 return true;
             }
             message.error(errMsg(res));
-            // 失败也重拉一次：`这条申请已经处理过了` 意味着**别人刚处理过**（agent 或另
-            // 一个窗口），本地那一行已经过期——把它留在屏幕上比拉一次网络糟得多
-            await load({ silent: true });
+            dispatch(adminApi.util.invalidateTags(['QuotaRequests']));
             return false;
         } catch {
             message.error('操作失败');

@@ -39,6 +39,7 @@ async-stream = "0.3"
 jieba-rs = { version = "=0.10.4", default-features = false, features = ["default-dict"] }
 unicode-normalization = "=0.1.26"
 governor = "0.10"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
 sysinfo = { version = "=0.37.2", default-features = false, features = ["system", "disk"] }
 
 [dev-dependencies]

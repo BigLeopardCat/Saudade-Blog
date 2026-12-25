@@ -4,6 +4,21 @@ import { routePage } from "./RoutePage";
 import { AuthRouter } from "../components/AuthRouter.tsx";
 import NotFound from "../components/NotFound";
 import { registerSpaNavigate } from "./spaNavigate.ts";
+import {
+    loadDashboardAlbums,
+    loadDashboardAllCategorize,
+    loadDashboardAllNotes,
+    loadDashboardAllTag,
+    loadDashboardAnalytics,
+    loadDashboardAnnouncement,
+    loadDashboardHome,
+    loadDashboardNewNotes,
+    loadDashboardNotes,
+    loadDashboardSupport,
+    loadDashboardTalks,
+    loadDashboardUserControl,
+    loadDashboardUsers,
+} from "./dashboardPrefetch";
 
 const Login = lazy(() => import("../pages/Login"));
 // A cold 404 must not download the home layout and its media/widgets.
@@ -11,19 +26,19 @@ const App = lazy(() => import("../App.tsx"));
 const ContentHome = lazy(() => import("../frontHome/Content/ContentHome"));
 const Dashboard = lazy(() => import("../pages/Dashboard"));
 const RiverBoard = lazy(() => import("../pages/RiverBoard/index"));
-const Home = lazy(() => import("../pages/Dashboard/Home"));
-const Notes = lazy(() => import("../pages/Dashboard/Notes"));
-const Comments = lazy(() => import("../pages/Dashboard/Talks"));
-const Albums = lazy(() => import("../pages/Dashboard/Albums"));
-const Users = lazy(() => import("../pages/Dashboard/Users"));
-const Support = lazy(() => import("../pages/Support"));
-const Analytics = lazy(() => import("../pages/Dashboard/Analytics"));
-const UserControl = lazy(() => import("../pages/Dashboard/UserControl"));
-const AllNotes = lazy(() => import("../pages/Dashboard/Notes/AllNotes/index"));
-const NewNotes = lazy(() => import("../pages/Dashboard/Notes/NewNotes/index"));
-const AllCategorize = lazy(() => import("../pages/Dashboard/Notes/AllCategorize/index"));
-const AllTag = lazy(() => import("../pages/Dashboard/Notes/AllTag/index"));
-const AnnouncementManagement = lazy(() => import("../pages/Dashboard/Announcement"));
+const Home = lazy(loadDashboardHome);
+const Notes = lazy(loadDashboardNotes);
+const Comments = lazy(loadDashboardTalks);
+const Albums = lazy(loadDashboardAlbums);
+const Users = lazy(loadDashboardUsers);
+const Support = lazy(loadDashboardSupport);
+const Analytics = lazy(loadDashboardAnalytics);
+const UserControl = lazy(loadDashboardUserControl);
+const AllNotes = lazy(loadDashboardAllNotes);
+const NewNotes = lazy(loadDashboardNewNotes);
+const AllCategorize = lazy(loadDashboardAllCategorize);
+const AllTag = lazy(loadDashboardAllTag);
+const AnnouncementManagement = lazy(loadDashboardAnnouncement);
 const AboutMe = lazy(() => import("../frontHome/Content/AboutMe"));
 const Categories = lazy(() => import("../frontHome/Content/Categories"));
 const Talk = lazy(() => import("../frontHome/Content/Talk"));

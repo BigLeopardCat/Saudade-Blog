@@ -40,11 +40,8 @@ export default function AllCategorize() {
 
     const paused = open || deleting !== null || busy;
     const { data: rows = EMPTY_CATEGORIES, isLoading: loading, isError: loadError, refetch } = useCategoriesQuery(undefined, {
-        pollingInterval: paused ? 0 : 20_000,
-        skipPollingIfUnfocused: true,
         refetchOnFocus: !paused,
         refetchOnReconnect: !paused,
-        refetchOnMountOrArgChange: 20,
     });
     useCatalogRefresh(refetch, paused);
     useEffect(() => {

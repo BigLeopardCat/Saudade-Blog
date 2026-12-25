@@ -1,12 +1,9 @@
 import './index.sass'
 import {Space} from "antd";
 import {useSelector} from "react-redux";
-import {useEffect, useState} from "react";
-import {NoteType} from "../../interface/NoteType";
 import dayjs from "dayjs";
 import {renderNoteTags} from "../../apis/TagMethods.tsx";
-import {getNoteFeed} from "../../apis/NoteMethods.tsx";
-import {parseNoteTags} from "../../utils/noteTags";
+import {useRecentNoteFeedQuery} from "../../store/publicContentApi";
 import {useNavigate} from "react-router-dom";
 import {SocialType} from "../../interface/SocialType";
 
@@ -27,25 +24,10 @@ interface ArticleRecordProps {
 }
 const ArticleRecord = ({isDark}: ArticleRecordProps) => {
     const navigate = useNavigate();
-    const [newNotes,setNewNotes] = useState<NoteType[]>([]);
+    const { data: newNotes = [] } = useRecentNoteFeedQuery(20);
     const tagList = useSelector((state: {tags: {tag: unknown[]}}) => state.tags.tag)
     const socialGithub = useSelector((state: {user: {social: SocialType}}) => state.user.social?.socialGithub)
     const githubUser = githubUserOf(socialGithub)
-
-    useEffect(() => {
-        const controller = new AbortController();
-        getNoteFeed({ limit: 20 }, controller.signal)
-            .then((res) => {
-                const raw = res?.data?.data?.items;
-                if (!Array.isArray(raw)) return;
-                setNewNotes(raw.map((item: NoteType & { noteTags?: string | number[] }) => ({
-                    ...item,
-                    noteTags: parseNoteTags(item.noteTags),
-                })));
-            })
-            .catch(() => { /* Keep existing list on cancelled/failed load. */ });
-        return () => controller.abort();
-    }, []);
 
     return <div className={`articleRecord${isDark ? ' is-dark' : ''}`}>
         {githubUser && (

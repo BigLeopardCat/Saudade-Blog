@@ -7,10 +7,9 @@ import './index.sass'
 import '../../../scene.css'
 import './featured.sass'
 import FeaturedArticles from './FeaturedArticles'
-import {getPinnedAnnouncements, type AnnouncementItem} from '../../../apis/AnnouncementMethods'
-import {ANNOUNCEMENT_PUBLISHED_EVENT} from '../../../components/AnnouncementModal/pending'
+import {usePinnedAnnouncementsQuery} from '../../../store/publicContentApi'
 import SocialButton from "../../../components/Buttons/SocialButton";
-import {useCallback, useEffect, useMemo, useRef, useState} from "react";
+import {useEffect, useMemo, useRef, useState} from "react";
 import {hasArticleInvalidation} from "../../../components/UserCenter/agentTurn.ts";
 import {useLiveRefresh} from "../../../utils/liveRefresh.ts";
 import {useSelector} from "react-redux";
@@ -108,30 +107,10 @@ const ContentHome = () => {
     });
     const [feedState, setFeedState] = useState(feed.snapshot);
     const { items: otherArticles, hasMore: hasMoreArticles, loading } = feedState;
-    const [pinnedAnnouncements, setPinnedAnnouncements] = useState<AnnouncementItem[]>([])
-    const [pinError, setPinError] = useState(false)
-    const pinRequest = useRef<AbortController | null>(null)
-    const loadPins = useCallback(async () => {
-        pinRequest.current?.abort()
-        const controller = new AbortController()
-        pinRequest.current = controller
-        try {
-            const {data} = await getPinnedAnnouncements(controller.signal)
-            if (controller.signal.aborted) return
-            if (data.code !== 200 || !Array.isArray(data.data)) throw new Error('pin read failed')
-            setPinnedAnnouncements(data.data)
-            setPinError(false)
-        } catch {
-            if (!controller.signal.aborted) setPinError(true)
-        }
-    }, [])
-    useEffect(() => {
-        void loadPins()
-        const refresh = () => { void loadPins() }
-        window.addEventListener(ANNOUNCEMENT_PUBLISHED_EVENT, refresh)
-        return () => {pinRequest.current?.abort(); window.removeEventListener(ANNOUNCEMENT_PUBLISHED_EVENT, refresh)}
-    }, [loadPins])
-    useLiveRefresh(loadPins, {poll: false})
+    const pinsQuery = usePinnedAnnouncementsQuery()
+    const pinnedAnnouncements = pinsQuery.data ?? []
+    const pinError = pinsQuery.isError && pinsQuery.data === undefined
+    const loadPins = () => { void pinsQuery.refetch() }
     const [topArticles,setTopArticles] = useState<NoteType[]>(cachedTopArticles);
     useEffect(() => {
         const unsubscribe = feed.subscribe(setFeedState);

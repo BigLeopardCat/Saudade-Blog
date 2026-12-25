@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DASHBOARD_NAV_ITEMS } from '../../src/pages/Dashboard/navItems';
 import ArticleRecord from '../../src/components/articleRecord';
+import { catalogApi } from '../../src/store/catalogApi';
 import {
     clearArticleCache,
     evictCachedArticle,
@@ -73,7 +74,9 @@ describe('ArticleRecord bounded feed loader & layout render', () => {
             reducer: {
                 tags: () => ({ tag: [] }),
                 user: () => ({ social: { socialGithub: '' } }),
+                [catalogApi.reducerPath]: catalogApi.reducer,
             },
+            middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(catalogApi.middleware),
         });
 
         render(

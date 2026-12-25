@@ -30,11 +30,8 @@ export default function AllTag() {
     const [deleteOpen, setDeleteOpen] = useState(false);
     const busyRef = useRef(false);
     const { data: tree, isLoading: loading, isError: loadError, refetch } = useTagsQuery(undefined, {
-        pollingInterval: busy ? 0 : 20_000,
-        skipPollingIfUnfocused: true,
         refetchOnFocus: !busy,
         refetchOnReconnect: !busy,
-        refetchOnMountOrArgChange: 20,
     });
     useCatalogRefresh(refetch, busy);
     const data = useMemo(() => nodesFrom(tree || []), [tree]);

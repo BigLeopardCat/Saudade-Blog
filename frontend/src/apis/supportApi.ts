@@ -45,8 +45,7 @@ export interface SupportApiError {
 
 export interface SupportReadArg {
     path: string;
-    token: string | null;
-    revision: number;
+    ownerUserId: number | null;
 }
 
 export interface SupportWriteArg {
@@ -105,12 +104,15 @@ export const supportApi = createApi({
     reducerPath: 'supportApi',
     baseQuery: fakeBaseQuery<SupportApiError>(),
     tagTypes: ['Support'],
-    keepUnusedDataFor: 30,
+    keepUnusedDataFor: 180,
     refetchOnFocus: true,
     refetchOnReconnect: true,
     endpoints: build => ({
         read: build.query<unknown, SupportReadArg>({
-            queryFn: ({path, token}, {signal}) => supportRequest<unknown>(path, token, {signal}),
+            queryFn: ({path, ownerUserId}, {signal}) => {
+                const token = ownerUserId !== null ? getLiveAuthToken() : null;
+                return supportRequest<unknown>(path, token, {signal});
+            },
             providesTags: ['Support'],
         }),
         write: build.mutation<Ticket, SupportWriteArg>({

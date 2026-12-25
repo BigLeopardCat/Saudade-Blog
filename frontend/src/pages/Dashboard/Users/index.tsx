@@ -28,11 +28,22 @@ import { UserModals } from './UserModals.tsx';
 // The initial tab accepts review/comment/quota deep links; account filters stay above the scroll area.
 
 const Users = () => {
-    const [searchParams] = useSearchParams()
+    const [searchParams, setSearchParams] = useSearchParams()
     const [tab, setTab] = useState(() => {
         const t = searchParams.get('tab')
         return t === 'review' || t === 'comment' || t === 'quota' ? t : 'accounts'
     })
+    const handleTabChange = (next: string) => {
+        setTab(next)
+        if (typeof setSearchParams === 'function') {
+            setSearchParams((prev) => {
+                const updated = new URLSearchParams(prev)
+                if (next === 'accounts') updated.delete('tab')
+                else updated.set('tab', next)
+                return updated
+            }, { replace: true })
+        }
+    }
 
     const { users: cachedUsers, failed: usersFailed } = useTempUsers(tab === 'accounts')
     /** 给下面那几处渲染用的数组形态。`null`（还没成功读到过）不能塌成 `[]`——
@@ -581,7 +592,7 @@ const Users = () => {
 
     return (
         <div className="users-page">
-            <Tabs activeKey={tab} onChange={setTab} items={items} />
+            <Tabs activeKey={tab} onChange={handleTabChange} items={items} />
         </div>
     );
 };

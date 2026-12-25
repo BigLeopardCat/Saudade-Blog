@@ -45,7 +45,7 @@ export const privateApi = createApi({
     reducerPath: 'privateApi',
     baseQuery: fakeBaseQuery<PrivateApiError>(),
     tagTypes: ['Favorites', 'FavoriteState', 'Unread'],
-    keepUnusedDataFor: 60,
+    keepUnusedDataFor: 300,
     refetchOnFocus: true,
     refetchOnReconnect: true,
     endpoints: build => ({

@@ -2,9 +2,10 @@ import {createApi, fetchBaseQuery, type FetchArgs, type BaseQueryFn} from '@redu
 import {runtimeBaseURL} from '../utils/runtimeApi'
 import getToken from './getToken'
 import {clearAuthToken} from '../utils/authSession'
+import type {R2Usage} from '../interface/Setting'
 
 export interface GalleryImage {
-  imageKey:number; imageUrl:string; displayName:string|null; description:string;
+  imageKey:number; imageUrl:string; thumbUrl?:string; displayName:string|null; description:string;
   folderId:number; isFavorite:boolean; version:string; storage?:StorageKind; storagePath?:string
 }
 export interface GalleryFolder {id:number; parentId:number; name:string; imageCount:number}
@@ -45,19 +46,23 @@ const baseQuery:BaseQueryFn<string|FetchArgs,unknown,{status:string|number;error
 }
 
 export const galleryApi=createApi({
-  reducerPath:'galleryApi',baseQuery,tagTypes:['Images','Folders','GenerationJobs','Transfers'],keepUnusedDataFor:60,
+  reducerPath:'galleryApi',baseQuery,tagTypes:['Images','Folders','GenerationJobs','Transfers','R2Usage'],keepUnusedDataFor:300,
   endpoints:builder=>({
     images:builder.infiniteQuery<GalleryPage,GalleryFilters,number|undefined>({
       infiniteQueryOptions:{initialPageParam:undefined,getNextPageParam:page=>page.nextCursor??undefined},
       query:({queryArg,pageParam})=>({url:'/api/protect/gallery/images',params:{...queryArg,before:pageParam,limit:30}}),
       providesTags:['Images'],
     }),
+    r2Usage:builder.query<R2Usage,void>({
+      query:()=>'/api/protect/images/r2',
+      providesTags:['R2Usage'],
+    }),
     transfers:builder.query<GalleryTransferJob[],void>({query:()=>'/api/protect/gallery/transfers',providesTags:['Transfers']}),
     prepareTransfer:builder.mutation<GalleryTransferPreview,GalleryTransferIntent>({
       query:body=>({url:'/api/protect/gallery/transfers/prepare',method:'POST',body}),
     }),
     changeTransfer:builder.mutation<GalleryTransferJob,Pick<GalleryTransferPreview,'version'|'expiresAt'|'intent'>>({
-      query:body=>({url:'/api/protect/gallery/transfers',method:'POST',body}),invalidatesTags:['Transfers'],
+      query:body=>({url:'/api/protect/gallery/transfers',method:'POST',body}),invalidatesTags:['Transfers','R2Usage'],
     }),
     folders:builder.query<GalleryFolder[],void>({query:()=>'/api/protect/gallery/folders',providesTags:['Folders']}),
     updateImage:builder.mutation<{changed:boolean;state:GalleryImage},{id:number;version:string;patch:GalleryPatch}>({
@@ -69,7 +74,7 @@ export const galleryApi=createApi({
     }),
     changeImages:builder.mutation<GalleryImageActionResult,Pick<GalleryImageActionPreview,'version'|'expiresAt'|'intent'>>({
       query:body=>({url:'/api/protect/gallery/image-actions',method:'POST',body}),
-      invalidatesTags:result=>result?.action==='delete'?['Images','Folders','GenerationJobs']:['Images','Folders'],
+      invalidatesTags:result=>result?.action==='delete'?['Images','Folders','GenerationJobs','R2Usage']:['Images','Folders'],
     }),
     createFolder:builder.mutation<GalleryFolder,{parentId:number;name:string}>({
       query:body=>({url:'/api/protect/gallery/folders',method:'POST',body}),invalidatesTags:['Folders'],

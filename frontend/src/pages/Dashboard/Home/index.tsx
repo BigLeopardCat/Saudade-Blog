@@ -15,9 +15,11 @@ import ArticleAnalytics from "../../../components/articleAnalytics";
 import Typed from 'typed.js';
 import { useViewerProfile } from '../../../components/UserCenter/identity';
 import MainContext from "../../../components/conText.tsx";
-import {useSelector} from "react-redux";
+import {useSelector, useDispatch} from "react-redux";
+import type {AppDispatch} from "../../../store";
 import UserState from "../../../interface/UserState";
 import {getTodos, saveTodos, ok, errMsg} from "../../../apis/DashboardMethods.tsx";
+import {adminApi, useTodosQuery} from "../../../apis/adminApi";
 import {useNavigate} from "react-router-dom";
 import type {DashboardTodo} from "../../../interface/DashboardType";
 import {useUnread} from "../../../components/UserCenter/unread";
@@ -56,10 +58,18 @@ const Home = () => {
     const avatar = useViewerProfile().avatar;
     const signature = useSelector((state: { user: UserState }) => state.user.talk || '').trim();
     const [listTitle, setListTitle] = useState(() => localStorage.getItem('dashboard_list_title') || '开发进度');
-    const [todos, setTodos] = useState<Todo[]>([]);
-    const [loaded, setLoaded] = useState(false);
+    const dispatch = useDispatch<AppDispatch>();
+    const todosQuery = useTodosQuery();
+    const initialRows = useMemo<Todo[]>(() => (todosQuery.data ?? []).map((r, i) => ({
+        id: i + 1,
+        text: r.text,
+        done: !!r.done,
+        date: r.date || undefined,
+    })), [todosQuery.data]);
+    const [todos, setTodos] = useState<Todo[]>(() => initialRows);
+    const [loaded, setLoaded] = useState(() => todosQuery.data !== undefined);
     const [loadErr, setLoadErr] = useState('');
-    const lastSaved = useRef('');
+    const lastSaved = useRef(todosQuery.data !== undefined ? JSON.stringify(toPayload(initialRows)) : '');
     const [pendingDate, setPendingDate] = useState<string | null>(null);
     const [draft, setDraft] = useState('');
     const [focusId, setFocusId] = useState<number | null>(null);   // 刚新增的空行，挂载后自动聚焦
@@ -74,25 +84,56 @@ const Home = () => {
     const todosRef = useRef<Todo[]>(todos);
     todosRef.current = todos;
     const pendingReload = useRef(false);
-    const loadTodos = useCallback(async () => {
-        setLoadErr('');
-        const res = await getTodos();
-        if (!ok(res)) {
-            setLoadErr(errMsg(res, '待办没能读出来'));
+
+    useEffect(() => {
+        if (todosQuery.data === undefined) {
+            if (todosQuery.isError && !loaded) {
+                const msg =
+                    todosQuery.error &&
+                    'message' in todosQuery.error &&
+                    typeof todosQuery.error.message === 'string'
+                        ? todosQuery.error.message
+                        : '待办没能读出来';
+                setLoadErr(msg);
+            }
             return;
         }
-        const rows: Todo[] = (res.data?.data ?? []).map((r, i) => ({
-            id: i + 1,                       // 本地行号只是 React 的 key，不发给服务端
-            text: r.text,
-            done: !!r.done,
-            date: r.date || undefined,
-        }));
-        lastSaved.current = JSON.stringify(toPayload(rows));
-        setTodos(rows);
-        setLoaded(true);
-    }, []);
+        setLoadErr('');
+        const serverPayload = JSON.stringify(toPayload(initialRows));
+        if (!loaded) {
+            lastSaved.current = serverPayload;
+            setTodos(initialRows);
+            setLoaded(true);
+            return;
+        }
+        if (JSON.stringify(toPayload(todosRef.current)) === lastSaved.current) {
+            if (serverPayload !== lastSaved.current) {
+                lastSaved.current = serverPayload;
+                setTodos(initialRows);
+            }
+        } else {
+            pendingReload.current = true;
+        }
+    }, [todosQuery.data, todosQuery.isError, todosQuery.error, initialRows, loaded]);
 
-    useEffect(() => { void loadTodos(); }, [loadTodos]);
+    const loadTodos = useCallback(async () => {
+        setLoadErr('');
+        try {
+            const rowsData = await todosQuery.refetch().unwrap();
+            const rows: Todo[] = rowsData.map((r, i) => ({
+                id: i + 1,
+                text: r.text,
+                done: !!r.done,
+                date: r.date || undefined,
+            }));
+            lastSaved.current = JSON.stringify(toPayload(rows));
+            setTodos(rows);
+            setLoaded(true);
+        } catch {
+            setLoadErr('待办没能读出来');
+        }
+    }, [todosQuery]);
+
     useEffect(() => {
         const onTurnDone = () => {
             if (JSON.stringify(toPayload(todosRef.current)) !== lastSaved.current) {
@@ -131,11 +172,14 @@ const Home = () => {
                 }
             }
             const res = await saveTodos(rows);
-            if (ok(res)) lastSaved.current = payload;
+            if (ok(res)) {
+                lastSaved.current = payload;
+                dispatch(adminApi.util.invalidateTags(['Todos']));
+            }
             else message.error(errMsg(res, '待办没保存上'));
         }, 600);
         return () => clearTimeout(timer);
-    }, [todos, loaded, loadTodos]);
+    }, [todos, loaded, loadTodos, dispatch]);
 
     useEffect(() => {
         localStorage.setItem('dashboard_list_title', listTitle);

@@ -4,15 +4,17 @@ use crate::utils::{
     image_ext_ok, sniff_image_ext, upload_dir, ApiResponse, ALLOWED_IMAGE_EXTS_TEXT,
 };
 use axum::{
-    extract::{Multipart, State},
+    extract::{Multipart, Query, State},
     Json,
 };
 use sea_orm::{ConnectionTrait, DatabaseBackend, DbErr, Statement};
 use sha2::{Digest, Sha256};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
+use std::time::{Duration, Instant};
 use tokio::fs;
 use tokio::io::AsyncWriteExt;
+use tokio::sync::RwLock;
 
 pub const IMAGE_MAX_BYTES: usize = 20 * 1024 * 1024;
 
@@ -137,6 +139,28 @@ fn normalize_file_name(raw: &str, sniffed: &str) -> String {
 // Quota listing and PUT share a process-local critical section.
 pub(crate) static R2_UPLOAD_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+const R2_USAGE_CACHE_TTL: Duration = Duration::from_secs(60);
+
+struct CachedR2Bytes {
+    bucket: String,
+    prefix: String,
+    used_bytes: u64,
+    fetched_at: Instant,
+}
+
+static R2_USAGE_CACHE: LazyLock<RwLock<Option<CachedR2Bytes>>> =
+    LazyLock::new(|| RwLock::new(None));
+
+pub(crate) async fn invalidate_r2_usage_cache() {
+    *R2_USAGE_CACHE.write().await = None;
+}
+
+#[derive(Default, serde::Deserialize)]
+pub struct R2UsageQuery {
+    #[serde(default)]
+    pub refresh: Option<u8>,
+}
+
 /// 字节换算为面板使用的 GiB。
 fn gib(bytes: u64) -> f64 {
     bytes as f64 / (1024.0 * 1024.0 * 1024.0)
@@ -211,6 +235,7 @@ async fn try_r2_upload(
         return Some(ApiResponse::error("R2 上传未完成，请稍后重试"));
     }
     let registered=register(state, &url, named.then_some(name)).await;
+    invalidate_r2_usage_cache().await;
     if let Err(error) = &registered {
         // A failed commit response is ambiguous; never delete a possibly registered object.
         tracing::error!(storage_key = %key, "uploaded image registration failed: {error}");
@@ -354,7 +379,11 @@ pub struct R2Usage {
     pub list_error: Option<String>,
 }
 
-pub async fn r2_usage(State(state): State<Arc<AppState>>) -> Json<ApiResponse<R2Usage>> {
+pub async fn r2_usage(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<R2UsageQuery>,
+) -> Json<ApiResponse<R2Usage>> {
+    let force_refresh = query.refresh.unwrap_or(0) != 0;
     let cfg = match r2::load_config(&state.db).await {
         Ok(config) => config,
         Err(error) => {
@@ -374,10 +403,38 @@ pub async fn r2_usage(State(state): State<Arc<AppState>>) -> Json<ApiResponse<R2
                         .to_string(),
                 )
             }
-            Some(c) => match r2::list_used_bytes(c, &cfg.bucket, &cfg.prefix).await {
-                Ok(v) => used_bytes = v,
-                Err(e) => list_error = Some(e),
-            },
+            Some(c) => {
+                let cached = if force_refresh {
+                    None
+                } else {
+                    R2_USAGE_CACHE
+                        .read()
+                        .await
+                        .as_ref()
+                        .filter(|entry| {
+                            entry.bucket == cfg.bucket
+                                && entry.prefix == cfg.prefix
+                                && entry.fetched_at.elapsed() < R2_USAGE_CACHE_TTL
+                        })
+                        .map(|entry| entry.used_bytes)
+                };
+                if let Some(v) = cached {
+                    used_bytes = v;
+                } else {
+                    match r2::list_used_bytes(c, &cfg.bucket, &cfg.prefix).await {
+                        Ok(v) => {
+                            used_bytes = v;
+                            *R2_USAGE_CACHE.write().await = Some(CachedR2Bytes {
+                                bucket: cfg.bucket.clone(),
+                                prefix: cfg.prefix.clone(),
+                                used_bytes: v,
+                                fetched_at: Instant::now(),
+                            });
+                        }
+                        Err(e) => list_error = Some(e),
+                    }
+                }
+            }
         }
     } else if !cfg.enabled {
         list_error = Some("R2 图床未启用（面板里关着开关）".to_string());
@@ -574,7 +631,7 @@ mod tests {
         .expect("configuration failure must not fall through to local storage");
         assert_ne!(response.code, 200);
         assert!(response.data.is_empty());
-        let Json(usage) = r2_usage(State(state(database()))).await;
+        let Json(usage) = r2_usage(State(state(database())), Query(R2UsageQuery::default())).await;
         assert_ne!(usage.code, 200);
     }
 

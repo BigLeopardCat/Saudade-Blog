@@ -1,5 +1,7 @@
 import { render, screen } from '@testing-library/react';
+import { Provider } from 'react-redux';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import store from '../../src/store';
 import SearchButton from '../../src/components/Buttons/SearchButton';
 import Comments from '../../src/pages/Dashboard/Talks';
 
@@ -51,7 +53,7 @@ describe('Dashboard Talks (/dashboard/comments) & SearchButton', () => {
     });
 
     it('renders /dashboard/comments Talks page and loads talk cards without crashing', async () => {
-        render(<Comments />);
+        render(<Provider store={store}><Comments /></Provider>);
         expect(await screen.findByText('第一条说说')).toBeTruthy();
         expect(screen.getByText('测试正文内容')).toBeTruthy();
     });

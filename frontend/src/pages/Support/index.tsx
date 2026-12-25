@@ -3,7 +3,8 @@ import {Link} from 'react-router-dom';
 import SeoHelmet from '../../components/SeoHelmet';
 import {t, useLocale} from '../../i18n';
 import {useAuthToken} from '../../utils/useAuthToken';
-import {useRead, useWrite, type Action, type CaseKind, type Detail, type Entry, type Page, type Status, type Ticket, type Topic} from './api';
+import {useSupportTopicsQuery} from '../../store/publicContentApi';
+import {useRead, useWrite, type Action, type CaseKind, type Detail, type Entry, type Page, type Status, type Ticket} from './api';
 import './support.css';
 
 const states: Record<Status, string> = {waiting_staff: '待客服回复', waiting_user: '待用户回复', resolved: '已解决'};
@@ -118,8 +119,15 @@ interface DraftPreset {
 
 function Knowledge({canApply, onApplyCategory}: {canApply: boolean; onApplyCategory?: (preset: DraftPreset) => void}) {
     const [filter, setFilter] = useState('');
-    const [revision, refresh] = useState(0);
-    const topics = useRead<Topic[]>('/api/public/support/topics', null, revision);
+    const topicsQuery = useSupportTopicsQuery();
+    const topics = topicsQuery.isFetching && topicsQuery.data === undefined && !topicsQuery.isError
+        ? undefined
+        : {
+            data: topicsQuery.data,
+            error: topicsQuery.isError
+                ? (topicsQuery.error && 'message' in topicsQuery.error ? topicsQuery.error.message : '常见问题暂不可用')
+                : undefined,
+        };
     const matches = topics?.data?.filter(topic => {
         const needle = filter.trim().toLowerCase();
         if (!needle) return true;
@@ -147,7 +155,7 @@ function Knowledge({canApply, onApplyCategory}: {canApply: boolean; onApplyCateg
                 />
                 {filter && <button type="button" onClick={() => setFilter('')}>{t('清空')}</button>}
             </div>
-            {topics?.error && <p role="alert" className="support-alert">{t(topics.error)} <button onClick={() => refresh(r => r + 1)}>{t('重试')}</button></p>}
+            {topics?.error && <p role="alert" className="support-alert">{t(topics.error)} <button onClick={() => { void topicsQuery.refetch(); }}>{t('重试')}</button></p>}
             {!topics && <p role="status" className="support-muted">{t('加载中')}</p>}
             <div className="support-faq-cards">
                 {matches?.map(topic => (

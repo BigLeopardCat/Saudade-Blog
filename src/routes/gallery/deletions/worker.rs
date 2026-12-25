@@ -68,7 +68,7 @@ pub(super) async fn remove(db: &DatabaseConnection, job: &Job) -> Result<(), &'s
             {
                 return Err("target_changed");
             }
-            r2::delete_object(
+            let deleted = r2::delete_object(
                 &creds,
                 job.storage_bucket
                     .as_deref()
@@ -76,7 +76,11 @@ pub(super) async fn remove(db: &DatabaseConnection, job: &Job) -> Result<(), &'s
                 &job.storage_key,
             )
             .await
-            .map_err(|_| "storage_delete")
+            .map_err(|_| "storage_delete");
+            if deleted.is_ok() {
+                crate::routes::upload::invalidate_r2_usage_cache().await;
+            }
+            deleted
         }
         _ => Err("storage_kind"),
     }

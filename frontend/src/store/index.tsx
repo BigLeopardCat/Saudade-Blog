@@ -9,10 +9,15 @@ import {
     hasCatalogMutation,
     hasFavoriteMutation,
     hasGalleryMutation,
+    isConfirmationAttempt,
 } from '../components/UserCenter/agentTurn';
+import { ANNOUNCEMENT_PUBLISHED_EVENT } from '../components/AnnouncementModal/pending';
 import { catalogApi } from './catalogApi';
 import {galleryApi} from '../apis/galleryApi';
 import {privateApi, FAVORITES_CHANGED_EVENT, UNREAD_CHANGED_EVENT} from '../apis/privateApi';
+import {adminApi} from '../apis/adminApi';
+import {adminNotesApi} from '../apis/adminNotesApi';
+import {commentAdminApi} from '../apis/commentAdminApi';
 import {supportApi} from '../apis/supportApi';
 
 const store = configureStore({
@@ -42,14 +47,26 @@ window.addEventListener(AGENT_TURN_DONE_EVENT, event => {
     store.dispatch(supportApi.util.invalidateTags(['Support']));
     }, 3500);
     if (hasCatalogMutation(event)) {
-        store.dispatch(catalogApi.util.invalidateTags(['Search']));
+        store.dispatch(catalogApi.util.invalidateTags(['Search', 'Announcements']));
     }
     if (hasGalleryMutation(event)) {
-        store.dispatch(galleryApi.util.invalidateTags(['Images','Folders','Transfers']));
+        store.dispatch(galleryApi.util.invalidateTags(['Images','Folders','Transfers','R2Usage']));
     }
     if (hasFavoriteMutation(event)) {
         store.dispatch(privateApi.util.invalidateTags(['Favorites','FavoriteState']));
     }
+    if (isConfirmationAttempt(event)) {
+        store.dispatch(adminApi.util.invalidateTags([
+            'Todos', 'AdminTalks', 'AdminAnnouncements', 'WebSettings', 'AdminBoard', 'QuotaRequests', 'Stats',
+        ]));
+        store.dispatch(adminNotesApi.util.invalidateTags(['AdminNotes', 'AdminNoteCount']));
+        store.dispatch(commentAdminApi.util.invalidateTags(['Comments']));
+    }
+});
+
+window.addEventListener(ANNOUNCEMENT_PUBLISHED_EVENT, () => {
+    store.dispatch(catalogApi.util.invalidateTags(['Announcements']));
+    store.dispatch(adminApi.util.invalidateTags(['AdminAnnouncements']));
 });
 
 window.addEventListener(FAVORITES_CHANGED_EVENT, () => {

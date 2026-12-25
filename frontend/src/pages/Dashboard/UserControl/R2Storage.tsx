@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react'
+import { useDispatch } from 'react-redux'
 import { Alert, Button, Input, InputNumber, Progress, Space, Switch, message } from 'antd'
+import type { AppDispatch } from '../../../store'
 import http from '../../../apis/axios.tsx'
 import { getR2Usage } from '../../../apis/ImageMethods.tsx'
+import { galleryApi } from '../../../apis/galleryApi'
+import { adminApi, useWebSettingsQuery } from '../../../apis/adminApi'
 import type { R2Usage } from '../../../interface/Setting.d'
 import { DEFAULT_QUOTA_GB, usagePercent, usageText } from '../../../utils/r2Quota'
 
@@ -24,56 +28,44 @@ const EMPTY: R2Form = {
 };
 
 const R2Storage = () => {
+    const dispatch = useDispatch<AppDispatch>();
+    const settingsQuery = useWebSettingsQuery();
+    const r2Query = galleryApi.useR2UsageQuery();
     const [form, setForm] = useState<R2Form>(EMPTY);
-    const [usage, setUsage] = useState<R2Usage | null>(null);
     const [saving, setSaving] = useState(false);
+    const [refreshing, setRefreshing] = useState(false);
+    const usage: R2Usage | null = r2Query.data ?? null;
 
-    /** 拉一次用量读数。**失败不清空已有读数**（清空会让条子跳回"读取中"，下一次成功
-     *  又跳回来——用旧值比用空白诚实，`listError` 会说明它只是暂不可信）。 */
-    const loadUsage = async (opts?: { silent?: boolean }) => {
+    useEffect(() => {
+        const d = settingsQuery.data;
+        if (!d) return;
+        setForm({
+            enabled: !!d.r2ImageEnabled,
+            bucket: typeof d.r2ImageBucket === 'string' ? d.r2ImageBucket : '',
+            prefix: typeof d.r2ImagePrefix === 'string' ? d.r2ImagePrefix : '',
+            publicBase: typeof d.r2ImagePublicBase === 'string' ? d.r2ImagePublicBase : '',
+            quotaGB: typeof d.r2ImageQuotaGB === 'number' && d.r2ImageQuotaGB > 0
+                ? d.r2ImageQuotaGB
+                : DEFAULT_QUOTA_GB,
+        });
+    }, [settingsQuery.data]);
+
+    const loadUsage = async (opts?: { silent?: boolean; refresh?: boolean }) => {
+        setRefreshing(true);
         try {
-            const res = await getR2Usage();
+            const res = await getR2Usage({ refresh: opts?.refresh });
             if (res.data?.code === 200) {
-                setUsage(res.data.data);
+                dispatch(galleryApi.util.upsertQueryData('r2Usage', undefined, res.data.data as R2Usage));
             } else if (!opts?.silent) {
                 message.error(res.data?.message || '读取 R2 用量失败');
             }
         } catch {
             if (!opts?.silent) message.error('读取 R2 用量失败');
+        } finally {
+            setRefreshing(false);
         }
     };
 
-    /** 拉服务端存着的那五个键。配额不是正数/不是数字时按默认 9.5 显示 —— 与
-     *  `r2::parse_config` 的回落口径一致（那一侧遇到同样的值也是按 9.5 生效的）。 */
-    const loadForm = async () => {
-        try {
-            const res = await http.get('/api/protected/websetting');
-            const d = res?.data?.data;
-            if (!d) return;
-            setForm({
-                enabled: !!d.r2ImageEnabled,
-                bucket: d.r2ImageBucket || '',
-                prefix: d.r2ImagePrefix || '',
-                publicBase: d.r2ImagePublicBase || '',
-                quotaGB: typeof d.r2ImageQuotaGB === 'number' && d.r2ImageQuotaGB > 0
-                    ? d.r2ImageQuotaGB
-                    : DEFAULT_QUOTA_GB,
-            });
-        } catch {
-            message.error('读取 R2 设置失败');
-        }
-    };
-
-    // 只跑一次（本页其余页签同形）：两个 load 都自带错误提示，放别的依赖只会让它在
-    // 打字时反复重拉。⚠️ 这里**不加 `eslint-disable`** —— 本仓没开 `exhaustive-deps`，
-    // 写了反而是一条"多余的 disable"，而那条 lint 错误就是 CI 的质量闸（会红）。
-    useEffect(() => {
-        loadForm();
-        loadUsage({ silent: true });
-    }, []);
-
-    /** 保存：**只提交这五个键**。接口语义是"只写请求里带了的那些"，顺手带上别的字段
-     *  就会连带改写它们（本页其它页签同理）。业务码 200 才算成功。 */
     const save = async () => {
         if (form.quotaGB === null || !(form.quotaGB > 0)) {
             message.error('配额要填一个大于 0 的数字（单位 GB）');
@@ -90,8 +82,8 @@ const R2Storage = () => {
             });
             if (res.data?.code === 200) {
                 message.success('图库存储设置已保存');
-                await loadForm();
-                await loadUsage({ silent: true });
+                dispatch(adminApi.util.invalidateTags(['WebSettings']));
+                dispatch(galleryApi.util.invalidateTags(['R2Usage']));
             } else {
                 // 域名格式不对、配额不是正数时后端会整笔拒绝（`update_web_info`）——
                 // 原因必须原样显示，否则用户只会看到"保存了但没生效"
@@ -115,7 +107,7 @@ const R2Storage = () => {
             <div style={{ marginBottom: 4 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
                     <span style={{ fontSize: 13, color: text.ok ? 'inherit' : '#999' }}>{text.text}</span>
-                    <Button size="small" onClick={() => loadUsage()}>刷新用量</Button>
+                    <Button size="small" loading={refreshing} onClick={() => { void loadUsage({ refresh: true }); }}>刷新用量</Button>
                 </div>
                 <Progress
                     percent={pct === null ? 0 : pct}

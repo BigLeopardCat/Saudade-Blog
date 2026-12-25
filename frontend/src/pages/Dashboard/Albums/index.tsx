@@ -5,12 +5,11 @@ import {useDispatch} from 'react-redux'
 import {Alert, Breadcrumb, Button, Card, Checkbox, Empty, Input, Modal, Segmented, Space, Spin, Upload, message} from 'antd'
 import type {UploadProps, UploadFile} from 'antd'
 import {AppstoreOutlined, FolderAddOutlined, InboxOutlined, StarFilled, UnorderedListOutlined} from '@ant-design/icons'
-import {useNavigate} from 'react-router-dom'
+import {useNavigate, useSearchParams} from 'react-router-dom'
 import type {AppDispatch} from '../../../store'
 import {galleryApi, galleryError, GALLERY_ACTION_LIMIT, type GalleryFolder, type StorageKind, type GalleryImage} from '../../../apis/galleryApi'
-import {getR2Usage, uploadImages, type UploadTarget} from '../../../apis/ImageMethods'
+import {uploadImages, type UploadTarget} from '../../../apis/ImageMethods'
 import ImageCompression from '../../../apis/ImageCompression'
-import type {R2Usage} from '../../../interface/Setting'
 import {uploadBlocked, usagePercent} from '../../../utils/r2Quota'
 import {assetDisplayName} from '../../../utils/assetName'
 import ImageDetail from './ImageDetail'
@@ -24,11 +23,43 @@ export default function Albums() {
   const [generation,setGeneration]=useState(false)
   const dispatch=useDispatch<AppDispatch>()
   const navigate=useNavigate()
-  const [folderId,setFolderId]=useState<number|undefined>()
-  const [search,setSearch]=useState('')
-  const [storage,setStorage]=useState<StorageKind|undefined>()
+  const [searchParams,setSearchParams]=useSearchParams()
+  const folderId = useMemo(() => {
+    const raw = searchParams.get('folder')
+    if (raw === null || raw === '') return undefined
+    const parsed = Number(raw)
+    return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined
+  }, [searchParams])
+  const search = searchParams.get('q') ?? ''
+  const storage = useMemo<StorageKind | undefined>(() => {
+    const raw = searchParams.get('storage')
+    return raw === 'local' || raw === 'r2' ? raw : undefined
+  }, [searchParams])
+  const favorite = searchParams.get('fav') === '1'
+  const updateFilter = (patch: {folderId?: number | null; search?: string; storage?: StorageKind | null; favorite?: boolean}) => {
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev)
+      if ('folderId' in patch) {
+        if (patch.folderId === null || patch.folderId === undefined) next.delete('folder')
+        else next.set('folder', String(patch.folderId))
+      }
+      if ('search' in patch) {
+        const trimmed = (patch.search ?? '').trim()
+        if (trimmed) next.set('q', trimmed)
+        else next.delete('q')
+      }
+      if ('storage' in patch) {
+        if (patch.storage) next.set('storage', patch.storage)
+        else next.delete('storage')
+      }
+      if ('favorite' in patch) {
+        if (patch.favorite) next.set('fav', '1')
+        else next.delete('fav')
+      }
+      return next
+    }, {replace: true})
+  }
   const [copyItems,setCopyItems]=useState<GalleryImage[]>([])
-  const [favorite,setFavorite]=useState(false)
   const [view,setView]=useState<'grid'|'list'>(()=>{
     try {return localStorage.getItem('albumViewMode')==='list'?'list':'grid'} catch {return 'grid'}
   })
@@ -42,7 +73,8 @@ export default function Albums() {
   const [folderName,setFolderName]=useState('')
   const [uploadTarget,setUploadTarget]=useState<UploadTarget|null>(null)
   const [uploadedFiles,setUploadedFiles]=useState<UploadFile[]>([])
-  const [r2,setR2]=useState<R2Usage|null>(null)
+  const r2Query=galleryApi.useR2UsageQuery()
+  const r2=r2Query.data??null
   const query=galleryApi.useImagesInfiniteQuery({folderId,search:search||undefined,favorite:favorite||undefined,storage})
   const {currentData,hasNextPage,isFetching,isError,fetchNextPage}=query
   const paginationSentinel=useRef<HTMLDivElement>(null)
@@ -85,8 +117,6 @@ export default function Albums() {
     window.addEventListener('resize',observe)
     return ()=>{active=false;observer?.disconnect();window.removeEventListener('resize',observe)}
   },[currentData,hasNextPage,isFetching,isError,fetchNextPage,queryKey])
-  const loadR2=()=>getR2Usage().then(res=>{if(res.data?.code===200)setR2(res.data.data)}).catch(()=>{})
-  useEffect(()=>{void loadR2()},[])
   const blocked=uploadBlocked(r2)
   const canUploadR2=!!r2?.configured&&!blocked.blocked
   const chooseView=(value:'grid'|'list')=>{
@@ -95,7 +125,7 @@ export default function Albums() {
   const toggle=(id:number,checked:boolean)=>setSelected(before=>{
     const next=new Set(before);if(checked)next.add(id);else next.delete(id);return next
   })
-  const chooseFolder=(id:number|undefined)=>{setSelected(new Set());setFolderId(id)}
+  const chooseFolder=(id:number|undefined)=>{setSelected(new Set());updateFilter({folderId:id??null})}
   const beginAction=(action:'move'|'copy'|'delete')=>{
     const items=images.filter(image=>selected.has(image.imageKey))
     if(items.length!==selected.size){void message.warning('所选图片已变化，请重新选择');return}
@@ -130,8 +160,7 @@ export default function Albums() {
           await updateImage({id:image.imageKey,version:image.version,patch:{
             ...(folderId!==undefined?{folderId}:{}),...(favorite?{isFavorite:true}:{})}}).unwrap()
         }
-        req.onSuccess?.(response.data);dispatch(galleryApi.util.invalidateTags(['Images','Folders']))
-        void loadR2()
+        req.onSuccess?.(response.data);dispatch(galleryApi.util.invalidateTags(['Images','Folders','R2Usage']))
       } catch(error){req.onError?.(error instanceof Error?error:new Error(galleryError(error)));void message.error(galleryError(error))}
     }}
 
@@ -148,9 +177,9 @@ export default function Albums() {
     </div>
     <TransferJobs/>
     <div className="albumFilters">
-      <Segmented aria-label="存储位置" value={storage??'all'} options={[{label:'全部存储',value:'all'},{label:'本地',value:'local'},{label:'R2',value:'r2'}]} onChange={value=>setStorage(value==='all'?undefined:value as StorageKind)}/>
-      <Input.Search aria-label="搜索图库" placeholder="搜索文件名或描述" allowClear onSearch={setSearch}/>
-      <Checkbox checked={favorite} onChange={e=>setFavorite(e.target.checked)}>只看收藏</Checkbox>
+      <Segmented aria-label="存储位置" value={storage??'all'} options={[{label:'全部存储',value:'all'},{label:'本地',value:'local'},{label:'R2',value:'r2'}]} onChange={value=>updateFilter({storage:value==='all'?null:value as StorageKind})}/>
+      <Input.Search aria-label="搜索图库" placeholder="搜索文件名或描述" allowClear defaultValue={search} key={search} onSearch={val=>updateFilter({search:val})}/>
+      <Checkbox checked={favorite} onChange={e=>updateFilter({favorite:e.target.checked})}>只看收藏</Checkbox>
       <Segmented value={view} onChange={value=>chooseView(value as 'grid'|'list')}
         options={[{value:'grid',label:'平铺',icon:<AppstoreOutlined/>},{value:'list',label:'列表',icon:<UnorderedListOutlined/>}]}/>
       <Button onClick={()=>navigate('/dashboard/usercontrol',{state:{tab:'4'}})}>
@@ -182,7 +211,7 @@ export default function Albums() {
           const name=image.displayName||assetDisplayName(image.imageUrl)
           return <Card key={image.imageKey} size="small" className={'albumTile '+(selected.has(image.imageKey)?'is-checked':'')}>
             <div className="albumOpen">
-              <AssetImage pending={<SweepLoading/>} className="albumThumb" src={image.imageUrl} alt={name} onClick={()=>setDetail(image)}/>
+              <AssetImage pending={<SweepLoading/>} className="albumThumb" src={image.thumbUrl||image.imageUrl} alt={name} onClick={()=>setDetail(image)}/>
               <button type="button" className="albumText albumTextOpen" aria-label={'查看图片 '+name} onClick={()=>setDetail(image)}><span className="albumName">{image.isFavorite&&<StarFilled/>}{name}</span>
                 {image.description&&<span className="albumCaption">{image.description}</span>}</button>
             </div>

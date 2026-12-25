@@ -12,7 +12,7 @@ type CatalogError = { message: string };
 export const catalogApi = createApi({
     reducerPath: 'catalogApi',
     baseQuery: fakeBaseQuery<CatalogError>(),
-    tagTypes: ['Categories', 'Tags', 'Search'],
+    tagTypes: ['Categories', 'Tags', 'Search', 'Announcements', 'NoteComments', 'SupportTopics'],
     keepUnusedDataFor: 300,
     invalidationBehavior: 'delayed',
     endpoints: build => ({

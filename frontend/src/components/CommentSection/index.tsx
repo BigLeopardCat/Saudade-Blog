@@ -1,12 +1,16 @@
 import {t as tr, useLocale} from '../../i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useDispatch } from 'react-redux'
 import { useSearchParams } from 'react-router-dom'
+import { skipToken } from '@reduxjs/toolkit/query'
 import { Input, Modal, message } from 'antd'
 // 光标插入表情要拿到真正的 <textarea>：antd 的 TextArea 包了一层自动高度容器，
 // 引用类型自带 `resizableTextArea.textArea`（不要用 as 硬转，那层结构改名后会静默失效）
 import type { TextAreaRef } from 'antd/es/input/TextArea'
+import type { AppDispatch } from '../../store'
 import type { CommentItem, CommentSort, CommentVote } from '../../interface/CommentType'
-import { createComment, deleteMyComment, listComments, voteComment } from '../../apis/CommentMethods'
+import { createComment, deleteMyComment, voteComment } from '../../apis/CommentMethods'
+import { publicContentApi, useNoteCommentsQuery } from '../../store/publicContentApi'
 import { errMsg, ok } from '../../apis/ProfileMethods'
 import { renderBlogMarkdown } from '../../utils/chatMarkdown'
 import { resolveApiAssetUrl } from '../../utils/runtimeApi'
@@ -54,8 +58,7 @@ interface CommentSectionProps {
 
 const CommentSection = ({ noteId }: CommentSectionProps) => {
     useLocale();
-    const [items, setItems] = useState<CommentItem[] | null>(null)
-    const [failed, setFailed] = useState(false)
+    const dispatch = useDispatch<AppDispatch>()
     /** 每次进入页面默认按热度排序，不跨页面持久化。 */
     const [sort, setSort] = useState<CommentSort>('hot')
     const [content, setContent] = useState('')
@@ -78,30 +81,19 @@ const CommentSection = ({ noteId }: CommentSectionProps) => {
     const loggedIn = !!getToken()
     const key = noteId === undefined || noteId === null || noteId === '' ? '' : String(noteId)
 
-    /** 拉公开列表。**读失败不清空**（沿用 `favorites.ts` 那条纪律：读不到 ≠ 没有）——
-     *  一次网络抖动把整个讨论区变成"还没有人评论"是更坏的结果。 */
+    const commentsQuery = useNoteCommentsQuery(key ? { noteId: key, sort } : skipToken)
+    const items: CommentItem[] | null = commentsQuery.data ?? null
+    const failed = commentsQuery.isError && commentsQuery.data === undefined
+
     const load = useCallback(async () => {
         if (!key) return
-        try {
-            const res = await listComments(key, sort)
-            if (!ok(res)) { setFailed(true); return }
-            setItems(res.data.data || [])
-            setFailed(false)
-        } catch (e) {
-            console.error('读取评论失败', e)
-            setFailed(true)
-        }
-    }, [key, sort])
-
-    // **两个 effect，不是一个**（文件头注 ⑥）。`setItems(null)` 是"这一页还没读到东西"，
-    // 只有**换文章**才成立；把清空和重拉写在一起的话，点一下「最新」也会先把列表清掉，
-    // 于是整个讨论区闪回"正在读取讨论…"再重新长出来。
-    useEffect(() => { setItems(null); setFailed(false) }, [key])
-    useEffect(() => { void load() }, [load])
+        dispatch(publicContentApi.util.invalidateTags([{ type: 'NoteComments', id: key }]))
+        await commentsQuery.refetch()
+    }, [key, dispatch, commentsQuery])
 
     // 别人/另一个端写的新评论：聚焦或看板娘写完一轮时补一次。
     // **poll: false**——这是访客页面，不为我自己的编辑给访客加轮询流量（见 liveRefresh 头注）。
-    useLiveRefresh(load, { poll: false })
+    useLiveRefresh(() => { if (key) void commentsQuery.refetch() }, { poll: false })
 
     const { tops, repliesByRoot } = useMemo(() => {
         const byRoot = new Map<number, CommentItem[]>()
@@ -265,8 +257,15 @@ const CommentSection = ({ noteId }: CommentSectionProps) => {
 
     /** 就地改掉某一条的三个数。**乐观更新与回滚共用这一处**——
      *  写两份"怎么改"就是给回滚留了一条与更新不一致的路。 */
-    const applyVote = (id: number, v: CommentVote) =>
-        setItems((prev) => (prev ? prev.map((c) => (c.id === id ? { ...c, ...v } : c)) : prev))
+    const applyVote = (id: number, v: CommentVote) => {
+        if (!key) return
+        dispatch(
+            publicContentApi.util.updateQueryData('noteComments', { noteId: key, sort }, (draft) => {
+                const row = draft.find((c) => c.id === id)
+                if (row) Object.assign(row, v)
+            }),
+        )
+    }
 
     /** 点「赞」/「踩」。**再点自己已经点亮的那一侧 = 撤回**（`value: 0`，
      *  与后端同一语义，见 `apis/CommentMethods.tsx::voteComment`）。 */

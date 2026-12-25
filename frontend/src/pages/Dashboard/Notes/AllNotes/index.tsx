@@ -35,8 +35,6 @@ import {delAllNotes, delNote, updateNoteStatus} from "../../../../apis/NoteMetho
 import {resolveApiAssetUrl} from "../../../../utils/runtimeApi";
 import NoteTagSelect from "../../../../components/NoteTagSelect/index.tsx";
 import {joinNoteTags, parseNoteTags} from "../../../../utils/noteTags";
-import {useLiveRefresh} from "../../../../utils/liveRefresh.ts";
-import {isConfirmationAttempt} from "../../../../components/UserCenter/agentTurn";
 import {
     DEFAULT_LIST_QUERY,
     PAGE_SIZE_OPTIONS,
@@ -163,7 +161,7 @@ const AllNotes = () => {
     }, [location.search]);
 
     const result = adminNotesApi.useAdminNotesQuery(listRequest(query));
-    const page = result.currentData;
+    const page = result.currentData ?? result.data;
     const rows = page?.items ?? [];
     const loading = result.isFetching;
     const total = page?.total ?? 0;
@@ -173,7 +171,6 @@ const AllNotes = () => {
     useEffect(() => { setSelectedRowKeys([]); }, [selectionScope]);
 
     const reloadList = () => result.refetch().then(() => {});
-    useLiveRefresh(() => reloadList(), { skip: () => isModalOpen || !!editRow, agentEvent: isConfirmationAttempt });
     const refreshNotes = () => dispatch(adminNotesApi.util.invalidateTags(['AdminNotes', 'AdminNoteCount']));
 
     const tableBoxRef = useRef<HTMLDivElement>(null);

@@ -1,4 +1,4 @@
-import {useRef, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {
     useSupportReadQuery,
     useSupportWriteMutation,
@@ -12,17 +12,26 @@ import {
     type Ticket,
     type Topic,
 } from '../../apis/supportApi';
+import {getUidFromToken} from '../../utils/auth';
 
 export type {Action, CaseKind, Detail, Entry, Page, Status, Ticket, Topic};
 
 export function useRead<T>(path: string, token: string | null, revision: number, pollMs = 0) {
+    const ownerUserId = token ? getUidFromToken(token) : null;
     const query = useSupportReadQuery(
-        {path, token, revision},
+        {path, ownerUserId},
         {
             pollingInterval: pollMs > 0 ? pollMs : 0,
             skipPollingIfUnfocused: true,
         },
     );
+    const prevRevision = useRef(revision);
+    useEffect(() => {
+        if (prevRevision.current !== revision) {
+            prevRevision.current = revision;
+            void query.refetch();
+        }
+    }, [revision, query]);
     if (query.isFetching && query.data === undefined && query.error === undefined) {
         return undefined;
     }

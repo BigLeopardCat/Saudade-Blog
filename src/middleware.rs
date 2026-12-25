@@ -137,6 +137,7 @@ pub async fn public_read_cache(req: Request, next: Next) -> Response {
 pub async fn download_headers(req: Request, next: Next) -> Response {
     let is_image = crate::utils::is_image_path(req.uri().path());
     let mut resp = next.run(req).await;
+    let status = resp.status();
     let headers = resp.headers_mut();
     if !is_image {
         headers.insert(
@@ -146,6 +147,11 @@ pub async fn download_headers(req: Request, next: Next) -> Response {
         headers.insert(
             header::CONTENT_DISPOSITION,
             HeaderValue::from_static("attachment"),
+        );
+    } else if status.is_success() && !headers.contains_key(header::CACHE_CONTROL) {
+        headers.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=31536000, immutable"),
         );
     }
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));

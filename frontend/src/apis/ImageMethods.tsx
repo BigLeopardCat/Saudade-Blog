@@ -11,10 +11,11 @@ function uploadImages(formData: FormData, target?: UploadTarget){
     })
 }
 
-function getR2Usage(){
+function getR2Usage(opts?: { refresh?: boolean }){
     return http({
         url: '/api/protect/images/r2',
-        method: 'GET'
+        method: 'GET',
+        params: opts?.refresh ? { refresh: 1 } : undefined,
     })
 }
 

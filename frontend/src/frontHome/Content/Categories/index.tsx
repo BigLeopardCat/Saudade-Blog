@@ -1,54 +1,30 @@
 import {t as tr, useLocale} from '../../../i18n';
 import SweepLoading from '../../../components/SweepLoading'
 import './index.sass'
-import { useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import {useNavigate, useParams} from "react-router-dom";
 import { useSelector } from "react-redux";
+import { skipToken } from "@reduxjs/toolkit/query";
 import { categoryList } from "../../../store/components/categories.tsx";
 import {NoteType} from "../../../interface/NoteType";
 import { motion } from "framer-motion";
 import dayjs from "dayjs";
 import scrollToTop from "../../../utils/scrollToTop.tsx";
-import {searchNotes} from "../../../apis/NoteMethods.tsx";
-import {useLiveRefresh} from "../../../utils/liveRefresh.ts";
-import {ok} from "../../../apis/ProfileMethods";
-import {createRequestScope} from "../../../utils/requestScope";
+import {useCategoryNotesQuery} from "../../../store/publicContentApi";
 import AssetImage from "../../../components/AssetImage";
 import SeoHelmet from "../../../components/SeoHelmet";
 const CategoryResource = ({id, categoryTitle}: {id: string, categoryTitle?: string}) => {
     useLocale();
-    const [articleList, setArticleList] = useState<NoteType[]>([]);
-    const [loading, setLoading] = useState(!!categoryTitle);
-    const [failed, setFailed] = useState(false);
-    const scope = useRef(createRequestScope()).current;
     const navigate = useNavigate();
-
-    const loadArticles = () => {
-        if (!categoryTitle) return;
-        setFailed(false);
-        return scope.run('articles', signal => searchNotes({
-            categories: categoryTitle,
-            status: 'public'
-        }, signal), {
-            success: (res) => {
-                if (!ok(res) || !Array.isArray(res.data.data)) throw new Error('获取失败');
-                setArticleList(res.data.data);
-            },
-            error: () => setFailed(true),
-            settled: () => setLoading(false),
-        });
-    };
+    const notesQuery = useCategoryNotesQuery(categoryTitle ?? skipToken);
+    const articleList = notesQuery.data ?? [];
+    const loading = !!categoryTitle && notesQuery.isLoading;
+    const failed = !!categoryTitle && notesQuery.isError && notesQuery.data === undefined;
+    const loadArticles = () => { if (categoryTitle) void notesQuery.refetch(); };
 
     useEffect(() => {
-        scope.activate();
         scrollToTop();
-        loadArticles();
-        return () => scope.dispose();
-        // The keyed resource is replaced whenever id or title changes.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
-
-    useLiveRefresh(loadArticles, { poll: false });
+    }, [id, categoryTitle]);
 
     return (
         <div className="CategoriesContainer">

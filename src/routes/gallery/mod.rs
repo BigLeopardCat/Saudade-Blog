@@ -7,6 +7,7 @@ pub mod folder_actions;
 pub mod folders;
 pub mod metadata;
 pub mod storage;
+pub mod thumbs;
 pub mod transfers;
 pub(crate) mod references;
 
@@ -26,6 +27,8 @@ pub struct Image {
     pub image_key: i32,
     pub image_url: String,
     #[serde(default)]
+    pub thumb_url: String,
+    #[serde(default)]
     pub storage: String,
     #[serde(default)]
     pub storage_path: String,
@@ -38,7 +41,7 @@ pub struct Image {
     pub version: String,
 }
 
-const SELECT: &str = "SELECT i.image_key,i.image_url,m.display_name, \
+const SELECT: &str = "SELECT i.image_key,i.image_url,'' AS thumb_url,m.display_name, \
     COALESCE(l.location->>'storage',CASE WHEN i.image_url LIKE '/api/protect/download/%' THEN 'local' ELSE 'r2' END) AS storage, \
     COALESCE(l.location->>'key',i.image_url) AS storage_path, \
     COALESCE(m.description,'') AS description,COALESCE(m.folder_id,0) AS folder_id, \
@@ -72,6 +75,11 @@ pub(super) fn valid_version(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+fn with_thumb(mut image: Image) -> Image {
+    image.thumb_url = thumbs::thumb_url(image.image_key, &image.version);
+    image
+}
+
 pub(crate) async fn read<C: ConnectionTrait>(db: &C, uid: i32, id: i32) -> Result<Image, DbErr> {
     Image::find_by_statement(Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
@@ -80,6 +88,7 @@ pub(crate) async fn read<C: ConnectionTrait>(db: &C, uid: i32, id: i32) -> Resul
     ))
     .one(db)
     .await?
+    .map(with_thumb)
     .ok_or_else(|| DbErr::RecordNotFound("image missing".into()))
 }
 
@@ -156,6 +165,7 @@ pub(crate) async fn page<C: ConnectionTrait>(
     .await?;
     let more = items.len() > limit as usize;
     items.truncate(limit as usize);
+    let items = items.into_iter().map(with_thumb).collect::<Vec<_>>();
     Ok(Page {
         next_cursor: if more {
             items.last().map(|v| v.image_key)

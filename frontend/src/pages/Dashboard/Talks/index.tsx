@@ -3,40 +3,28 @@ import {Avatar, Card, ConfigProvider, Empty, Form, Input, message, Modal, Popcon
 import { EditOutlined,DeleteOutlined  } from '@ant-design/icons';
 import NewButton from "../../../components/Buttons/NewButton";
 import SearchButton from "../../../components/Buttons/SearchButton";
-import {useEffect, useMemo, useState} from "react";
+import {useMemo, useState} from "react";
+import {useDispatch} from "react-redux";
+import type {AppDispatch} from "../../../store";
 import {Talk, updateTalk} from "../../../interface/TalkType";
 import dayjs from "dayjs";
-import {createTalk, delTalkById, getTalkList, updateTalkById} from "../../../apis/TalkMethods.tsx";
+import {createTalk, delTalkById, updateTalkById} from "../../../apis/TalkMethods.tsx";
+import {adminApi, useAdminTalksQuery} from "../../../apis/adminApi";
 
 const Comments = () => {
     //hooks区域
     //修改弹出窗口
+    const dispatch = useDispatch<AppDispatch>();
     const [form] = Form.useForm();
     const [open, setOpen] = useState(false);
     const [confirmLoading, setConfirmLoading] = useState(false);
-    const [talks,setTalks] = useState<Talk[]>([])
+    const { data: talks = [] } = useAdminTalksQuery();
     const [isEdit,setEdit] = useState(0)
     const [keyword, setKeyword] = useState('')
 
-
-    useEffect(() => {
-        initTalkList().then((res) => {
-            setTalks(res)
-        })
-    },[])
-
-    //获取说说
-    const initTalkList = async () => {
-        const res = await getTalkList()
-        // `res.status` 只说明 HTTP 通了（后端出错也回 200，业务码在 body 里）——
-        // 不判 `data.code` 的话，一次查询故障与"后台一条说说都没有"在网格里长得一样。
-        if(res.status === 200 && res.data.code === 200){
-            return res.data.data
-        }else {
-            message.error("获取失败")
-            return []
-        }
-    }
+    const refreshTalks = () => {
+        dispatch(adminApi.util.invalidateTags(['AdminTalks']));
+    };
 
     const showModal = () => {
         setOpen(true);
@@ -75,8 +63,7 @@ const Comments = () => {
                 
                 const res = await updateTalkById(data, isEdit);
                 if (res.status == 200) {
-                    const newTalks = await initTalkList();
-                    setTalks(newTalks);
+                    refreshTalks();
                     message.success("更新成功");
                 } else {
                     message.error("更新失败");
@@ -90,8 +77,7 @@ const Comments = () => {
                 }
                 const res = await createTalk(data);
                 if (res.status === 200) {
-                    const newTalks = await initTalkList();
-                    setTalks(newTalks);
+                    refreshTalks();
                     message.success("发布成功");
                 } else {
                    message.error("发布失败");
@@ -118,8 +104,7 @@ const Comments = () => {
         try {
             const res = await delTalkById(id);
             if (res.status === 200) {
-                const newTalks = await initTalkList();
-                setTalks(newTalks);
+                refreshTalks();
                 message.success("删除成功");
             } else {
                 await message.error("删除失败");
