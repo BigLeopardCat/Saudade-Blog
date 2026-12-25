@@ -151,26 +151,34 @@ function deleteMessage(id: number, folder: 'inbox' | 'outbox') {
     });
 }
 
-type NotificationReadReceipt = {
-    ownerUserId: number
-    isRead: true
-    unreadCount: number
-} & ({
-    scope: 'selected'
-    matchedIds: number[]
-    changedIds: number[]
-} | {
-    scope: 'all_unread'
-    matchedCount: number
-    changedCount: number
-})
+export interface ReadMarkReceipt {
+    affected: number;
+    unreadCount: number;
+    scope: 'selected' | 'all_unread';
+}
 
-/** 标记已读：传具体 ids 或 all=true；不能混用两种范围 */
+interface V1ReadMarkResult {
+    affected: number;
+    unread_count: number;
+    scope?: string;
+}
+
+function mapReadMarkResult(raw: V1ReadMarkResult | undefined, fallbackAll: boolean): ReadMarkReceipt {
+    return {
+        affected: raw?.affected ?? 0,
+        unreadCount: raw?.unread_count ?? 0,
+        scope: raw?.scope === 'selected' ? 'selected' : fallbackAll ? 'all_unread' : 'selected',
+    };
+}
+
+/** 标记已读：传具体 ids 或 all=true；不能混用两种范围，走 `/api/v1/me/notifications/read`。 */
 function readNotifications(payload: { ids?: number[]; all?: boolean }) {
-    return http<Envelope<NotificationReadReceipt>>({
-        url: "/api/protected/notifications/read",
+    const all = payload.all ?? false;
+    return v1Request<V1ReadMarkResult, ReadMarkReceipt>({
+        url: "/api/v1/me/notifications/read",
         method: "POST",
-        data: { ids: payload.ids ?? [], all: payload.all ?? false },
+        data: { ids: payload.ids ?? [], all },
+        map: (raw) => mapReadMarkResult(raw, all),
     });
 }
 
@@ -191,11 +199,14 @@ function sendMessage(toUsername: string, title: string, content: string) {
     });
 }
 
+/** 标记站内信已读：传具体 ids 或 all=true，走 `/api/v1/me/messages/read`。 */
 function readMessages(payload: { ids?: number[]; all?: boolean }) {
-    return http<Envelope<Mailbox>>({
-        url: "/api/protected/messages/read",
+    const all = payload.all ?? false;
+    return v1Request<V1ReadMarkResult, ReadMarkReceipt>({
+        url: "/api/v1/me/messages/read",
         method: "POST",
-        data: { ids: payload.ids ?? [], all: payload.all ?? false },
+        data: { ids: payload.ids ?? [], all },
+        map: (raw) => mapReadMarkResult(raw, all),
     });
 }
 

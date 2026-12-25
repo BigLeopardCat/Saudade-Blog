@@ -26,6 +26,7 @@ await esbuild.build({
                         ctl.calls.push({ url: cfg.url, method: cfg.method, data: cfg.data });
                         return Promise.resolve().then(() => ctl.responder(cfg));
                     }
+                    http.request = http;
                 `,
             }));
         },
@@ -100,7 +101,7 @@ function reset({ token = null, responder = null } = {}) {
     ctl.responder = responder || ((cfg) => {
         if (cfg.url === '/api/public/announcements') return annRes([]);
         if (cfg.url === '/api/protected/notifications/announcement') return notifRes([]);
-        if (cfg.url === '/api/protected/notifications/read') return { status: 200, data: { code: 200, data: summary } };
+        if (cfg.url === '/api/v1/me/notifications/read') return { status: 200, data: { data: { affected: 1, unread_count: 0, scope: 'selected' } } };
         return { status: 404, data: { code: 404, message: '没有这个接口' } };
     });
 }
@@ -190,12 +191,12 @@ console.log('\n── 登录用户关窗 = 标服务端已读 ──');
     let unreadChange = 0;
     window.addEventListener('unread-change', () => { unreadChange++; });
     await markAnnouncementRead({ id: 9, source: 'server', title: 't', content: 'c', time: '' });
-    eq(urls(), ['POST /api/protected/notifications/read'], '关窗：POST 一次已读');
+    eq(urls(), ['POST /api/v1/me/notifications/read'], '关窗：POST 一次已读');
     eq(ctl.calls[0].data, { ids: [9], all: false }, '关窗：只标**弹过的那一行**，不是 all（更旧的未读该留着）');
     ok(unreadChange === 1, '关窗：派发 unread-change ⇒ 红点当场重算（不必等下一拍轮询）', { unreadChange });
     eq(store[ANNOUNCEMENT_SEEN_KEY], undefined, '登录用户不写本机水位（免得留下第二本账）');
 
-    reset({ token: 'x.y.z', responder: (c) => (c.url === '/api/protected/notifications/read' ? failRes : failRes) });
+    reset({ token: 'x.y.z', responder: () => ({ status: 400, data: { error: { code: 'bad_request', message: '未登录' } } }) });
     unreadChange = 0;
     await markAnnouncementRead({ id: 9, source: 'server', title: 't', content: 'c', time: '' });
     ok(unreadChange === 0, '关窗：写失败就不派发 unread-change（没有新事实，别骗红点重算）', { unreadChange });

@@ -66,10 +66,10 @@ test.describe('announcement reading', () => {
       code: 200, data: { id: 42, type: 'announcement', title: '公告',
         content: '正文内容', isRead: false, createdAt: '2026-10-29 01:00:00' },
     } }))
-    await page.route('**/api/protected/notifications/read', route => {
+    await page.route('**/api/v1/me/notifications/read', route => {
       reads += 1
       expect(route.request().postDataJSON().ids).toEqual([42])
-      return route.fulfill({json: {code: 200, data: {notifications: 0, messages: 0, total: 0}}})
+      return route.fulfill({json: {data: {affected: 1, unread_count: 0, scope: 'selected'}}})
     })
     await page.goto(sandboxURL)
     await expect(page.getByRole('dialog')).toBeVisible()

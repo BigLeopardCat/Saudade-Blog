@@ -20,7 +20,7 @@ use eventsource_stream::Eventsource;
 use futures::StreamExt;
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DatabaseBackend, DatabaseConnection, EntityTrait,
-    FromQueryResult, QueryFilter, Statement, TransactionTrait,
+    FromQueryResult, QueryFilter, QueryOrder, QuerySelect, Statement, TransactionTrait,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -31,7 +31,7 @@ use std::{
 
 use crate::{
     auth_jwt,
-    entity::{conversation, user},
+    entity::{chat_history, conversation, user},
     quota,
     routes::{conversation::resolve_conversation_id, AppState},
 };
@@ -88,7 +88,10 @@ pub struct ResumeChatRunRequest {
 
 #[derive(Deserialize, Serialize)]
 pub struct RewindConversationRequest {
-    pub before_message_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_message_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_turn_id: Option<String>,
 }
 
 #[derive(Default, Deserialize)]
@@ -160,7 +163,10 @@ async fn touch_conversation<C: ConnectionTrait>(
 ) {
     let now = now_local();
     let _ = conversation::Entity::update_many()
-        .col_expr(conversation::Column::UpdatedAt, sea_orm::sea_query::Expr::value(now))
+        .col_expr(
+            conversation::Column::UpdatedAt,
+            sea_orm::sea_query::Expr::value(now),
+        )
         .filter(conversation::Column::Id.eq(conversation_id))
         .exec(db)
         .await;
@@ -168,7 +174,10 @@ async fn touch_conversation<C: ConnectionTrait>(
         let title: String = raw.trim().chars().take(40).collect();
         if !title.is_empty() {
             let _ = conversation::Entity::update_many()
-                .col_expr(conversation::Column::Title, sea_orm::sea_query::Expr::value(title))
+                .col_expr(
+                    conversation::Column::Title,
+                    sea_orm::sea_query::Expr::value(title),
+                )
                 .filter(conversation::Column::Id.eq(conversation_id))
                 .filter(conversation::Column::Title.is_null())
                 .exec(db)
@@ -200,8 +209,8 @@ async fn record_quota_reservation(
 }
 
 async fn forward_json_response(upstream: reqwest::Response) -> Response {
-    let status = StatusCode::from_u16(upstream.status().as_u16())
-        .unwrap_or(StatusCode::BAD_GATEWAY);
+    let status =
+        StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
     let body = upstream.bytes().await.unwrap_or_default();
     (
         status,
@@ -241,7 +250,11 @@ pub async fn create_run(
                 );
             }
             Err(()) => {
-                return envelope::err(StatusCode::NOT_FOUND, "conversation_not_found", "会话不存在");
+                return envelope::err(
+                    StatusCode::NOT_FOUND,
+                    "conversation_not_found",
+                    "会话不存在",
+                );
             }
         };
 
@@ -291,7 +304,12 @@ pub async fn create_run(
     if let Some(ref tid) = turn_id {
         upstream_body["client_turn_id"] = serde_json::Value::String(tid.clone());
     }
-    if let Some(strategy) = req.multitask_strategy.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(strategy) = req
+        .multitask_strategy
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         upstream_body["multitask_strategy"] = serde_json::Value::String(strategy.to_owned());
     }
 
@@ -316,8 +334,8 @@ pub async fn create_run(
         }
     };
 
-    let status = StatusCode::from_u16(upstream.status().as_u16())
-        .unwrap_or(StatusCode::BAD_GATEWAY);
+    let status =
+        StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
     let raw = upstream.bytes().await.unwrap_or_default();
     if !status.is_success() {
         if reserved_quota {
@@ -333,7 +351,10 @@ pub async fn create_run(
 
     let mut parsed: serde_json::Value =
         serde_json::from_slice(&raw).unwrap_or_else(|_| serde_json::json!({}));
-    let created = parsed.get("created").and_then(|v| v.as_bool()).unwrap_or(true);
+    let created = parsed
+        .get("created")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
     let run_id = parsed
         .get("run")
         .and_then(|r| r.get("run_id"))
@@ -347,9 +368,14 @@ pub async fn create_run(
         }
     } else {
         if !run_id.is_empty() {
-            if let Err(err) =
-                record_quota_reservation(&state.db, &run_id, actor.id, conversation_id, reserved_quota)
-                    .await
+            if let Err(err) = record_quota_reservation(
+                &state.db,
+                &run_id,
+                actor.id,
+                conversation_id,
+                reserved_quota,
+            )
+            .await
             {
                 tracing::error!(run_id, error = %err, "failed to record run quota reservation; aborting");
                 if reserved_quota {
@@ -380,7 +406,10 @@ pub async fn create_run(
     }
 
     if let Some(obj) = parsed.as_object_mut() {
-        obj.insert("conversation_id".to_owned(), serde_json::json!(conversation_id));
+        obj.insert(
+            "conversation_id".to_owned(),
+            serde_json::json!(conversation_id),
+        );
         obj.insert("thread_id".to_owned(), serde_json::json!(thread_id));
     }
     (status, Json(parsed)).into_response()
@@ -413,7 +442,11 @@ pub async fn get_run(
         Ok(resp) => forward_json_response(resp).await,
         Err(e) => {
             tracing::warn!(error = %e, run_id, "failed to fetch run status");
-            envelope::err(StatusCode::SERVICE_UNAVAILABLE, "agent_unavailable", "无法连接到 Agent 服务")
+            envelope::err(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "agent_unavailable",
+                "无法连接到 Agent 服务",
+            )
         }
     }
 }
@@ -438,7 +471,12 @@ pub async fn stream_run_events(
     };
 
     let after = query.after.unwrap_or(0).max(0);
-    let url = format!("{}/v1/runs/{}/events?after={}", agent_base_url(), run_id, after);
+    let url = format!(
+        "{}/v1/runs/{}/events?after={}",
+        agent_base_url(),
+        run_id,
+        after
+    );
     let mut req_builder = RUN_HTTP.get(&url).header("X-Agent-Assertion", assertion);
     if let Some(last_id) = headers.get("last-event-id").and_then(|v| v.to_str().ok()) {
         req_builder = req_builder.header("Last-Event-ID", last_id);
@@ -529,7 +567,11 @@ pub async fn cancel_run(
         Ok(resp) => forward_json_response(resp).await,
         Err(e) => {
             tracing::warn!(error = %e, run_id, "failed to cancel run");
-            envelope::err(StatusCode::SERVICE_UNAVAILABLE, "agent_unavailable", "无法连接到 Agent 服务")
+            envelope::err(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "agent_unavailable",
+                "无法连接到 Agent 服务",
+            )
         }
     }
 }
@@ -561,8 +603,8 @@ pub async fn resume_run(
         .await
     {
         Ok(resp) => {
-            let status = StatusCode::from_u16(resp.status().as_u16())
-                .unwrap_or(StatusCode::BAD_GATEWAY);
+            let status =
+                StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
             let raw = resp.bytes().await.unwrap_or_default();
             if status.is_success() {
                 if let Ok(parsed) = serde_json::from_slice::<serde_json::Value>(&raw) {
@@ -596,8 +638,111 @@ pub async fn resume_run(
         }
         Err(e) => {
             tracing::warn!(error = %e, run_id, "failed to resume run");
-            envelope::err(StatusCode::SERVICE_UNAVAILABLE, "agent_unavailable", "无法连接到 Agent 服务")
+            envelope::err(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "agent_unavailable",
+                "无法连接到 Agent 服务",
+            )
         }
+    }
+}
+
+fn parse_legacy_cursor(before: Option<&str>) -> Option<i32> {
+    before
+        .and_then(|raw| raw.strip_prefix("legacy_"))
+        .and_then(|s| s.parse::<i32>().ok())
+        .filter(|&id| id > 0)
+}
+
+async fn load_legacy_thread_messages(
+    db: &DatabaseConnection,
+    uid: i32,
+    conversation_id: i32,
+    before_id: Option<i32>,
+    limit: u32,
+) -> Result<(Vec<serde_json::Value>, bool), sea_orm::DbErr> {
+    let fetch_limit = u64::from(limit) + 1;
+    let mut finder = chat_history::Entity::find()
+        .filter(chat_history::Column::UserId.eq(uid))
+        .filter(chat_history::Column::ConversationId.eq(conversation_id));
+    if let Some(bid) = before_id {
+        finder = finder.filter(chat_history::Column::Id.lt(bid));
+    }
+    let mut rows = finder
+        .order_by_desc(chat_history::Column::Id)
+        .limit(fetch_limit)
+        .all(db)
+        .await?;
+    let has_more = rows.len() > limit as usize;
+    if has_more {
+        rows.truncate(limit as usize);
+    }
+    rows.reverse();
+    let thread_id = format!("u{uid}:c{conversation_id}");
+    let messages = rows
+        .into_iter()
+        .map(|row| {
+            let role = if row.role == "user" {
+                "user"
+            } else {
+                "assistant"
+            };
+            let created_at = row
+                .created_at
+                .and_local_timezone(chrono::Local)
+                .single()
+                .map(|dt| dt.to_rfc3339())
+                .unwrap_or_else(|| row.created_at.format("%Y-%m-%dT%H:%M:%S").to_string());
+            serde_json::json!({
+                "message_id": format!("legacy_{}", row.id),
+                "legacy_id": row.id,
+                "thread_id": thread_id,
+                "run_id": serde_json::Value::Null,
+                "client_turn_id": row.turn_id,
+                "role": role,
+                "parts": [{ "type": "text", "text": row.content }],
+                "created_at": created_at,
+            })
+        })
+        .collect();
+    Ok((messages, has_more))
+}
+
+async fn prune_legacy_chat_history_for_rewind(
+    db: &DatabaseConnection,
+    uid: i32,
+    conversation_id: i32,
+    req: &RewindConversationRequest,
+) {
+    let target_id = if let Some(legacy_id) = parse_legacy_cursor(req.before_message_id.as_deref()) {
+        Some(legacy_id)
+    } else if let Some(turn_id) = req
+        .client_turn_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        chat_history::Entity::find()
+            .filter(chat_history::Column::UserId.eq(uid))
+            .filter(chat_history::Column::ConversationId.eq(conversation_id))
+            .filter(chat_history::Column::TurnId.eq(turn_id))
+            .order_by_asc(chat_history::Column::Id)
+            .one(db)
+            .await
+            .ok()
+            .flatten()
+            .map(|row| row.id)
+    } else {
+        None
+    };
+
+    if let Some(min_id) = target_id {
+        let _ = chat_history::Entity::delete_many()
+            .filter(chat_history::Column::UserId.eq(uid))
+            .filter(chat_history::Column::ConversationId.eq(conversation_id))
+            .filter(chat_history::Column::Id.gte(min_id))
+            .exec(db)
+            .await;
     }
 }
 
@@ -618,23 +763,57 @@ pub async fn list_messages(
         .flatten()
         .is_none()
     {
-        return envelope::err(StatusCode::NOT_FOUND, "conversation_not_found", "会话不存在");
+        return envelope::err(
+            StatusCode::NOT_FOUND,
+            "conversation_not_found",
+            "会话不存在",
+        );
     }
+    let limit = query.limit.unwrap_or(50).clamp(1, 200);
+    let before = query
+        .before
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let thread_id = format!("u{}:c{}", actor.id, conversation_id);
+
+    // Direct pagination against pre-v2.1 legacy chat_history rows when cursor uses `legacy_<id>`.
+    if let Some(before_legacy_id) = parse_legacy_cursor(before) {
+        return match load_legacy_thread_messages(
+            &state.db,
+            actor.id,
+            conversation_id,
+            Some(before_legacy_id),
+            limit,
+        )
+        .await
+        {
+            Ok((messages, has_more)) => (
+                StatusCode::OK,
+                Json(serde_json::json!({
+                    "thread_id": thread_id,
+                    "messages": messages,
+                    "has_more": has_more,
+                })),
+            )
+                .into_response(),
+            Err(err) => envelope::db_err("v1_list_legacy_messages", &err),
+        };
+    }
+
     let assertion = match sign_assertion(&state.db, &actor).await {
         Ok(tok) => tok,
         Err(resp) => return resp,
     };
-    let limit = query.limit.unwrap_or(50).clamp(1, 200);
     let mut url = format!(
-        "{}/v1/threads/u{}:c{}/messages?limit={}",
+        "{}/v1/threads/{}/messages?limit={}",
         agent_base_url(),
-        actor.id,
-        conversation_id,
+        thread_id,
         limit
     );
-    if let Some(before) = query.before.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(cursor) = before {
         url.push_str("&before=");
-        url.push_str(before);
+        url.push_str(cursor);
     }
     match RUN_HTTP
         .get(&url)
@@ -642,10 +821,55 @@ pub async fn list_messages(
         .send()
         .await
     {
-        Ok(resp) => forward_json_response(resp).await,
+        Ok(resp) => {
+            let status =
+                StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+            let body = resp.bytes().await.unwrap_or_default();
+            if status.is_success() && before.is_none() {
+                if let Ok(parsed) = serde_json::from_slice::<serde_json::Value>(&body) {
+                    let is_empty = parsed
+                        .get("messages")
+                        .and_then(|v| v.as_array())
+                        .is_some_and(Vec::is_empty);
+                    if is_empty {
+                        if let Ok((legacy_msgs, has_more)) = load_legacy_thread_messages(
+                            &state.db,
+                            actor.id,
+                            conversation_id,
+                            None,
+                            limit,
+                        )
+                        .await
+                        {
+                            if !legacy_msgs.is_empty() {
+                                return (
+                                    StatusCode::OK,
+                                    Json(serde_json::json!({
+                                        "thread_id": thread_id,
+                                        "messages": legacy_msgs,
+                                        "has_more": has_more,
+                                    })),
+                                )
+                                    .into_response();
+                            }
+                        }
+                    }
+                }
+            }
+            (
+                status,
+                [(axum::http::header::CONTENT_TYPE, "application/json")],
+                body,
+            )
+                .into_response()
+        }
         Err(e) => {
             tracing::warn!(error = %e, conversation_id, "failed to list thread messages");
-            envelope::err(StatusCode::SERVICE_UNAVAILABLE, "agent_unavailable", "无法连接到 Agent 服务")
+            envelope::err(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "agent_unavailable",
+                "无法连接到 Agent 服务",
+            )
         }
     }
 }
@@ -661,13 +885,34 @@ pub async fn rewind_conversation(
         Ok(a) => a,
         Err(resp) => return *resp,
     };
+    let has_msg_id = req
+        .before_message_id
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|s| !s.is_empty());
+    let has_turn_id = req
+        .client_turn_id
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|s| !s.is_empty());
+    if !has_msg_id && !has_turn_id {
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "invalid_target",
+            "请提供 before_message_id 或 client_turn_id",
+        );
+    }
     if resolve_conversation_id(&state.db, actor.id, Some(conversation_id), false)
         .await
         .ok()
         .flatten()
         .is_none()
     {
-        return envelope::err(StatusCode::NOT_FOUND, "conversation_not_found", "会话不存在");
+        return envelope::err(
+            StatusCode::NOT_FOUND,
+            "conversation_not_found",
+            "会话不存在",
+        );
     }
     let assertion = match sign_assertion(&state.db, &actor).await {
         Ok(tok) => tok,
@@ -686,10 +931,28 @@ pub async fn rewind_conversation(
         .send()
         .await
     {
-        Ok(resp) => forward_json_response(resp).await,
+        Ok(resp) => {
+            let status =
+                StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+            let body = resp.bytes().await.unwrap_or_default();
+            if status.is_success() {
+                prune_legacy_chat_history_for_rewind(&state.db, actor.id, conversation_id, &req)
+                    .await;
+            }
+            (
+                status,
+                [(axum::http::header::CONTENT_TYPE, "application/json")],
+                body,
+            )
+                .into_response()
+        }
         Err(e) => {
             tracing::warn!(error = %e, conversation_id, "failed to rewind thread");
-            envelope::err(StatusCode::SERVICE_UNAVAILABLE, "agent_unavailable", "无法连接到 Agent 服务")
+            envelope::err(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "agent_unavailable",
+                "无法连接到 Agent 服务",
+            )
         }
     }
 }
@@ -705,7 +968,11 @@ pub async fn settle_run(
         return envelope::err(StatusCode::BAD_REQUEST, "invalid_run_id", "无效的 run_id");
     }
     if !rag_webhook::verify_run_settle_signature(&headers, &body) {
-        return envelope::err(StatusCode::UNAUTHORIZED, "invalid_signature", "内部结算签名无效");
+        return envelope::err(
+            StatusCode::UNAUTHORIZED,
+            "invalid_signature",
+            "内部结算签名无效",
+        );
     }
     let payload: SettleRunPayload = match serde_json::from_slice(&body) {
         Ok(p) => p,

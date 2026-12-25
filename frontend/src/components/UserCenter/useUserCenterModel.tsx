@@ -431,7 +431,18 @@ export function useUserCenterModel({open,onClose}: {open:boolean; onClose:()=>vo
         try {
             const res = await readMessages({ ids: [m.id] })
             if (ok(res)) {
-                setMailbox(res.data.data)
+                const left = res.data.data?.unreadCount ?? 0
+                setMailbox((current) =>
+                    current
+                        ? {
+                              ...current,
+                              unread: left,
+                              inbox: current.inbox.map((item) =>
+                                  item.id === m.id ? { ...item, isRead: true } : item,
+                              ),
+                          }
+                        : current,
+                )
                 notifyUnreadChanged()
             }
         } catch {
@@ -508,7 +519,16 @@ export function useUserCenterModel({open,onClose}: {open:boolean; onClose:()=>vo
         try {
             const res = await readMessages({ all: true })
             if (ok(res)) {
-                setMailbox(res.data.data)
+                const left = res.data.data?.unreadCount ?? 0
+                setMailbox((current) =>
+                    current
+                        ? {
+                              ...current,
+                              unread: left,
+                              inbox: current.inbox.map((item) => ({ ...item, isRead: true })),
+                          }
+                        : current,
+                )
                 notifyUnreadChanged()
             } else {
                 message.error(errMsg(res))

@@ -4,7 +4,7 @@ import { test, expect } from './sandbox'
 test.use({ entry: 'announcement-popup' })
 const publicAPI = '/api/public/announcements'
 const pendingAPI = '/api/protected/notifications/announcement'
-const readAPI = '/api/protected/notifications/read'
+const readAPI = '/api/v1/me/notifications/read'
 const seenKey = 'announcement_seen_id'
 const row = (id: number, isRead = false) => ({
   id, type: 'announcement', title: `公告 ${id}`, content: `正文 ${id}`,
@@ -21,7 +21,7 @@ async function backend(page: Page, url: string, initial: unknown) {
   await page.route(`**${readAPI}`, route => {
     expect(route.request().method()).toBe('POST')
     state.writes.push(route.request().postDataJSON())
-    return route.fulfill({ json: { code: 200, data: { notifications: 0, messages: 0, total: 0 } } })
+    return route.fulfill({ json: { data: { affected: 1, unread_count: 0, scope: 'selected' } } })
   })
   await page.route('**/api/monitor/log', route => route.fulfill({ json: { code: 200 } }))
   return state

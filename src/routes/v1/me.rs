@@ -8,7 +8,7 @@ use axum::{
 };
 use sea_orm::{
     sea_query::Expr, ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter,
-    QueryOrder, QuerySelect, Set,
+    QueryOrder, QuerySelect, Set, TransactionTrait,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -31,7 +31,8 @@ pub struct InboxQuery {
     pub limit: Option<u64>,
 }
 
-pub const SENSITIVE_NOTICE_MASK: &str = "[私密通知内容已隐藏（内容AI不可读），请登录个人中心「通知」查看]";
+pub const SENSITIVE_NOTICE_MASK: &str =
+    "[私密通知内容已隐藏（内容AI不可读），请登录个人中心「通知」查看]";
 
 #[derive(Serialize)]
 pub struct NotificationDto {
@@ -63,7 +64,8 @@ fn project_inbox_notification(n: user_notification::Model) -> NotificationDto {
     }
 }
 
-pub const SENSITIVE_MESSAGE_MASK: &str = "[私密信件内容已隐藏（内容AI不可读），请登录个人中心「站内信箱」查看]";
+pub const SENSITIVE_MESSAGE_MASK: &str =
+    "[私密信件内容已隐藏（内容AI不可读），请登录个人中心「站内信箱」查看]";
 
 #[derive(Serialize)]
 pub struct MessageDto {
@@ -296,7 +298,10 @@ pub async fn get_activity(
         None
     };
 
-    envelope::ok(ActivityResponse { favorites, guestbook })
+    envelope::ok(ActivityResponse {
+        favorites,
+        guestbook,
+    })
 }
 
 #[derive(Serialize)]
@@ -316,7 +321,11 @@ pub async fn add_favorite(
         Err(resp) => return *resp,
     };
     if article_id <= 0 {
-        return envelope::err(StatusCode::BAD_REQUEST, "invalid_article_id", "文章编号无效");
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "invalid_article_id",
+            "文章编号无效",
+        );
     }
     let key = match parse_key(&headers) {
         Ok(k) => k,
@@ -339,7 +348,11 @@ pub async fn add_favorite(
             .await
             .map_err(|e| envelope::db_err("v1_fav_check_note", &e))?;
         if exists.is_none() {
-            return Err(envelope::err(StatusCode::NOT_FOUND, "article_not_found", "公开文章不存在"));
+            return Err(envelope::err(
+                StatusCode::NOT_FOUND,
+                "article_not_found",
+                "公开文章不存在",
+            ));
         }
         let already = user_favorite::Entity::find()
             .filter(user_favorite::Column::UserId.eq(actor.id))
@@ -380,7 +393,11 @@ pub async fn remove_favorite(
         Err(resp) => return *resp,
     };
     if article_id <= 0 {
-        return envelope::err(StatusCode::BAD_REQUEST, "invalid_article_id", "文章编号无效");
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "invalid_article_id",
+            "文章编号无效",
+        );
     }
     let key = match parse_key(&headers) {
         Ok(k) => k,
@@ -420,20 +437,76 @@ pub struct IdsBody {
     pub ids: Vec<i32>,
 }
 
+#[derive(Default, Deserialize, Serialize)]
+pub struct ReadMarkBody {
+    #[serde(default)]
+    pub ids: Vec<i32>,
+    #[serde(default)]
+    pub all: Option<bool>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum ReadScope {
+    AllUnread,
+    Selected(Vec<i32>),
+}
+
+impl ReadScope {
+    fn as_str(&self) -> &'static str {
+        match self {
+            Self::AllUnread => "all_unread",
+            Self::Selected(_) => "selected",
+        }
+    }
+}
+
+fn resolve_read_scope(body: &ReadMarkBody) -> Result<ReadScope, (&'static str, &'static str)> {
+    if body.all == Some(true) {
+        if !body.ids.is_empty() {
+            return Err(("invalid_scope", "不能同时指定全部已读和具体编号"));
+        }
+        return Ok(ReadScope::AllUnread);
+    }
+    if body.ids.is_empty() {
+        if body.all == Some(false) {
+            return Err(("empty_ids", "请指定要标记已读的编号"));
+        }
+        return Ok(ReadScope::AllUnread);
+    }
+    if body.ids.len() > 200 || body.ids.iter().any(|id| *id <= 0) {
+        return Err(("invalid_ids", "请提供 1 至 200 个有效正整数编号"));
+    }
+    let mut ids = body.ids.clone();
+    ids.sort_unstable();
+    ids.dedup();
+    Ok(ReadScope::Selected(ids))
+}
+
 #[derive(Serialize)]
 pub struct AffectedResult {
     pub affected: u64,
+}
+
+#[derive(Serialize)]
+pub struct ReadMarkResult {
+    pub affected: u64,
+    pub unread_count: u64,
+    pub scope: &'static str,
 }
 
 /// `POST /api/v1/me/notifications/read` (Tier 1)
 pub async fn mark_notifications_read(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    Json(body): Json<IdsBody>,
+    Json(body): Json<ReadMarkBody>,
 ) -> Response {
     let actor = match require_user(&state.db, &headers).await {
         Ok(a) => a,
         Err(resp) => return *resp,
+    };
+    let scope = match resolve_read_scope(&body) {
+        Ok(s) => s,
+        Err((code, msg)) => return envelope::err(StatusCode::BAD_REQUEST, code, msg),
     };
     let key = match parse_key(&headers) {
         Ok(k) => k,
@@ -449,21 +522,46 @@ pub async fn mark_notifications_read(
 
     let state_op = Arc::clone(&state);
     run_idempotent(&state.db, ctx, || async move {
-        let db = &state_op.db;
+        let txn = state_op
+            .db
+            .begin()
+            .await
+            .map_err(|e| envelope::db_err("v1_me_notifications_read_tx", &e))?;
         let mut update = user_notification::Entity::update_many()
             .col_expr(user_notification::Column::IsRead, Expr::value(true))
-            .col_expr(user_notification::Column::ReadAt, Expr::value(Some(now_local())))
+            .col_expr(
+                user_notification::Column::ReadAt,
+                Expr::value(Some(now_local())),
+            )
             .filter(user_notification::Column::UserId.eq(actor.id))
             .filter(user_notification::Column::DeletedAt.is_null())
             .filter(user_notification::Column::IsRead.eq(false));
-        if !body.ids.is_empty() {
-            update = update.filter(user_notification::Column::Id.is_in(body.ids));
+        let scope_label = scope.as_str();
+        if let ReadScope::Selected(ids) = scope {
+            update = update.filter(user_notification::Column::Id.is_in(ids));
         }
         let res = update
-            .exec(db)
+            .exec(&txn)
             .await
             .map_err(|e| envelope::db_err("v1_me_notifications_read", &e))?;
-        Ok((StatusCode::OK, AffectedResult { affected: res.rows_affected }))
+        let unread_count = user_notification::Entity::find()
+            .filter(user_notification::Column::UserId.eq(actor.id))
+            .filter(user_notification::Column::DeletedAt.is_null())
+            .filter(user_notification::Column::IsRead.eq(false))
+            .count(&txn)
+            .await
+            .map_err(|e| envelope::db_err("v1_me_notifications_unread_count", &e))?;
+        txn.commit()
+            .await
+            .map_err(|e| envelope::db_err("v1_me_notifications_read_commit", &e))?;
+        Ok((
+            StatusCode::OK,
+            ReadMarkResult {
+                affected: res.rows_affected,
+                unread_count,
+                scope: scope_label,
+            },
+        ))
     })
     .await
 }
@@ -472,11 +570,15 @@ pub async fn mark_notifications_read(
 pub async fn mark_messages_read(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    Json(body): Json<IdsBody>,
+    Json(body): Json<ReadMarkBody>,
 ) -> Response {
     let actor = match require_user(&state.db, &headers).await {
         Ok(a) => a,
         Err(resp) => return *resp,
+    };
+    let scope = match resolve_read_scope(&body) {
+        Ok(s) => s,
+        Err((code, msg)) => return envelope::err(StatusCode::BAD_REQUEST, code, msg),
     };
     let key = match parse_key(&headers) {
         Ok(k) => k,
@@ -492,21 +594,43 @@ pub async fn mark_messages_read(
 
     let state_op = Arc::clone(&state);
     run_idempotent(&state.db, ctx, || async move {
-        let db = &state_op.db;
+        let txn = state_op
+            .db
+            .begin()
+            .await
+            .map_err(|e| envelope::db_err("v1_me_messages_read_tx", &e))?;
         let mut update = user_message::Entity::update_many()
             .col_expr(user_message::Column::IsRead, Expr::value(true))
             .col_expr(user_message::Column::ReadAt, Expr::value(Some(now_local())))
             .filter(user_message::Column::ToUserId.eq(actor.id))
             .filter(user_message::Column::RecipientDeletedAt.is_null())
             .filter(user_message::Column::IsRead.eq(false));
-        if !body.ids.is_empty() {
-            update = update.filter(user_message::Column::Id.is_in(body.ids));
+        let scope_label = scope.as_str();
+        if let ReadScope::Selected(ids) = scope {
+            update = update.filter(user_message::Column::Id.is_in(ids));
         }
         let res = update
-            .exec(db)
+            .exec(&txn)
             .await
             .map_err(|e| envelope::db_err("v1_me_messages_read", &e))?;
-        Ok((StatusCode::OK, AffectedResult { affected: res.rows_affected }))
+        let unread_count = user_message::Entity::find()
+            .filter(user_message::Column::ToUserId.eq(actor.id))
+            .filter(user_message::Column::RecipientDeletedAt.is_null())
+            .filter(user_message::Column::IsRead.eq(false))
+            .count(&txn)
+            .await
+            .map_err(|e| envelope::db_err("v1_me_messages_unread_count", &e))?;
+        txn.commit()
+            .await
+            .map_err(|e| envelope::db_err("v1_me_messages_read_commit", &e))?;
+        Ok((
+            StatusCode::OK,
+            ReadMarkResult {
+                affected: res.rows_affected,
+                unread_count,
+                scope: scope_label,
+            },
+        ))
     })
     .await
 }
@@ -522,7 +646,11 @@ pub async fn delete_notifications(
         Err(resp) => return *resp,
     };
     if body.ids.is_empty() {
-        return envelope::err(StatusCode::BAD_REQUEST, "empty_ids", "请提供要删除的通知编号");
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "empty_ids",
+            "请提供要删除的通知编号",
+        );
     }
     let key = match parse_key(&headers) {
         Ok(k) => k,
@@ -550,7 +678,12 @@ pub async fn delete_notifications(
             .exec(db)
             .await
             .map_err(|e| envelope::db_err("v1_me_notifications_delete", &e))?;
-        Ok((StatusCode::OK, AffectedResult { affected: res.rows_affected }))
+        Ok((
+            StatusCode::OK,
+            AffectedResult {
+                affected: res.rows_affected,
+            },
+        ))
     })
     .await
 }
@@ -581,7 +714,11 @@ pub async fn get_quota(State(state): State<Arc<AppState>>, headers: HeaderMap) -
         Ok(u) => u,
         Err(error) => return envelope::db_err("v1_me_quota_user", &error),
     }) else {
-        return envelope::err(StatusCode::NOT_FOUND, "account_not_found", "账号不存在，请重新登录");
+        return envelope::err(
+            StatusCode::NOT_FOUND,
+            "account_not_found",
+            "账号不存在，请重新登录",
+        );
     };
     let view = crate::quota::view(
         row.chat_quota_used,
@@ -672,7 +809,11 @@ pub async fn apply_quota(
         }
         let inserted = quota_request::ActiveModel {
             user_id: Set(actor.id),
-            reason: Set(if reason.is_empty() { None } else { Some(reason) }),
+            reason: Set(if reason.is_empty() {
+                None
+            } else {
+                Some(reason)
+            }),
             status: Set(quota_route::STATUS_PENDING),
             ..Default::default()
         }
@@ -773,5 +914,63 @@ mod tests {
         assert!(dto.is_sensitive);
         assert_eq!(dto.title, "重要私密通知");
         assert_eq!(dto.content.as_deref(), Some(SENSITIVE_NOTICE_MASK));
+    }
+
+    #[test]
+    fn resolve_read_scope_handles_agent_compat_and_explicit_flags() {
+        // Legacy/Agent callers omit `all` and send empty `ids` => mark all unread.
+        assert_eq!(
+            resolve_read_scope(&ReadMarkBody {
+                ids: vec![],
+                all: None
+            }),
+            Ok(ReadScope::AllUnread)
+        );
+        // Explicit `all: true` with empty ids => mark all unread.
+        assert_eq!(
+            resolve_read_scope(&ReadMarkBody {
+                ids: vec![],
+                all: Some(true)
+            }),
+            Ok(ReadScope::AllUnread)
+        );
+        // Explicit `all: true` + non-empty ids => rejected as ambiguous.
+        assert_eq!(
+            resolve_read_scope(&ReadMarkBody {
+                ids: vec![1],
+                all: Some(true)
+            })
+            .unwrap_err()
+            .0,
+            "invalid_scope"
+        );
+        // Explicit `all: false` + empty ids => rejected so callers never mark all by accident.
+        assert_eq!(
+            resolve_read_scope(&ReadMarkBody {
+                ids: vec![],
+                all: Some(false)
+            })
+            .unwrap_err()
+            .0,
+            "empty_ids"
+        );
+        // Selected ids are sorted and deduplicated.
+        assert_eq!(
+            resolve_read_scope(&ReadMarkBody {
+                ids: vec![5, 2, 5],
+                all: Some(false)
+            }),
+            Ok(ReadScope::Selected(vec![2, 5]))
+        );
+        // Non-positive id rejected.
+        assert_eq!(
+            resolve_read_scope(&ReadMarkBody {
+                ids: vec![0, 2],
+                all: None
+            })
+            .unwrap_err()
+            .0,
+            "invalid_ids"
+        );
     }
 }

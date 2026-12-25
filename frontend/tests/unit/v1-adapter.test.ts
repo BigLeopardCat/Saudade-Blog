@@ -16,6 +16,8 @@ import {
     getMyQuota,
     getQuotaRequests,
     ok,
+    readMessages,
+    readNotifications,
     removeFavorite,
     reviewQuotaRequest,
 } from '../../src/apis/ProfileMethods';
@@ -210,5 +212,35 @@ describe('v1Adapter and Batch 1 /api/v1/* frontend migrations', () => {
             method: 'POST',
             data: { name: 'Tokio', color: '#00aaff', parent_id: 14 },
         });
+    });
+
+    it('routes Batch 3 notification and message read markers through /api/v1/me/*', async () => {
+        mockRequest.mockResolvedValueOnce({
+            status: 200,
+            data: { data: { affected: 2, unread_count: 3, scope: 'selected' } },
+        });
+        const noticeRes = await readNotifications({ ids: [10, 11] });
+        expect(ok(noticeRes)).toBe(true);
+        expect(noticeRes.data.data).toEqual({ affected: 2, unreadCount: 3, scope: 'selected' });
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/me/notifications/read',
+            method: 'POST',
+            data: { ids: [10, 11], all: false },
+        });
+        expect(lastCall().headers['Idempotency-Key']).toBeTruthy();
+
+        mockRequest.mockResolvedValueOnce({
+            status: 200,
+            data: { data: { affected: 5, unread_count: 0, scope: 'all_unread' } },
+        });
+        const mailRes = await readMessages({ all: true });
+        expect(ok(mailRes)).toBe(true);
+        expect(mailRes.data.data).toEqual({ affected: 5, unreadCount: 0, scope: 'all_unread' });
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/me/messages/read',
+            method: 'POST',
+            data: { ids: [], all: true },
+        });
+        expect(lastCall().headers['Idempotency-Key']).toBeTruthy();
     });
 });
