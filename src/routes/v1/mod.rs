@@ -149,15 +149,19 @@ pub fn router() -> Router<Arc<AppState>> {
         )
         .route(
             "/api/v1/admin/taxonomy/{resource}",
-            post(admin_writes::create_taxonomy),
+            post(admin_writes::create_taxonomy).delete(admin_writes::delete_taxonomy_batch),
         )
         .route(
             "/api/v1/admin/taxonomy/{resource}/{id}",
-            delete(admin_writes::delete_taxonomy),
+            patch(admin_writes::update_taxonomy).delete(admin_writes::delete_taxonomy),
         )
         .route(
             "/api/v1/admin/announcements",
             post(admin_writes::create_announcement).delete(admin_writes::delete_announcements),
+        )
+        .route(
+            "/api/v1/admin/announcements/{id}",
+            patch(admin_writes::update_announcement),
         )
         .route(
             "/api/v1/admin/todos",

@@ -23,10 +23,10 @@ import {
 } from '../../src/apis/ProfileMethods';
 import { getTodos } from '../../src/apis/DashboardMethods';
 import { createTalk, delTalkById, updateTalkById } from '../../src/apis/TalkMethods';
-import { createAnnouncement, deleteAnnouncement } from '../../src/apis/AnnouncementMethods';
+import { createAnnouncement, deleteAnnouncement, pinAnnouncement, updateAnnouncement } from '../../src/apis/AnnouncementMethods';
 import { delAllNotes, delNote } from '../../src/apis/NoteMethods';
-import { delCategory } from '../../src/apis/CategoryMethods';
-import { addTagOne, addTagTwo } from '../../src/apis/TagMethods';
+import { addCategory, delAllCategory, delCategory, updateCategory } from '../../src/apis/CategoryMethods';
+import { addTagOne, addTagTwo, delTag, updateTagOne, updateTagTwo } from '../../src/apis/TagMethods';
 
 describe('v1Adapter and Batch 1 /api/v1/* frontend migrations', () => {
     beforeEach(() => {
@@ -242,5 +242,65 @@ describe('v1Adapter and Batch 1 /api/v1/* frontend migrations', () => {
             data: { ids: [], all: true },
         });
         expect(lastCall().headers['Idempotency-Key']).toBeTruthy();
+    });
+
+    it('routes Batch 4 announcement updates/pins and full category/tag CRUD through /api/v1/*', async () => {
+        mockRequest.mockResolvedValue({ status: 200, data: { data: { id: 7 } } });
+
+        await updateAnnouncement(7, { title: 'Updated', content: 'Body' });
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/admin/announcements/7',
+            method: 'PATCH',
+            data: { title: 'Updated', content: 'Body' },
+        });
+
+        await pinAnnouncement(7, true);
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/admin/announcements/7',
+            method: 'PATCH',
+            data: { pinned: true },
+        });
+
+        await addCategory({ categoryTitle: 'Tech', color: '#112233', introduce: 'Notes', icon: 'fa-code', pathName: 'tech' });
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/admin/taxonomy/category',
+            method: 'POST',
+            data: { name: 'Tech', color: '#112233', path_name: 'tech', introduce: 'Notes', icon: 'fa-code' },
+        });
+
+        await updateCategory({ categoryTitle: 'Eng', color: '#112233', introduce: 'Notes', icon: 'fa-code', pathName: 'tech' }, 11);
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/admin/taxonomy/category/11',
+            method: 'PATCH',
+            data: { name: 'Eng', color: '#112233', path_name: 'tech', introduce: 'Notes', icon: 'fa-code' },
+        });
+
+        await delAllCategory([11, 12]);
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/admin/taxonomy/category',
+            method: 'DELETE',
+            data: { ids: [11, 12] },
+        });
+
+        await delTag('two', [4, 5]);
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/admin/taxonomy/tag',
+            method: 'DELETE',
+            data: { level: 'two', ids: [4, 5] },
+        });
+
+        await updateTagOne(1, { title: 'Backend', color: '#336699' });
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/admin/taxonomy/tag/1',
+            method: 'PATCH',
+            data: { level: 'one', name: 'Backend', color: '#336699' },
+        });
+
+        await updateTagTwo(2, { title: 'Rust', color: '#ff5500' });
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/admin/taxonomy/tag/2',
+            method: 'PATCH',
+            data: { level: 'two', name: 'Rust', color: '#ff5500' },
+        });
     });
 });

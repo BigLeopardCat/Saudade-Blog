@@ -26,26 +26,38 @@ function delCategory(key: number){
 }
 
 function delAllCategory(selectedRowKeys: React.Key[]){
-    return http({
-        url: '/api/protected/category',
+    return v1Request({
+        url: '/api/v1/admin/taxonomy/category',
         method: 'DELETE',
-        data: selectedRowKeys
+        data: { ids: selectedRowKeys.map(Number) }
     })
 }
 
 function addCategory(data: newCategory){
-    return http({
-            url: '/api/protected/category',
-            method: 'POST',
-            data: data
+    return v1Request({
+        url: '/api/v1/admin/taxonomy/category',
+        method: 'POST',
+        data: {
+            name: data.categoryTitle,
+            color: data.color,
+            path_name: data.pathName,
+            introduce: data.introduce,
+            icon: data.icon,
+        }
     })
 }
 
-function updateCategory(update: newCategory,isEdit: number){
-    return http({
-        url: `/api/protected/category/${isEdit}`,
-        method: 'POST',
-        data: update
+function updateCategory(update: newCategory, isEdit: number){
+    return v1Request({
+        url: `/api/v1/admin/taxonomy/category/${isEdit}`,
+        method: 'PATCH',
+        data: {
+            name: update.categoryTitle,
+            color: update.color,
+            path_name: update.pathName,
+            introduce: update.introduce,
+            icon: update.icon,
+        }
     })
 }
 

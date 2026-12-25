@@ -3,7 +3,7 @@ import { test, expect } from './sandbox'
 
 test.use({ entry: 'announcement' })
 const listAPI = '**/api/public/announcements'
-const writeAPI = '**/api/protected/announcements'
+const writeAPI = '**/api/v1/admin/announcements'
 
 for (const failure of ['business', 'transport'] as const) {
   test(`failed ${failure} save keeps the draft and permits one successful retry`, async ({ page, sandboxURL }) => {
@@ -20,8 +20,8 @@ for (const failure of ['business', 'transport'] as const) {
       if (requests === 1) {
         await gate
         if (failure === 'transport') await route.abort('failed')
-        else await route.fulfill({ json: { code: 500, message: '写入失败' } })
-      } else await route.fulfill({ json: { code: 200, data: { id: 10 } } })
+        else await route.fulfill({ status: 400, json: { error: { code: 'bad_request', message: '写入失败' } } })
+      } else await route.fulfill({ status: 201, json: { data: { id: 10 } } })
     })
     await page.goto(sandboxURL)
     await page.evaluate(() => {
@@ -112,11 +112,13 @@ test('failed announcement update preserves the existing draft and notifies only 
   const existing = { id: 7, title: '已有公告', content: '原有正文', createdAt: '2026-10-23T12:00:00+08:00' }
   let updates = 0
   await page.route(listAPI, route => route.fulfill({ json: { code: 200, data: [existing] } }))
-  await page.route('**/api/protected/announcements/7', route => {
-    expect(route.request().method()).toBe('PUT')
+  await page.route('**/api/v1/admin/announcements/7', route => {
+    expect(route.request().method()).toBe('PATCH')
     expect(route.request().postDataJSON()).toEqual({ title: '修改中的公告', content: '编辑失败也必须保留的正文' })
     updates += 1
-    return route.fulfill({ json: updates === 1 ? { code: 500, message: '更新公告失败' } : { code: 200 } })
+    return route.fulfill(updates === 1
+      ? { status: 400, json: { error: { code: 'bad_request', message: '更新公告失败' } } }
+      : { status: 200, json: { data: { id: 7 } } })
   })
   await page.goto(sandboxURL)
   await page.evaluate(() => {
@@ -155,10 +157,12 @@ test('announcement delete preserves selection on failure and refreshes pinned co
   })
   await page.route(writeAPI, route => {
     expect(route.request().method()).toBe('DELETE')
-    expect(route.request().postDataJSON()).toEqual([7])
+    expect(route.request().postDataJSON()).toEqual({ ids: [7] })
     deletes += 1
     removed = deletes > 1
-    return route.fulfill({ json: removed ? { code: 200 } : { code: 500, message: '删除公告失败' } })
+    return route.fulfill(removed
+      ? { status: 200, json: { data: { deleted: 1 } } }
+      : { status: 400, json: { error: { code: 'bad_request', message: '删除公告失败' } } })
   })
   await page.goto(sandboxURL)
   await page.evaluate(() => {
@@ -189,13 +193,13 @@ test('announcement pinning keeps the saved state on failure and publishes a succ
     let pinned=true,writes=0
     await page.route(listAPI,route=>route.fulfill({json:{code:200,data:[{id:7,title:'站点维护',content:'公告正文',createdAt:'2026-11-17 09:45:00'}]}}))
     await page.route('**/api/public/pinned-announcements',route=>route.fulfill({json:{code:200,data:pinned?[{id:7}]:[]}}))
-    await page.route('**/api/protected/announcements/7/pin',route=>{
-        expect(route.request().method()).toBe('PUT')
+    await page.route('**/api/v1/admin/announcements/7',route=>{
+        expect(route.request().method()).toBe('PATCH')
         expect(route.request().postDataJSON()).toEqual({pinned:false})
         writes++
-        if(writes===1)return route.fulfill({json:{code:500,message:'保存置顶失败'}})
+        if(writes===1)return route.fulfill({status:400,json:{error:{code:'bad_request',message:'保存置顶失败'}}})
         pinned=false
-        return route.fulfill({json:{code:200,data:'saved'}})
+        return route.fulfill({status:200,json:{data:{id:7,pinned:false}}})
     })
     await page.goto(sandboxURL)
     const control=page.getByRole('switch',{name:'取消置顶公告：站点维护'})

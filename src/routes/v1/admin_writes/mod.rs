@@ -14,11 +14,17 @@ mod todos;
 mod tests;
 
 pub use accounts::{account_action, review_quota_request, AccountActionBody, AccountActionResult};
-pub use announcements::{create_announcement, delete_announcements, AnnouncementBody};
+pub use announcements::{
+    create_announcement, delete_announcements, update_announcement, AnnouncementBody,
+    AnnouncementPatchBody,
+};
 pub use articles::{
     article_actions, create_article, update_article, AdminArticleDraftResult, ArticleActionBody,
     CreateArticleBody, UpdateArticleBody,
 };
 pub use moderation::{moderation_actions, reply_comment, ModerationActionBody};
-pub use taxonomy::{create_taxonomy, delete_taxonomy, IdCreated, TaxonomyCreateBody};
+pub use taxonomy::{
+    create_taxonomy, delete_taxonomy, delete_taxonomy_batch, update_taxonomy, IdCreated,
+    TaxonomyBatchDeleteBody, TaxonomyCreateBody, TaxonomyUpdateBody,
+};
 pub use todos::{create_todo, delete_todos, patch_todo, TodoCreateBody, TodoPatchBody};

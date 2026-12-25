@@ -9,13 +9,15 @@ for (const width of [1280, 390]) {
     let creates = 0
     const writes: { path: string; body: Record<string, unknown> }[] = []
     await page.route('**/api/public/category', route => route.fulfill({ json: { code: 200, data: [{ categoryKey: 11, categoryTitle: '技术札记', pathName: 'tech-notes', introduce: '记录代码与工程实践', color: '#765ca0', icon: 'fa-code', noteCount: 28 }] } }))
-    await page.route('**/api/protected/category**', async route => {
+    await page.route('**/api/v1/admin/taxonomy/category**', async route => {
       const path = new URL(route.request().url()).pathname
       writes.push({ path, body: route.request().postDataJSON() })
-      if (path === '/api/protected/category') {
+      if (path === '/api/v1/admin/taxonomy/category' && route.request().method() === 'POST') {
         creates += 1
-        await route.fulfill({ json: creates === 1 ? { code: 500, message: '分类写入失败' } : { code: 200 } })
-      } else await route.fulfill({ json: { code: 200 } })
+        await route.fulfill(creates === 1
+          ? { status: 400, json: { error: { code: 'bad_request', message: '分类写入失败' } } }
+          : { status: 201, json: { data: { id: 12 } } })
+      } else await route.fulfill({ status: 200, json: { data: { id: 11 } } })
     })
     await page.goto(sandboxURL)
     await expect(page.getByRole('button', { name: '编辑分类 技术札记' })).toBeVisible()
@@ -45,6 +47,6 @@ for (const width of [1280, 390]) {
     await dialog.getByRole('button', { name: '保存修改' }).click()
     await expect(dialog).toBeHidden()
     expect(writes).toHaveLength(3)
-    expect(writes[2]).toMatchObject({ path: '/api/protected/category/11', body: { categoryTitle: '工程札记', pathName: 'tech-notes' } })
+    expect(writes[2]).toMatchObject({ path: '/api/v1/admin/taxonomy/category/11', body: { name: '工程札记', path_name: 'tech-notes' } })
   })
 }

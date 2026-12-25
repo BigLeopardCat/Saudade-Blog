@@ -10,13 +10,16 @@ for (const width of [1280, 390]) {
     let childCreates = 0
     await page.route('**/api/public/tagone', route => route.fulfill({ json: { code: 200, data: [{ tagKey: 1, title: '技术札记', level: 1, color: '#765ca0' }] } }))
     await page.route('**/api/public/tagtwo', route => route.fulfill({ json: { code: 200, data: [{ tagKey: 1, title: '重号子标签', level: 2, color: '#4b8f81', fatherKey: 1, fatherTag: '技术札记' }] } }))
-    await page.route('**/api/protected/**', async route => {
+    await page.route('**/api/v1/admin/taxonomy/tag**', async route => {
       const path = new URL(route.request().url()).pathname
-      writes.push({ method: route.request().method(), path, body: route.request().postDataJSON() })
-      if (path === '/api/protected/tagtwo') {
+      const body = route.request().postDataJSON()
+      writes.push({ method: route.request().method(), path, body })
+      if (path === '/api/v1/admin/taxonomy/tag' && route.request().method() === 'POST' && body?.parent_id) {
         childCreates += 1
-        await route.fulfill({ json: childCreates === 1 ? { code: 500, message: '标签写入失败' } : { code: 200 } })
-      } else await route.fulfill({ json: { code: 200 } })
+        await route.fulfill(childCreates === 1
+          ? { status: 400, json: { error: { code: 'bad_request', message: '标签写入失败' } } }
+          : { status: 201, json: { data: { id: 2 } } })
+      } else await route.fulfill({ status: 200, json: { data: { id: 1 } } })
     })
     await page.goto(sandboxURL)
     await expect(page.getByText('重号子标签', { exact: true })).toBeVisible()
@@ -31,7 +34,7 @@ for (const width of [1280, 390]) {
     await page.getByLabel('标签名称').fill('修改子标签')
     await page.getByRole('button', { name: '保存修改' }).click()
     await expect.poll(() => writes.length).toBe(1)
-    expect(writes[0]).toMatchObject({ method: 'PUT', path: '/api/protected/tagtwo/1', body: { title: '修改子标签' } })
+    expect(writes[0]).toMatchObject({ method: 'PATCH', path: '/api/v1/admin/taxonomy/tag/1', body: { level: 'two', name: '修改子标签' } })
     await page.getByRole('button', { name: '结束编辑' }).click()
     await page.getByText('技术札记', { exact: true }).click()
     await page.getByRole('button', { name: '在此主标签下新建子标签' }).click()
@@ -42,7 +45,7 @@ for (const width of [1280, 390]) {
     await page.getByRole('button', { name: '创建标签' }).click()
     await expect(page.getByLabel('标签名称')).toHaveValue('')
     expect(writes.slice(1)).toHaveLength(2)
-    for (const write of writes.slice(1)) expect(write).toMatchObject({ method: 'POST', path: '/api/protected/tagtwo', body: { title: '要保留的草稿标签', fatherTag: 1 } })
+    for (const write of writes.slice(1)) expect(write).toMatchObject({ method: 'POST', path: '/api/v1/admin/taxonomy/tag', body: { name: '要保留的草稿标签', parent_id: 1 } })
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
   })
 }

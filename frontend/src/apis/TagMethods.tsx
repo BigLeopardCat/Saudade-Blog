@@ -101,10 +101,10 @@ async function initTree(){
 }
 /** 按指定层级删除标签及其引用，避免同 id 的跨级误删。 */
 function delTag(level: 'one' | 'two', ids: React.Key[]) {
-    return http({
-        url: '/api/protected/tag',
+    return v1Request({
+        url: '/api/v1/admin/taxonomy/tag',
         method: 'DELETE',
-        data: { level, ids }
+        data: { level, ids: ids.map(Number) }
     })
 }
 
@@ -191,19 +191,19 @@ function renderNoteTagsCollapsed(noteTags: number[], tagList: unknown, max: numb
 
 // 更新一级标签
 function updateTagOne(id: number, data: { title: string; color: string }) {
-    return http({
-        url: `/api/protected/tagone/${id}`,
-        method: 'PUT',
-        data: data
+    return v1Request({
+        url: `/api/v1/admin/taxonomy/tag/${id}`,
+        method: 'PATCH',
+        data: { level: 'one', name: data.title, color: data.color }
     })
 }
 
 // 更新二级标签
 function updateTagTwo(id: number, data: { title: string; color: string }) {
-    return http({
-        url: `/api/protected/tagtwo/${id}`,
-        method: 'PUT',
-        data: data
+    return v1Request({
+        url: `/api/v1/admin/taxonomy/tag/${id}`,
+        method: 'PATCH',
+        data: { level: 'two', name: data.title, color: data.color }
     })
 }
 

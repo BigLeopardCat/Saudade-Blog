@@ -17,10 +17,10 @@ function createAnnouncement(data: { title: string; content: string }) {
 }
 
 function updateAnnouncement(id: number, data: { title: string; content: string }) {
-    return http({
-        url: `/api/protected/announcements/${id}`,
-        method: 'PUT',
-        data: data
+    return v1Request({
+        url: `/api/v1/admin/announcements/${id}`,
+        method: 'PATCH',
+        data,
     })
 }
 
@@ -45,5 +45,9 @@ export function getPinnedAnnouncements(signal?: AbortSignal) {
     return http.get('/api/public/pinned-announcements', {signal})
 }
 export function pinAnnouncement(id: number, pinned: boolean) {
-    return http.put(`/api/protected/announcements/${id}/pin`, {pinned})
+    return v1Request({
+        url: `/api/v1/admin/announcements/${id}`,
+        method: 'PATCH',
+        data: { pinned },
+    })
 }
