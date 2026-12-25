@@ -22,6 +22,9 @@ import {
 import { getTodos } from '../../src/apis/DashboardMethods';
 import { createTalk, delTalkById, updateTalkById } from '../../src/apis/TalkMethods';
 import { createAnnouncement, deleteAnnouncement } from '../../src/apis/AnnouncementMethods';
+import { delAllNotes, delNote } from '../../src/apis/NoteMethods';
+import { delCategory } from '../../src/apis/CategoryMethods';
+import { addTagOne, addTagTwo } from '../../src/apis/TagMethods';
 
 describe('v1Adapter and Batch 1 /api/v1/* frontend migrations', () => {
     beforeEach(() => {
@@ -169,5 +172,43 @@ describe('v1Adapter and Batch 1 /api/v1/* frontend migrations', () => {
         // GET requests do not attach Idempotency-Key
         await v1Request({ url: '/api/v1/me/quota', method: 'GET' });
         expect(lastCall().headers['Idempotency-Key']).toBeUndefined();
+    });
+
+    it('routes Batch 2 note deletions and taxonomy CRUD through /api/v1/*', async () => {
+        mockRequest.mockResolvedValue({ status: 200, data: { data: { affected: 1 } } });
+
+        await delNote(101);
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/admin/articles/actions',
+            method: 'POST',
+            data: { action: 'delete', article_ids: [101] },
+        });
+
+        await delAllNotes([101, 102]);
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/admin/articles/actions',
+            method: 'POST',
+            data: { action: 'delete', article_ids: [101, 102] },
+        });
+
+        await delCategory(13);
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/admin/taxonomy/category/13',
+            method: 'DELETE',
+        });
+
+        await addTagOne({ title: 'Rust', color: '#ff5500' });
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/admin/taxonomy/tag',
+            method: 'POST',
+            data: { name: 'Rust', color: '#ff5500' },
+        });
+
+        await addTagTwo({ title: 'Tokio', color: '#00aaff', fatherTag: 14 });
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/admin/taxonomy/tag',
+            method: 'POST',
+            data: { name: 'Tokio', color: '#00aaff', parent_id: 14 },
+        });
     });
 });

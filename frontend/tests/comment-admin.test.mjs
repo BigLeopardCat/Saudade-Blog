@@ -13,8 +13,9 @@ const settings = read('src/routes/web_info.rs');
 const shared = read('frontend/src/pages/Dashboard/ContentManage/shared.tsx');
 const source = comp + api;
 assert.ok(api.includes("http.get('/api/protect/comments',"));
-assert.ok(api.includes('http.put(`/api/protect/comments/${id}/audit`, {approved, reason}, {signal})'));
-assert.ok(api.includes('http.delete(`/api/protect/comments/${id}`, {signal})'));
+assert.ok(api.includes("url: '/api/v1/admin/moderation/actions'"));
+assert.ok(api.includes("resource: 'comment'"));
+assert.ok(api.includes("action: 'delete'"));
 assert.ok(!source.includes('/api/protect/board'));
 assert.ok(admin.includes('pub async fn list_comments_admin'));
 for (const field of ['noteId','noteTitle','userId','replyToNickname','createTime','aiResult','aiReason','rejectReason','isDeleted']) {

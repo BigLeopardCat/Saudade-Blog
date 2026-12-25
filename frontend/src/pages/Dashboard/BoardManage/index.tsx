@@ -6,6 +6,7 @@ import { ReloadOutlined } from "@ant-design/icons";
 import type { ColumnsType } from 'antd/es/table';
 import type { AppDispatch } from "../../../store";
 import http from "../../../apis/axios.tsx";
+import { v1Request } from "../../../apis/v1Adapter";
 import { adminApi, useAdminBoardQuery, useWebSettingsQuery, type BoardAdminItem as BoardItem } from "../../../apis/adminApi";
 import { BOARD_REJECT_PRESETS, REJECT_REASON_MAX, aiTip } from "../ContentManage/shared";
 
@@ -95,7 +96,12 @@ const BoardManage = () => {
 
     const audit = async (id: number, approved: number, reason?: string) => {
         try {
-            const res = await http.put(`/api/protect/board/${id}/audit`, { approved, reason });
+            const action = approved === 1 ? 'approve' : 'reject';
+            const res = await v1Request({
+                url: '/api/v1/admin/moderation/actions',
+                method: 'POST',
+                data: { resource: 'guestbook', action, ids: [id], reason: reason?.trim() || undefined },
+            });
             if (res.data?.code === 200) {
                 message.success(approved === 1 ? '已通过，留言板展示' : '已驳回（未通过），不展示');
                 dispatch(adminApi.util.invalidateTags(['AdminBoard']));
@@ -124,7 +130,11 @@ const BoardManage = () => {
     /* 删除留言：管理员确认后删除，留言板不再展示 */
     const del = async (id: number) => {
         try {
-            const res = await http.delete(`/api/protect/board/${id}`);
+            const res = await v1Request({
+                url: '/api/v1/admin/moderation/actions',
+                method: 'POST',
+                data: { resource: 'guestbook', action: 'delete', ids: [id] },
+            });
             if (res.data?.code === 200) {
                 message.success('已删除');
                 dispatch(adminApi.util.invalidateTags(['AdminBoard']));

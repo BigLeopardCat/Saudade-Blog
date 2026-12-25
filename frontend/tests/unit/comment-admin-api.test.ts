@@ -4,7 +4,7 @@ import {commentAdminApi,type CommentPageArgs,type CommentAdminItem} from '../../
 import {privateApi} from '../../src/apis/privateApi'
 import {deferred} from '../helpers/deferred'
 
-const {http}=vi.hoisted(()=>({http:{get:vi.fn(),put:vi.fn(),delete:vi.fn()}}))
+const {http}=vi.hoisted(()=>({http:{get:vi.fn(),put:vi.fn(),delete:vi.fn(),request:vi.fn()}}))
 vi.mock('../../src/apis/axios',()=>({default:http}))
 const token=(id:number,signature='current')=>`header.${btoa(JSON.stringify({sub:id,role:'admin',exp:Math.floor(Date.now()/1000)+3600}))}.${signature}`
 const login=(id:number,signature='current')=>{
@@ -73,10 +73,10 @@ describe('administrator comment query lifecycle',()=>{
         http.get.mockResolvedValue(envelope([item(1)]))
         const request=store.dispatch(commentAdminApi.endpoints.adminComments.initiate(args({page:3})))
         await request.unwrap()
-        http.put.mockResolvedValueOnce(envelope(null,undefined,500))
+        http.request.mockResolvedValueOnce({status:400,data:{error:{message:'审核失败'}}})
         await expect(store.dispatch(commentAdminApi.endpoints.auditComment.initiate({ownerUserId:7,id:1,approved:0,reason:'reason'})).unwrap()).rejects.toBeTruthy()
         expect(http.get).toHaveBeenCalledTimes(1)
-        http.delete.mockResolvedValueOnce(envelope('ok'))
+        http.request.mockResolvedValueOnce({status:200,data:{data:{affected:1}}})
         await store.dispatch(commentAdminApi.endpoints.deleteComment.initiate({ownerUserId:7,id:1})).unwrap()
         await vi.waitFor(()=>expect(http.get).toHaveBeenCalledTimes(2))
         expect(http.get.mock.calls[1][1].params.page).toBe(3)

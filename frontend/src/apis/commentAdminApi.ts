@@ -2,6 +2,7 @@ import type {AxiosResponse} from 'axios'
 import {currentPrivateOwner, privateApi} from './privateApi'
 import {getLiveAuthToken} from '../utils/useAuthToken'
 import http from './axios'
+import {v1Request, type V1Response} from './v1Adapter'
 
 export interface CommentAdminItem {
     id: number; noteId: number; noteTitle: string; content: string;
@@ -17,7 +18,7 @@ export const COMMENT_PAGE_SIZE = 10
 interface CommentPage {items: CommentAdminItem[]; total: number}
 interface Envelope<T> {code: number; message?: string; data: T; total?: number}
 
-async function owned<T>(owner: number, read: () => Promise<AxiosResponse<Envelope<T>>>) {
+async function owned<T>(owner: number, read: () => Promise<AxiosResponse<Envelope<T>> | V1Response<T>>): Promise<Envelope<T>> {
     const token = getLiveAuthToken()
     if (!token || currentPrivateOwner() !== owner) throw new Error('登录状态已变化')
     const response = await read()
@@ -25,7 +26,7 @@ async function owned<T>(owner: number, read: () => Promise<AxiosResponse<Envelop
     if (response.status !== 200 || response.data?.code !== 200) {
         throw new Error(response.data?.message || '评论请求失败，请重试')
     }
-    return response.data
+    return response.data as Envelope<T>
 }
 const failure = (error: unknown) => ({error: {message: error instanceof Error ? error.message : '评论请求失败，请重试'}})
 
@@ -57,7 +58,14 @@ export const commentAdminApi = privateApi.enhanceEndpoints({addTagTypes: ['Comme
         auditComment: build.mutation<string, {ownerUserId: number; id: number; approved: number; reason?: string}>({
             async queryFn({ownerUserId, id, approved, reason}, {signal}) {
                 try {
-                    const body = await owned<string>(ownerUserId, () => http.put(`/api/protect/comments/${id}/audit`, {approved, reason}, {signal}))
+                    const action = approved === 1 ? 'approve' : 'reject'
+                    const body = await owned<string>(ownerUserId, () => v1Request<unknown, string>({
+                        url: '/api/v1/admin/moderation/actions',
+                        method: 'POST',
+                        data: {resource: 'comment', action, ids: [id], reason: reason?.trim() || undefined},
+                        signal,
+                        map: () => 'ok',
+                    }))
                     return {data: body.data}
                 } catch (error) { return failure(error) }
             },
@@ -66,7 +74,13 @@ export const commentAdminApi = privateApi.enhanceEndpoints({addTagTypes: ['Comme
         deleteComment: build.mutation<string, {ownerUserId: number; id: number}>({
             async queryFn({ownerUserId, id}, {signal}) {
                 try {
-                    const body = await owned<string>(ownerUserId, () => http.delete(`/api/protect/comments/${id}`, {signal}))
+                    const body = await owned<string>(ownerUserId, () => v1Request<unknown, string>({
+                        url: '/api/v1/admin/moderation/actions',
+                        method: 'POST',
+                        data: {resource: 'comment', action: 'delete', ids: [id]},
+                        signal,
+                        map: () => 'ok',
+                    }))
                     return {data: body.data}
                 } catch (error) { return failure(error) }
             },

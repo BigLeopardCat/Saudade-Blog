@@ -1,4 +1,5 @@
 import http from "./axios.tsx";
+import {v1Request} from "./v1Adapter";
 import React from "react";
 interface status{
     isTop: number
@@ -76,18 +77,18 @@ function getNotes(){
 }
 
 function delNote(key: number){
-    return http({
-        url: '/api/protected/notes',
-        method: 'DELETE',
-        data: [key]
+    return v1Request({
+        url: '/api/v1/admin/articles/actions',
+        method: 'POST',
+        data: { action: 'delete', article_ids: [key] }
     })
 }
 
 function delAllNotes(selectedRowKeys: React.Key[]){
-    return http({
-        url: '/api/protected/notes',
-        method: 'DELETE',
-        data: selectedRowKeys
+    return v1Request({
+        url: '/api/v1/admin/articles/actions',
+        method: 'POST',
+        data: { action: 'delete', article_ids: selectedRowKeys.map(Number) }
     })
 }
 

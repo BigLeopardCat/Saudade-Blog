@@ -1,4 +1,5 @@
 import http from "./axios.tsx";
+import {v1Request} from "./v1Adapter";
 import React from "react";
 
 interface newCategory{
@@ -18,10 +19,9 @@ function getCategories(signal?: AbortSignal){
 }
 
 function delCategory(key: number){
-    return http({
-        url: '/api/protected/category',
+    return v1Request({
+        url: `/api/v1/admin/taxonomy/category/${key}`,
         method: 'DELETE',
-        data: [key]
     })
 }
 

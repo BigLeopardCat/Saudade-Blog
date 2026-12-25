@@ -1,4 +1,5 @@
 import http from "./axios.tsx";
+import {v1Request} from "./v1Adapter";
 import {TagLevelOne, TagLevelTwo} from "../interface/TagType";
 import React from "react";
 import type {NoteTagRef} from "../interface/NoteType";
@@ -47,10 +48,10 @@ async function getTagOne() {
 }
 // 新增一级标签
 function addTagOne(newTag: addNewTagOne){
-    return http({
-        url: '/api/protected/tagone',
+    return v1Request({
+        url: '/api/v1/admin/taxonomy/tag',
         method: 'POST',
-        data: newTag
+        data: { name: newTag.title, color: newTag.color }
     })
 }
 // 获取二级标签
@@ -75,10 +76,10 @@ async function getTagTwo() {
 }
 // 新增二级标签
 async function addTagTwo(newTag: addNewTagTwo){
-    return http({
-        url: '/api/protected/tagtwo',
+    return v1Request({
+        url: '/api/v1/admin/taxonomy/tag',
         method: 'POST',
-        data: newTag
+        data: { name: newTag.title, color: newTag.color, parent_id: newTag.fatherTag }
     })
 }
 /** 按 fatherKey 建立标签树；父 id 缺失时回退为父名匹配。 */
