@@ -1,6 +1,14 @@
+import {readdirSync, readFileSync} from 'node:fs';
+import path from 'node:path';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import GuidedTour from '../../src/components/Live2dAgent/GuidedTour';
+import {computeCardPosition} from '../../src/components/Live2dAgent/GuidedTour/cardPosition';
+import {
+    setTourActiveState,
+    setTourRevealScopes,
+    useTourReveal,
+} from '../../src/components/Live2dAgent/GuidedTour/tourReveal';
 import {
     FALLBACK_TOUR_MANIFEST,
     TOUR_STORAGE_KEY,
@@ -157,5 +165,116 @@ describe('GuidedTour manifest, role filtering & spotlight overlay', () => {
         });
         expect(events[events.length - 1]).toBe(false);
         window.removeEventListener('saudade-tour-active', onTourActive);
+    });
+
+    it('synchronizes scoped Reveal Protocol hooks and data-tour-reveal DOM attributes cleanly', () => {
+        const Probe = ({scope}: {scope: string}) => {
+            const revealed = useTourReveal(scope);
+            return <div data-testid={`probe-${scope}`}>{revealed ? 'open' : 'closed'}</div>;
+        };
+
+        const domRevealEl = document.createElement('nav');
+        domRevealEl.setAttribute('data-tour-reveal', 'dashboard-sidebar');
+        document.body.appendChild(domRevealEl);
+
+        render(
+            <>
+                <Probe scope="header" />
+                <Probe scope="dashboard-sidebar" />
+            </>,
+        );
+
+        expect(screen.getByTestId('probe-header').textContent).toBe('closed');
+        expect(screen.getByTestId('probe-dashboard-sidebar').textContent).toBe('closed');
+
+        act(() => {
+            setTourActiveState(true);
+            setTourRevealScopes(['dashboard-sidebar', 'waifu-tool']);
+        });
+
+        expect(screen.getByTestId('probe-header').textContent).toBe('closed');
+        expect(screen.getByTestId('probe-dashboard-sidebar').textContent).toBe('open');
+        expect(domRevealEl.getAttribute('data-tour-reveal-active')).toBe('true');
+        expect(document.body.classList.contains('saudade-tour-reveal-waifu')).toBe(true);
+
+        act(() => {
+            setTourActiveState(false);
+        });
+
+        expect(screen.getByTestId('probe-dashboard-sidebar').textContent).toBe('closed');
+        expect(domRevealEl.getAttribute('data-tour-reveal-active')).toBeNull();
+        expect(document.body.dataset.tourReveal).toBeUndefined();
+    });
+
+    it('computes card placement with flip, clamp, arrow offset, and mobile fallback', () => {
+        const vp = {w: 1280, h: 800};
+        const size = {w: 344, h: 240};
+
+        // Target near bottom edge prefers bottom -> flips to top
+        const nearBottom = computeCardPosition({left: 500, top: 720, width: 120, height: 48}, vp, size, 'bottom');
+        expect(nearBottom.mode).toBe('anchored');
+        expect(nearBottom.actualSide).toBe('top');
+        expect(nearBottom.top).toBeLessThan(720);
+        expect(nearBottom.arrowOffset).toBeGreaterThanOrEqual(20);
+
+        // Mobile viewport switches to mobile sheet mode
+        const mobile = computeCardPosition({left: 40, top: 80, width: 100, height: 40}, {w: 390, h: 844}, size, 'bottom');
+        expect(mobile.mode).toBe('mobile');
+        expect(mobile.actualSide).toBe('center');
+    });
+
+    it('keeps site-tours.json as single source of truth and verifies every data-tour anchor exists in frontend/src', () => {
+        const frontendRoot = path.resolve(__dirname, '../..');
+        const jsonOnDisk = JSON.parse(
+            readFileSync(path.join(frontendRoot, 'public/site-tours.json'), 'utf8'),
+        );
+        expect(FALLBACK_TOUR_MANIFEST).toEqual(jsonOnDisk);
+
+        // Collect all source code in frontend/src
+        const srcRoot = path.join(frontendRoot, 'src');
+        const walk = (dir: string): string[] => {
+            const out: string[] = [];
+            for (const entry of readdirSync(dir, {withFileTypes: true})) {
+                const full = path.join(dir, entry.name);
+                if (entry.isDirectory()) out.push(...walk(full));
+                else if (/\.(ts|tsx)$/.test(entry.name)) out.push(full);
+            }
+            return out;
+        };
+        const allSrc = walk(srcRoot).map(f => readFileSync(f, 'utf8')).join('\n');
+
+        // Extract every `[data-tour='...']` selector declared across all tours & steps
+        const declaredAnchors = new Set<string>();
+        const anchorRe = /\[data-tour=['"]([^'"]+)['"]\]/g;
+        for (const tour of FALLBACK_TOUR_MANIFEST.tours) {
+            for (const step of tour.steps) {
+                for (const sel of [step.target, step.fallbackTarget]) {
+                    if (!sel) continue;
+                    let match: RegExpExecArray | null;
+                    while ((match = anchorRe.exec(sel)) !== null) {
+                        declaredAnchors.add(match[1]);
+                    }
+                }
+            }
+        }
+
+        expect(declaredAnchors.size).toBeGreaterThan(0);
+
+        // Dynamic dashboard nav items use `dashboard-nav-${item.to}` backed by DASHBOARD_NAV_ITEMS
+        const navItemsSrc = readFileSync(path.join(srcRoot, 'pages/Dashboard/navItems.ts'), 'utf8');
+        for (const anchor of declaredAnchors) {
+            if (anchor.startsWith('dashboard-nav-')) {
+                const slug = anchor.slice('dashboard-nav-'.length);
+                expect(
+                    navItemsSrc.includes(`to: '${slug}'`) || navItemsSrc.includes(`to: "${slug}"`) || slug === 'home',
+                    `Missing dashboard nav item for data-tour="${anchor}"`,
+                ).toBe(true);
+            } else {
+                expect(
+                    allSrc.includes(`"${anchor}"`) || allSrc.includes(`'${anchor}'`),
+                    `Missing DOM anchor data-tour="${anchor}" in frontend/src`,
+                ).toBe(true);
+            }
+        }
     });
 });

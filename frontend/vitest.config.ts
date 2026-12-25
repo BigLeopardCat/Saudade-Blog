@@ -1,6 +1,8 @@
 import { defineConfig } from 'vitest/config';
+import { siteToursManifestPlugin } from './scripts/siteToursPlugin.ts';
 
 export default defineConfig({
+    plugins: [siteToursManifestPlugin(import.meta.dirname)],
     test: {
         include: ['tests/unit/**/*.test.{ts,tsx}'],
         environment: 'jsdom',

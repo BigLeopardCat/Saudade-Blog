@@ -1,5 +1,6 @@
 import {t as tr, useLocale} from '../../i18n';
 import {Avatar, ConfigProvider, Modal, theme as antTheme} from 'antd'
+import {useTourReveal} from "../../components/Live2dAgent/GuidedTour/tourReveal";
 import './index.sass'
 import {Key, ReactElement, ReactNode, ReactPortal, useEffect, useRef, useState} from "react";
 import {useLocation, useNavigate} from "react-router-dom";
@@ -179,17 +180,7 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
     };
 
     const [isModalOpen, setIsModalOpen] = useState(false);
-    const [tourLocked, setTourLocked] = useState(() =>
-        typeof document !== 'undefined' && document.body.classList.contains('saudade-tour-active'),
-    );
-    useEffect(() => {
-        const onTourActive = (ev: Event) => {
-            const active = Boolean((ev as CustomEvent<{active?: boolean}>).detail?.active);
-            setTourLocked(active);
-        };
-        window.addEventListener('saudade-tour-active', onTourActive);
-        return () => window.removeEventListener('saudade-tour-active', onTourActive);
-    }, []);
+    const tourLocked = useTourReveal('header');
     const navigation = useAutoHideHeader(
         location.key,
         phoneBarShow || centerOpen || isModalOpen || sceneOpen || tourLocked || (showStatus && isHovered),
@@ -296,7 +287,7 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
                 <div className="webTitle" onClick={()=>navigate('/')}>
                     <h2><span className="firstTitle">{blogTitle}</span>Blog</h2>
                 </div>
-                <div className="headBar" data-tour="nav-links">
+                <div className="headBar" data-tour="nav-links" data-tour-reveal="header">
                     <ul>
                         <li onClick={() => navigate('/')}><SceneIcon name="home"/>{tr("首页")}</li>
                         <li onClick={() => navigate('times')}><SceneIcon name="archive"/>{tr("归档")}</li>

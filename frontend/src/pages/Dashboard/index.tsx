@@ -18,6 +18,7 @@ import { useViewerProfile } from "../../components/UserCenter/identity";
 import AnnouncementModal from "../../components/AnnouncementModal";
 import { DASHBOARD_NAV_ITEMS } from "./navItems";
 import { prefetchDashboardRoute } from "../../router/dashboardPrefetch";
+import { useTourReveal } from "../../components/Live2dAgent/GuidedTour/tourReveal";
 
 const NAV_FILL_SVG: Record<string, { viewBox: string; body: ReactNode }> = {
     'svg-announcement': {
@@ -76,7 +77,7 @@ const Dashboard = () => {
     const [pinnedExpanded, setPinnedExpanded] = useState(false);
     const [hovered, setHovered] = useState(false);
     const [searchFocused, setSearchFocused] = useState(false);
-    const [tourExpanded, setTourExpanded] = useState(false);
+    const tourExpanded = useTourReveal('dashboard-sidebar');
     const [isDarkMode, setDarkMode] = useState(false);
     const [loading, setLoading] = useState(false);
     const [searchVal, setSearchVal] = useState('');
@@ -92,15 +93,9 @@ const Dashboard = () => {
         setLoading(true);
         setDarkMode(readDarkMode());
         const onDarkModeChange = (e: Event) => setDarkMode(!!(e as CustomEvent).detail);
-        const onTourSidebar = (e: Event) => {
-            const detail = (e as CustomEvent<{ expand?: boolean }>).detail;
-            setTourExpanded(Boolean(detail?.expand));
-        };
         window.addEventListener('darkmode-change', onDarkModeChange);
-        window.addEventListener('saudade-tour-sidebar', onTourSidebar);
         return () => {
             window.removeEventListener('darkmode-change', onDarkModeChange);
-            window.removeEventListener('saudade-tour-sidebar', onTourSidebar);
         };
     },[])
 
@@ -229,7 +224,7 @@ const Dashboard = () => {
                             onMouseEnter={handleSidebarEnter}
                             onMouseLeave={handleSidebarLeave}
                         >
-                            <nav data-tour="dashboard-sidebar" className={`shell ${!isExpanded ? 'close' : ''} ${hovered && !pinnedExpanded ? 'hover-expanded' : ''} ${isDarkMode ? 'dark' : '' } shell-nav`}>
+                            <nav data-tour="dashboard-sidebar" data-tour-reveal="dashboard-sidebar" className={`shell ${!isExpanded ? 'close' : ''} ${hovered && !pinnedExpanded ? 'hover-expanded' : ''} ${isDarkMode ? 'dark' : '' } shell-nav`}>
                                 <header>
                                     <div className="image-text">
                         <span className="image">

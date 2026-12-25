@@ -10,3 +10,9 @@ declare const __SITE_AUTHOR__: string;
 declare const __SITE_TITLE__: string;
 declare const __SITE_DESCRIPTION__: string;
 declare const __SITE_KEYWORDS__: string;
+
+declare module 'virtual:site-tours-manifest' {
+    import type {TourManifest} from './components/Live2dAgent/GuidedTour/manifest';
+    const manifest: TourManifest;
+    export default manifest;
+}

@@ -10,7 +10,9 @@ import {
     resolveTourById,
     saveActiveTourSession,
 } from './manifest';
-import {type SpotlightRect, queryTourTarget, useSpotlightTracker} from './useSpotlightTracker';
+import {CARD_DEFAULT_HEIGHT, CARD_WIDTH_DESKTOP, computeCardPosition} from './cardPosition';
+import {DEFAULT_TOUR_REVEAL_SCOPES, setTourActiveState, setTourRevealScopes} from './tourReveal';
+import {queryTourTarget, useSpotlightTracker} from './useSpotlightTracker';
 import './TourOverlay.css';
 
 interface TourOverlayProps {
@@ -20,9 +22,6 @@ interface TourOverlayProps {
     initialStepIdx?: number;
     onClose: () => void;
 }
-
-const CARD_WIDTH_DESKTOP = 344;
-const CARD_DEFAULT_HEIGHT = 236;
 
 function isDarkTheme(): boolean {
     if (typeof document === 'undefined') return false;
@@ -66,52 +65,6 @@ function navigateSpa(route: string): void {
     window.dispatchEvent(new PopStateEvent('popstate'));
 }
 
-function computeCardPosition(
-    rect: SpotlightRect | null,
-    vw: number,
-    vh: number,
-    cardSize: {w: number; h: number},
-    preferred?: TourStep['placement'],
-) {
-    const isMobile = vw <= 640;
-    if (isMobile || !rect || preferred === 'center') {
-        return {mode: isMobile ? ('mobile' as const) : ('center' as const), left: 0, top: 0};
-    }
-
-    const cardW = Math.min(cardSize.w || CARD_WIDTH_DESKTOP, vw - 32);
-    const cardH = Math.min(cardSize.h || CARD_DEFAULT_HEIGHT, vh - 32);
-    const gap = 16;
-    const order: Array<'bottom' | 'top' | 'left' | 'right'> =
-        preferred === 'left'
-            ? ['left', 'top', 'bottom', 'right']
-            : preferred === 'right'
-              ? ['right', 'bottom', 'top', 'left']
-              : preferred === 'top'
-                ? ['top', 'bottom', 'left', 'right']
-                : ['bottom', 'top', 'left', 'right'];
-
-    for (const side of order) {
-        if (side === 'bottom' && rect.top + rect.height + gap + cardH <= vh - 12) {
-            const left = Math.max(16, Math.min(vw - cardW - 16, rect.left + rect.width * 0.5 - cardW * 0.5));
-            return {mode: 'anchored' as const, left, top: rect.top + rect.height + gap};
-        }
-        if (side === 'top' && rect.top - gap - cardH >= 12) {
-            const left = Math.max(16, Math.min(vw - cardW - 16, rect.left + rect.width * 0.5 - cardW * 0.5));
-            return {mode: 'anchored' as const, left, top: Math.max(16, rect.top - gap - cardH)};
-        }
-        if (side === 'left' && rect.left - gap - cardW >= 12) {
-            const top = Math.max(16, Math.min(vh - cardH - 16, rect.top + rect.height * 0.5 - cardH * 0.5));
-            return {mode: 'anchored' as const, left: rect.left - gap - cardW, top};
-        }
-        if (side === 'right' && rect.left + rect.width + gap + cardW <= vw - 12) {
-            const top = Math.max(16, Math.min(vh - cardH - 16, rect.top + rect.height * 0.5 - cardH * 0.5));
-            return {mode: 'anchored' as const, left: rect.left + rect.width + gap, top};
-        }
-    }
-
-    return {mode: 'center' as const, left: 0, top: 0};
-}
-
 export default function TourOverlay({
     manifest,
     audience,
@@ -143,22 +96,19 @@ export default function TourOverlay({
         return () => window.removeEventListener('darkmode-change', updateDark);
     }, []);
 
-    // Unified reveal contract: keep auto-hiding header and #waifu-tool revealed while tour is active.
+    // Unified Reveal Protocol lifecycle: mark tour active on mount and release all scopes on close.
     useEffect(() => {
-        document.body.classList.add('saudade-tour-active', 'saudade-tour-reveal-waifu');
-        window.dispatchEvent(new CustomEvent('saudade-tour-active', {detail: {active: true}}));
+        setTourActiveState(true);
         return () => {
-            document.body.classList.remove('saudade-tour-active', 'saudade-tour-reveal-waifu');
-            window.dispatchEvent(new CustomEvent('saudade-tour-active', {detail: {active: false}}));
-            window.dispatchEvent(new CustomEvent('saudade-tour-sidebar', {detail: {expand: false}}));
+            setTourActiveState(false);
         };
     }, []);
 
-    // Handle per-step route navigation, sidebar reveal, and beforeEnter/afterLeave hooks
+    // Handle per-step declarative reveal scopes, route navigation, and beforeEnter/afterLeave hooks
     useEffect(() => {
         if (!step) return;
-        const needsExpandedSidebar = Boolean(step.target?.includes('dashboard-'));
-        window.dispatchEvent(new CustomEvent('saudade-tour-sidebar', {detail: {expand: needsExpandedSidebar}}));
+        const scopes = step.reveal && step.reveal.length > 0 ? step.reveal : DEFAULT_TOUR_REVEAL_SCOPES;
+        setTourRevealScopes(scopes);
 
         if (shouldNavigateForStep(step) && step.route) {
             saveActiveTourSession(activeTour.id, stepIdx);
@@ -236,7 +186,7 @@ export default function TourOverlay({
 
     if (!step) return null;
 
-    const cardPos = computeCardPosition(rect, viewport.w, viewport.h, cardSize, step.placement);
+    const cardPos = computeCardPosition(rect, viewport, cardSize, step.placement);
     const title = isEn && step.enTitle ? step.enTitle : step.title;
     const body = isEn && step.enBody ? step.enBody : step.body;
     const actionLabel = isEn && step.enActionLabel ? step.enActionLabel : step.actionLabel;
@@ -295,6 +245,7 @@ export default function TourOverlay({
             <div
                 ref={cardRef}
                 className={`saudade-tour-card is-${cardPos.mode}`}
+                data-placement={cardPos.actualSide}
                 style={
                     cardPos.mode === 'anchored'
                         ? {left: `${cardPos.left}px`, top: `${cardPos.top}px`}

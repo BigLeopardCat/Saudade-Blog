@@ -18,6 +18,9 @@ const MIN_SPOTLIGHT_SIZE = 44;
 const EPSILON = 0.5;
 const LERP_FACTOR = 0.34;
 const LERP_SNAP = 1.2;
+const INITIAL_ACTIVE_WINDOW_MS = 650;
+const SIGNAL_ACTIVE_WINDOW_MS = 450;
+const MISSING_TARGET_RETRY_MS = 2500;
 
 export function isElementRendered(el: HTMLElement): boolean {
     if (!el.isConnected) return false;
@@ -113,13 +116,13 @@ function prefersReducedMotion(): boolean {
 }
 
 /**
- * Floating-UI / Driver.js style continuous reactive spotlight tracker.
+ * Floating-UI / Driver.js style event-driven reactive spotlight tracker.
  *
  * - Decouples "element is rendered in DOM" from "element is currently inside viewport",
  *   so off-screen elements are smoothly scrolled into view instead of dropped.
- * - Continuously tracks live geometry via ResizeObserver + MutationObserver + capture
- *   scroll/resize + rAF loop with 0.5px deadband, keeping SVG mask & border ring locked
- *   through CSS transitions, header slide-in, sidebar expand, modal zoom, and scrolling.
+ * - Tracks live geometry via ResizeObserver + MutationObserver + scroll/resize + CSS
+ *   transition/animation listeners, running an on-demand 60fps rAF window only while
+ *   animating, scrolling, or settling, then sleeping at 0% idle CPU once settled.
  * - Interpolates step-to-step transitions in lockstep for both SVG cutout and highlight ring,
  *   then snaps to 1:1 zero-lag tracking once settled.
  */
@@ -152,17 +155,30 @@ export function useSpotlightTracker(
         let resizeObserver: ResizeObserver | null = null;
         let observedEl: HTMLElement | null = null;
 
+        const nowStart = performance.now();
         const reducedMotion = prefersReducedMotion();
         const stepChanged = lastStepKeyRef.current !== stepKey;
         lastStepKeyRef.current = stepKey;
         let easeStepTransition = stepChanged && !reducedMotion && displayedRectRef.current !== null;
 
-        const suspendUntil = opts?.suspendUntilMs ? performance.now() + opts.suspendUntilMs : 0;
+        const suspendUntil = opts?.suspendUntilMs ? nowStart + opts.suspendUntilMs : 0;
         if (suspendUntil > 0) {
             displayedRectRef.current = null;
             easeStepTransition = false;
             setRect(null);
         }
+
+        let activeUntil = Math.max(nowStart + INITIAL_ACTIVE_WINDOW_MS, suspendUntil + INITIAL_ACTIVE_WINDOW_MS);
+        const missingRetryUntil = nowStart + MISSING_TARGET_RETRY_MS;
+
+        const wake = (windowMs = SIGNAL_ACTIVE_WINDOW_MS) => {
+            if (cancelled) return;
+            const deadline = performance.now() + windowMs;
+            if (deadline > activeUntil) activeUntil = deadline;
+            if (!rafId) {
+                rafId = requestAnimationFrame(tick);
+            }
+        };
 
         const observeTargetSize = (el: HTMLElement | null) => {
             if (typeof ResizeObserver === 'undefined') return;
@@ -171,14 +187,14 @@ export function useSpotlightTracker(
             observedEl = el;
             if (!el) return;
             resizeObserver = new ResizeObserver(() => {
-                /* Geometry is sampled on the next rAF tick automatically. */
+                wake(SIGNAL_ACTIVE_WINDOW_MS);
             });
             resizeObserver.observe(el);
             resizeObserver.observe(document.documentElement);
         };
 
-        const syncOnce = () => {
-            if (cancelled) return;
+        const syncOnce = (): boolean => {
+            if (cancelled) return false;
             const vw = window.innerWidth || 1280;
             const vh = window.innerHeight || 800;
             if (viewportRef.current.w !== vw || viewportRef.current.h !== vh) {
@@ -187,8 +203,9 @@ export function useSpotlightTracker(
                 setViewport(nextVp);
             }
 
-            if (suspendUntil > 0 && performance.now() < suspendUntil) {
-                return;
+            const now = performance.now();
+            if (suspendUntil > 0 && now < suspendUntil) {
+                return true;
             }
 
             // Re-acquire target whenever missing, disconnected, or hidden
@@ -205,7 +222,7 @@ export function useSpotlightTracker(
                     displayedRectRef.current = null;
                     setRect(null);
                 }
-                return;
+                return now < missingRetryUntil;
             }
 
             const rawRect = targetEl.getBoundingClientRect();
@@ -218,6 +235,7 @@ export function useSpotlightTracker(
                 (rawRect.top < 76 || rawRect.bottom > vh - 28 || rawRect.left < 8 || rawRect.right > vw - 8);
             if (needsScroll && typeof targetEl.scrollIntoView === 'function') {
                 scrolledEl = targetEl;
+                activeUntil = Math.max(activeUntil, now + INITIAL_ACTIVE_WINDOW_MS);
                 try {
                     targetEl.scrollIntoView({
                         behavior: reducedMotion ? 'auto' : 'smooth',
@@ -235,7 +253,7 @@ export function useSpotlightTracker(
                     displayedRectRef.current = null;
                     setRect(null);
                 }
-                return;
+                return now < activeUntil;
             }
 
             const desired = computeSpotlightBox(rawRect, vw, vh);
@@ -256,16 +274,22 @@ export function useSpotlightTracker(
                 }
             }
 
+            let moved = false;
             if (!rectsClose(displayedRectRef.current, next)) {
                 displayedRectRef.current = next;
                 setRect(next);
+                moved = true;
             }
+            return easeStepTransition || moved || now < activeUntil;
         };
 
         const tick = () => {
+            rafId = 0;
             if (cancelled) return;
-            syncOnce();
-            rafId = requestAnimationFrame(tick);
+            const keepRunning = syncOnce();
+            if (keepRunning && !cancelled) {
+                rafId = requestAnimationFrame(tick);
+            }
         };
 
         const mutationObserver = new MutationObserver(() => {
@@ -277,31 +301,44 @@ export function useSpotlightTracker(
                     observeTargetSize(found);
                 }
             }
+            wake(SIGNAL_ACTIVE_WINDOW_MS);
         });
         mutationObserver.observe(document.body, {
             childList: true,
             subtree: true,
             attributes: true,
-            attributeFilter: ['class', 'style', 'data-tour', 'hidden', 'aria-hidden'],
+            attributeFilter: ['class', 'style', 'data-tour', 'data-tour-reveal-active', 'hidden', 'aria-hidden'],
         });
 
-        const onViewportChange = () => syncOnce();
+        const onViewportChange = () => {
+            syncOnce();
+            wake(SIGNAL_ACTIVE_WINDOW_MS);
+        };
+        const onMotionSignal = () => wake(SIGNAL_ACTIVE_WINDOW_MS);
+
         window.addEventListener('resize', onViewportChange, {passive: true});
         window.addEventListener('scroll', onViewportChange, true);
         window.visualViewport?.addEventListener('resize', onViewportChange, {passive: true});
+        document.addEventListener('transitionstart', onMotionSignal, true);
+        document.addEventListener('transitionend', onMotionSignal, true);
+        document.addEventListener('animationstart', onMotionSignal, true);
 
-        // Initial immediate sample + start 60fps continuous sync
-        syncOnce();
-        rafId = requestAnimationFrame(tick);
+        // Initial immediate sample + arm bounded active window until layout settles
+        if (syncOnce() && !cancelled) {
+            rafId = requestAnimationFrame(tick);
+        }
 
         return () => {
             cancelled = true;
-            cancelAnimationFrame(rafId);
+            if (rafId) cancelAnimationFrame(rafId);
             resizeObserver?.disconnect();
             mutationObserver.disconnect();
             window.removeEventListener('resize', onViewportChange);
             window.removeEventListener('scroll', onViewportChange, true);
             window.visualViewport?.removeEventListener('resize', onViewportChange);
+            document.removeEventListener('transitionstart', onMotionSignal, true);
+            document.removeEventListener('transitionend', onMotionSignal, true);
+            document.removeEventListener('animationstart', onMotionSignal, true);
         };
     }, [step, stepKey, opts?.suspendUntilMs]);
 

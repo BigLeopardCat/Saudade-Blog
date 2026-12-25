@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { siteToursManifestPlugin } from './scripts/siteToursPlugin.ts';
 
 /** Native builds share fixed HTML/TS identity; portable images resolve their public origin in the browser. */
 const PORTABLE_SITE = process.env.VITE_PORTABLE_SITE === '1';
@@ -67,6 +68,7 @@ export default defineConfig(() => ({
     plugins: [
         react(),
         siteIdentity(),
+        siteToursManifestPlugin(import.meta.dirname),
     ],
 
     server: {
