@@ -95,9 +95,11 @@
     "@typescript-eslint/typescript-estree": {
       "minimatch": "^11.0.5"
     },
+    "jsdom": {
+      "parse5": "^8.1.1"
+    },
     "gh-pages": "^6.3.0",
-    "katex": "$katex",
-    "parse5": "^8.1.1"
+    "katex": "$katex"
   },
   "engines": {
     "node": ">=24.22.1 <25",
