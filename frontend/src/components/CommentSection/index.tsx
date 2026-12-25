@@ -74,6 +74,7 @@ const CommentSection = ({ noteId }: CommentSectionProps) => {
     const replyTaRef = useRef<TextAreaRef>(null)
     /** 已经定位过的 cid（**记的是值不是布尔**：同页再点另一条通知时要能重新定位） */
     const locatedRef = useRef<number | null>(null)
+    const anchorCleanupRef = useRef<(() => void) | null>(null)
     const [searchParams] = useSearchParams()
     /** 通知深链 `/article/<id>?cid=<评论 id>` 里的那条评论 id。0 = 没有 */
     const cid = Number(searchParams.get('cid')) || 0
@@ -107,21 +108,70 @@ const CommentSection = ({ noteId }: CommentSectionProps) => {
         return { tops: rootList, repliesByRoot: byRoot }
     }, [items])
 
-    /* 列表就绪后定位 ?cid= 并高亮；瞬时滚动和 double-rAF 避免与页面初始滚动冲突。
- * 高亮由定时器结束，后台刷新不提前移除；目标不可见时保留文章页面。 */
+    useEffect(() => () => {
+        anchorCleanupRef.current?.()
+        anchorCleanupRef.current = null
+    }, [])
+
+    /** 锚点定位 + 短窗口 ResizeObserver：上方文章图片/公式异步撑高时自动回正，用户手动滚动即退让。 */
+    const stabilizeAnchor = useCallback((el: HTMLElement) => {
+        anchorCleanupRef.current?.()
+        let active = true
+        let lastTop = el.getBoundingClientRect().top
+        const jump = () => {
+            if (!active || !el.isConnected) return
+            el.scrollIntoView({ block: 'center', behavior: 'auto' })
+            lastTop = el.getBoundingClientRect().top
+        }
+        requestAnimationFrame(() => {
+            jump()
+            requestAnimationFrame(jump)
+        })
+
+        let ro: ResizeObserver | null = null
+        let timer = 0
+        const stop = () => {
+            if (!active) return
+            active = false
+            if (timer) window.clearTimeout(timer)
+            ro?.disconnect()
+            ro = null
+            window.removeEventListener('wheel', stop)
+            window.removeEventListener('touchstart', stop)
+            window.removeEventListener('pointerdown', stop)
+            window.removeEventListener('keydown', stop)
+            if (anchorCleanupRef.current === stop) anchorCleanupRef.current = null
+        }
+
+        if (typeof ResizeObserver !== 'undefined') {
+            ro = new ResizeObserver(() => {
+                if (!active || !el.isConnected) { stop(); return }
+                const nextTop = el.getBoundingClientRect().top
+                if (Math.abs(nextTop - lastTop) > 2) jump()
+            })
+            const container = el.closest('.noteContainer') || el.closest('main') || document.body
+            if (container) ro.observe(container)
+            ro.observe(el)
+            window.addEventListener('wheel', stop, { passive: true })
+            window.addEventListener('touchstart', stop, { passive: true })
+            window.addEventListener('pointerdown', stop, { passive: true })
+            window.addEventListener('keydown', stop)
+            timer = window.setTimeout(stop, 1200)
+            anchorCleanupRef.current = stop
+        }
+    }, [])
+
+    /* 列表就绪后定位 ?cid= 并高亮；瞬时滚动、double-rAF 与短窗口 ResizeObserver 防止初始滚动和异步排版偏移。
+     * 高亮由定时器结束，后台刷新不提前移除；目标不可见时保留文章页面。 */
     useEffect(() => {
         if (!cid || !items || locatedRef.current === cid) return
         const el = document.getElementById(`c-${cid}`)
         if (!el) return
         locatedRef.current = cid
-        const jump = () => el.scrollIntoView({ block: 'center', behavior: 'auto' })
-        requestAnimationFrame(() => {
-            jump()
-            requestAnimationFrame(jump)
-        })
+        stabilizeAnchor(el)
         el.classList.add('comment-hit')
         window.setTimeout(() => el.classList.remove('comment-hit'), 1800)
-    }, [cid, items])
+    }, [cid, items, stabilizeAnchor])
 
     /** 等待 DOM 更新后定位评论；未公开或不可见的目标不滚动。 */
     const flashComment = (id: number) => {
@@ -129,7 +179,7 @@ const CommentSection = ({ noteId }: CommentSectionProps) => {
             requestAnimationFrame(() => {
                 const el = document.getElementById(`c-${id}`)
                 if (!el) return
-                el.scrollIntoView({ block: 'center', behavior: 'auto' })
+                stabilizeAnchor(el)
                 el.classList.add('comment-hit')
                 window.setTimeout(() => el.classList.remove('comment-hit'), 1800)
             })

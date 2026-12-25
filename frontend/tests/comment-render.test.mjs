@@ -229,7 +229,9 @@ ok(/scrollIntoView\(\{ block: 'center', behavior: 'auto' \}\)/.test(comp),
     '**瞬时**滚动（平滑滚动会被本页挂载时的 scrollToTop 顶掉）');
 ok(comp.includes("el.classList.add('comment-hit')"), '加高亮类');
 ok(/if \(!el\) return/.test(comp), '找不到那一条就安静兜底（页面已经打开了，不弹提示）');
+ok(comp.includes('ResizeObserver'), '短窗口 ResizeObserver 防上方异步排版偏移');
 const sass = read('frontend/src/components/CommentSection/index.sass');
+ok(/scroll-margin-top:\s*84px/.test(sass), '评论锚点保留 84px 顶部留白避开顶栏');
 ok(/&\.comment-hit\s*\n\s*animation: commentHit/.test(sass), '高亮类有对应动画');
 ok(/@keyframes commentHit/.test(sass), '动画关键帧在同一份样式里（不散落到别处）');
 
