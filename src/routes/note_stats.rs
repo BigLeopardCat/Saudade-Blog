@@ -323,9 +323,7 @@ pub async fn report_view(
                 .values([(
                     note_view::Column::Cnt,
                     // Qualify the accumulated value to distinguish it from EXCLUDED.
-                    Expr::col((note_view::Entity, note_view::Column::Cnt))
-                        .add(1)
-                        .into(),
+                    Expr::col((note_view::Entity, note_view::Column::Cnt)).add(1),
                 )])
                 .to_owned(),
         )

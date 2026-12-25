@@ -88,8 +88,8 @@ pub async fn handler(
         Ok(body) => body,
         Err(_) => return failure(StatusCode::BAD_GATEWAY, "修改结果不可读取"),
     };
-    if status.is_success() {
-        if body["source_turn_id"]
+    if status.is_success()
+        && (body["source_turn_id"]
             .as_str()
             .is_none_or(|value| value.is_empty())
             || body["event"]["jti"] != super::approval::token_jti(&req.token)
@@ -102,13 +102,12 @@ pub async fn handler(
                 body["source_turn_id"].as_str().unwrap_or(""),
                 &body["pending_action"],
             )
-            .await
-        {
-            return failure(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "卡片状态同步未完成，请刷新后核对",
-            );
-        }
+            .await)
+    {
+        return failure(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "卡片状态同步未完成，请刷新后核对",
+        );
     }
     if let Some(object) = body.as_object_mut() {
         object.remove("pending_action");

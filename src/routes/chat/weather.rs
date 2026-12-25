@@ -96,7 +96,9 @@ const WEATHER_CACHE_HIT_TTL: Duration = Duration::from_secs(600);
 const WEATHER_CACHE_MISS_TTL: Duration = Duration::from_secs(60);
 const WEATHER_CACHE_MAX_ENTRIES: usize = 512;
 
-static IP_WEATHER_CACHE: LazyLock<RwLock<HashMap<IpAddr, (Instant, Option<WeatherSnapshot>)>>> =
+type WeatherCache = HashMap<IpAddr, (Instant, Option<WeatherSnapshot>)>;
+
+static IP_WEATHER_CACHE: LazyLock<RwLock<WeatherCache>> =
     LazyLock::new(|| RwLock::new(HashMap::new()));
 
 static WEATHER_HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {

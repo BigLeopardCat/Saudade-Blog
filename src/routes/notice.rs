@@ -95,7 +95,7 @@ async fn push_notice_checked_at_with_sensitivity<C: ConnectionTrait>(
         ..Default::default()
     };
     match user_notification::Entity::insert(am).exec(db).await {
-        Ok(r) => Ok(r.last_insert_id as i32),
+        Ok(r) => Ok(r.last_insert_id),
         Err(e) => Err(e.to_string()),
     }
 }

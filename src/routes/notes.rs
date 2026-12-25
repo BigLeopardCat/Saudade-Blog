@@ -311,7 +311,7 @@ pub async fn list_public_notes(
 
     // Zero page size is invalid; archive requests may fetch up to 1000 summaries.
     let page = query.page.unwrap_or(1).max(1);
-    let per_page = query.page_size.unwrap_or(6).clamp(1, 1000) as u64;
+    let per_page = query.page_size.unwrap_or(6).clamp(1, 1000);
 
     let notes = note::Entity::find()
         .filter(condition)

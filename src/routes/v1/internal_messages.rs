@@ -9,7 +9,7 @@ use axum::{
     response::Response,
     Json,
 };
-use sea_orm::{ActiveModelTrait, EntityTrait, Set};
+use sea_orm::{ActiveModelTrait, EntityTrait, Set, TransactionTrait};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -244,6 +244,11 @@ pub async fn create_internal_message(
         }
 
         let now = now_local();
+        let txn = db
+            .begin()
+            .await
+            .map_err(|e| envelope::db_err("internal_msg_begin_tx", &e))?;
+
         let message_id = if validated.deliver_message {
             let inserted = user_message::ActiveModel {
                 from_user_id: Set(from_user_id),
@@ -255,7 +260,7 @@ pub async fn create_internal_message(
                 created_at: Set(now),
                 ..Default::default()
             }
-            .insert(db)
+            .insert(&txn)
             .await
             .map_err(|e| envelope::db_err("internal_msg_insert", &e))?;
             Some(inserted.id)
@@ -264,8 +269,8 @@ pub async fn create_internal_message(
         };
 
         let notification_id = if validated.notify {
-            match notice::push_notice_sensitive_checked(
-                db,
+            let nid = notice::push_notice_sensitive_checked(
+                &txn,
                 to_user_id,
                 &validated.notify_title,
                 validated.notify_content,
@@ -273,28 +278,27 @@ pub async fn create_internal_message(
                 validated.notify_sensitive,
             )
             .await
-            {
-                Ok(nid) => Some(nid),
-                Err(err) => {
-                    tracing::error!(
-                        ?message_id,
-                        to_user_id,
-                        error = %err,
-                        "internal message notification push failed"
-                    );
-                    if !validated.deliver_message {
-                        return Err(envelope::err(
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            "notification_delivery_failed",
-                            "私密通知写入失败",
-                        ));
-                    }
-                    None
-                }
-            }
+            .map_err(|err| {
+                tracing::error!(
+                    ?message_id,
+                    to_user_id,
+                    error = %err,
+                    "internal message notification push failed; rolling back transaction"
+                );
+                envelope::err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "notification_delivery_failed",
+                    "内部消息与通知写入失败",
+                )
+            })?;
+            Some(nid)
         } else {
             None
         };
+
+        txn.commit()
+            .await
+            .map_err(|e| envelope::db_err("internal_msg_commit_tx", &e))?;
 
         Ok((
             StatusCode::CREATED,

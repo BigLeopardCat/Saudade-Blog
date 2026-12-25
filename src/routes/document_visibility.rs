@@ -117,6 +117,7 @@ pub(super) async fn current<C: ConnectionTrait>(
     )
 }
 
+#[allow(clippy::result_large_err)]
 fn reserve(slots: &Arc<Semaphore>) -> Result<OwnedSemaphorePermit, Response> {
     slots
         .clone()

@@ -93,19 +93,36 @@ where
         };
     };
 
-    match lookup(db, &ctx).await {
-        Ok(Some(existing)) => {
-            if existing.request_hash != ctx.request_hash {
+    match claim_in_progress(db, &ctx).await {
+        Ok(true) => {}
+        Ok(false) => match lookup(db, &ctx).await {
+            Ok(Some(existing)) => {
+                if existing.request_hash != ctx.request_hash {
+                    return envelope::err(
+                        StatusCode::CONFLICT,
+                        "idempotency_conflict",
+                        "相同的 Idempotency-Key 不能用于不同参数的请求",
+                    );
+                }
+                if existing.status_code == 0 {
+                    return envelope::err(
+                        StatusCode::CONFLICT,
+                        "idempotency_in_progress",
+                        "相同的 Idempotency-Key 请求正在处理中，请稍后重试",
+                    );
+                }
+                return replay_response(existing.status_code, &existing.response_body);
+            }
+            Ok(None) => {
                 return envelope::err(
                     StatusCode::CONFLICT,
-                    "idempotency_conflict",
-                    "相同的 Idempotency-Key 不能用于不同参数的请求",
+                    "idempotency_in_progress",
+                    "相同的 Idempotency-Key 请求正在处理中，请稍后重试",
                 );
             }
-            return replay_response(existing.status_code, &existing.response_body);
-        }
-        Ok(None) => {}
-        Err(error) => return envelope::db_err("idempotency_lookup", &error),
+            Err(error) => return envelope::db_err("idempotency_lookup", &error),
+        },
+        Err(error) => return envelope::db_err("idempotency_claim", &error),
     }
 
     match operation().await {
@@ -117,18 +134,23 @@ where
             .unwrap_or_else(|_| "{}".to_owned());
 
             if status.is_success() {
-                if let Err(error) = store(db, &ctx, status.as_u16() as i16, &body).await {
+                if let Err(error) = complete_claim(db, &ctx, status.as_u16() as i16, &body).await {
                     tracing::warn!(
                         actor_id = ctx.actor_id,
                         path = %ctx.path,
                         error = %error,
-                        "failed to persist idempotency record after successful write"
+                        "failed to finalize idempotency record after successful write"
                     );
                 }
+            } else {
+                let _ = release_claim(db, &ctx).await;
             }
             raw_json_response(status, body)
         }
-        Err(resp) => resp,
+        Err(resp) => {
+            let _ = release_claim(db, &ctx).await;
+            resp
+        }
     }
 }
 
@@ -196,7 +218,36 @@ async fn lookup(
     .await
 }
 
-async fn store(
+async fn claim_in_progress(
+    db: &DatabaseConnection,
+    ctx: &IdempotencyContext,
+) -> Result<bool, DbErr> {
+    let res = db
+        .execute(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "INSERT INTO api_idempotency_key \
+             (actor_id, method, path, idempotency_key, request_hash, status_code, response_body, created_at) \
+             VALUES ($1, $2, $3, $4, $5, 0, '', LOCALTIMESTAMP) \
+             ON CONFLICT (actor_id, method, path, idempotency_key) DO UPDATE \
+             SET request_hash = EXCLUDED.request_hash, \
+                 status_code = 0, \
+                 response_body = '', \
+                 created_at = LOCALTIMESTAMP \
+             WHERE api_idempotency_key.created_at < LOCALTIMESTAMP - make_interval(days => $6)",
+            vec![
+                ctx.actor_id.into(),
+                ctx.method.into(),
+                ctx.path.clone().into(),
+                ctx.key.clone().into(),
+                ctx.request_hash.clone().into(),
+                IDEMPOTENCY_TTL_DAYS.into(),
+            ],
+        ))
+        .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+async fn complete_claim(
     db: &DatabaseConnection,
     ctx: &IdempotencyContext,
     status_code: i16,
@@ -204,24 +255,38 @@ async fn store(
 ) -> Result<(), DbErr> {
     db.execute(Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
-        "INSERT INTO api_idempotency_key \
-         (actor_id, method, path, idempotency_key, request_hash, status_code, response_body, created_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, LOCALTIMESTAMP) \
-         ON CONFLICT (actor_id, method, path, idempotency_key) DO UPDATE \
-         SET request_hash = EXCLUDED.request_hash, \
-             status_code = EXCLUDED.status_code, \
-             response_body = EXCLUDED.response_body, \
-             created_at = LOCALTIMESTAMP \
-         WHERE api_idempotency_key.created_at < LOCALTIMESTAMP - make_interval(days => $8)",
+        "UPDATE api_idempotency_key \
+         SET status_code = $1, response_body = $2, created_at = LOCALTIMESTAMP \
+         WHERE actor_id = $3 AND method = $4 AND path = $5 AND idempotency_key = $6 \
+           AND request_hash = $7 AND status_code = 0",
         vec![
+            status_code.into(),
+            body.into(),
             ctx.actor_id.into(),
             ctx.method.into(),
             ctx.path.clone().into(),
             ctx.key.clone().into(),
             ctx.request_hash.clone().into(),
-            status_code.into(),
-            body.into(),
-            IDEMPOTENCY_TTL_DAYS.into(),
+        ],
+    ))
+    .await?;
+    Ok(())
+}
+
+async fn release_claim(
+    db: &DatabaseConnection,
+    ctx: &IdempotencyContext,
+) -> Result<(), DbErr> {
+    db.execute(Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "DELETE FROM api_idempotency_key \
+         WHERE actor_id = $1 AND method = $2 AND path = $3 AND idempotency_key = $4 \
+           AND status_code = 0",
+        vec![
+            ctx.actor_id.into(),
+            ctx.method.into(),
+            ctx.path.clone().into(),
+            ctx.key.clone().into(),
         ],
     ))
     .await?;

@@ -79,7 +79,6 @@ pub(super) async fn load_bootstrap<C: ConnectionTrait>(
         summary: matching.map_or_else(String::new, |row| row.summary.clone()),
         history_scope: Some(scope.clone()),
         summary_scope: matching.map(|_| scope),
-        ..Default::default()
     };
     Ok(context)
 }

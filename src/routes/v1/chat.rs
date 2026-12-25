@@ -18,7 +18,7 @@ use axum::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 use eventsource_stream::Eventsource;
 use futures::StreamExt;
-use sea_orm::{ActiveModelTrait, DatabaseConnection, Set};
+use sea_orm::{ActiveModelTrait, Set};
 use serde::{Deserialize, Serialize};
 use std::{
     convert::Infallible,
@@ -464,8 +464,8 @@ async fn proxy_sse(
         .into_response()
 }
 
-pub(super) async fn save_message(
-    db: &DatabaseConnection,
+pub(super) async fn save_message<C: sea_orm::ConnectionTrait>(
+    db: &C,
     uid: i32,
     conversation_id: i32,
     source_role: &str,

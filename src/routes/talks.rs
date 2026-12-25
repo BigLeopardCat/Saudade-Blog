@@ -49,7 +49,7 @@ async fn list_by_src(
     headers: &HeaderMap,
     src: &str,
 ) -> Json<ApiResponse<Vec<TalkDto>>> {
-    let uid = current_uid(&state.db, &headers).await;
+    let uid = current_uid(&state.db, headers).await;
     let mut query = talk::Entity::find();
     if src != "all" {
         query = query.filter(talk::Column::Src.eq(src));
@@ -222,7 +222,7 @@ async fn insert_talk(
                 title:Some(payload.title),content:Some(payload.content)}},"Created").await;
     }
     // 发布必须登录（昵称/匿名都会在 user_id 留存，供溯源与维护）
-    let Some(uid) = current_uid(&state.db, &headers).await else {
+    let Some(uid) = current_uid(&state.db, headers).await else {
         return Json(ApiResponse::error("请先登录后再发布"));
     };
     // 基础校验防滥用（长度封顶 + 印章/灯型白名单）

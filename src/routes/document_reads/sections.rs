@@ -45,10 +45,12 @@ fn heading_title(content: &str, start: usize, end: usize, inner: Option<(usize, 
         .unwrap_or_default()
 }
 
+type HeadingDraft = (usize, usize, u8, Option<(usize, usize)>);
+
 pub fn outline(content: &str, title: &str) -> Vec<Section> {
     let mut headings = Vec::new();
     let mut depth = 0usize;
-    let mut current: Option<(usize, usize, u8, Option<(usize, usize)>)> = None;
+    let mut current: Option<HeadingDraft> = None;
     for (event, range) in Parser::new(content).into_offset_iter() {
         match event {
             Event::Start(Tag::Heading { level, .. }) if depth == 0 => {

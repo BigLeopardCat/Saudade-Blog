@@ -55,8 +55,10 @@ pub fn verify(token: &str) -> Option<Grant> {
     let secret = std::env::var("BLOG_DELEGATION_SECRET")
         .ok()
         .filter(|s| s.len() >= 32)?;
-    let mut validation = Validation::default();
-    validation.leeway = 0;
+    let mut validation = Validation {
+        leeway: 0,
+        ..Default::default()
+    };
     validation.set_audience(&["blog-tools"]);
     // Numeric sub is mandatory through Grant deserialization, not the library string-sub parser.
     validation.set_required_spec_claims(&["exp", "aud"]);

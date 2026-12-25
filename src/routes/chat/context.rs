@@ -225,9 +225,7 @@ pub(super) async fn prepare_chat(
         }
         payload.turn_id = authoritative;
     }
-    let (quota, quota_blocked) = if is_confirm {
-        (None, false)
-    } else if completion.is_some() {
+    let (quota, quota_blocked) = if is_confirm || completion.is_some() {
         (None, false)
     } else {
         let role_ref = user_row.as_ref().map(|u| u.role.as_str());
@@ -273,10 +271,9 @@ pub(super) async fn prepare_chat(
         }
     }
     let stored_content = match payload.image.as_deref() {
-        Some(v) if v.is_empty() => payload.message.clone(),
-        Some(v) if v.len() > 1 => format!("{}\n[图片×{}]", payload.message, v.len()),
-        Some(_) => format!("{}\n[图片]", payload.message),
-        None => payload.message.clone(),
+        None | Some([]) => payload.message.clone(),
+        Some([_]) => format!("{}\n[图片]", payload.message),
+        Some(v) => format!("{}\n[图片×{}]", payload.message, v.len()),
     };
     let user_msg_id = if is_confirm || !payload.resume_task.is_empty() || completion.is_some() {
         None
@@ -347,7 +344,7 @@ pub(super) async fn prepare_chat(
     if user_msg_id.is_some() {
         if let Some(title) = derive_conv_title(&stored_content) {
             let _ = conversation::Entity::update_many()
-                .col_expr(conversation::Column::Title, Expr::value(title).into())
+                .col_expr(conversation::Column::Title, Expr::value(title))
                 .filter(conversation::Column::Id.eq(conversation_id))
                 .filter(
                     Expr::col(conversation::Column::Title)

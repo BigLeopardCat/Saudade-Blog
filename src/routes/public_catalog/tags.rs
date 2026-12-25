@@ -173,12 +173,12 @@ pub async fn list(
 }
 
 fn valid_query(params: &TagQuery) -> bool {
-    !params.level.is_some_and(|level| level != 1 && level != 2)
-        && !params.parent_id.is_some_and(|id| id <= 0)
-        && !params
+    params.level.is_none_or(|level| level == 1 || level == 2)
+        && params.parent_id.is_none_or(|id| id > 0)
+        && params
             .parent_name
             .as_ref()
-            .is_some_and(|name| name.trim().is_empty() || name.chars().count() > 100)
+            .is_none_or(|name| !name.trim().is_empty() && name.chars().count() <= 100)
         && !(params.parent_id.is_some() && params.parent_name.is_some())
         && !(params.level == Some(1)
             && (params.parent_id.is_some() || params.parent_name.is_some()))

@@ -102,7 +102,7 @@ pub fn normalize_base(raw: &str) -> Option<String> {
     let lower = t.to_ascii_lowercase();
     if lower.starts_with("http://") || lower.starts_with("https://") {
         // scheme 之后必须还有东西（`https://` 本身不是域名）
-        let rest = t.splitn(2, "://").nth(1).unwrap_or("");
+        let rest = t.split_once("://").map(|x| x.1).unwrap_or("");
         if rest.trim_matches('/').is_empty() {
             return None;
         }

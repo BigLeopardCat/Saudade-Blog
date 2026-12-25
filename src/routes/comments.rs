@@ -186,7 +186,7 @@ pub async fn list_comments(
                 (hot_key(hot_score(up, down, replies), c.id), c)
             })
             .collect();
-        scored.sort_by(|a, b| b.0.cmp(&a.0)); // 降序：热度高的在前；同分则 id 大的在前
+        scored.sort_by_key(|b| std::cmp::Reverse(b.0)); // 降序：热度高的在前；同分则 id 大的在前
         tops = scored.into_iter().map(|(_, c)| c).collect();
     }
     let mut rows = tops;
@@ -439,7 +439,7 @@ pub async fn create_comment(
                 tracing::error!("comment commit failed uid={uid} note={note_id}: {error}");
                 return Json(ApiResponse::error("评论失败，请稍后再试"));
             }
-            let id = r.last_insert_id as i32;
+            let id = r.last_insert_id;
             if let (Some(target), Some(src)) = (reply_target, notice_src.as_deref()) {
                 notify_comment_reply(&state.db, target, note_id, id, uid, src).await;
             }

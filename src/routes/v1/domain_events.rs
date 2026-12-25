@@ -11,17 +11,14 @@ use axum::{
     response::Response,
 };
 use sea_orm::{
-    ConnectionTrait, DatabaseBackend, DatabaseConnection, FromQueryResult, Statement, Value,
+    ConnectionTrait, DatabaseBackend, FromQueryResult, Statement, Value,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use tokio::sync::OnceCell;
 
 use crate::routes::AppState;
 
 use super::{envelope, rag_webhook};
-
-static DOMAIN_EVENT_TABLE_READY: OnceCell<()> = OnceCell::const_new();
 
 pub const EV_ARTICLE_UPSERTED: &str = "article.upserted";
 pub const EV_ARTICLE_DELETED: &str = "article.deleted";
@@ -32,51 +29,15 @@ pub const EV_SUPPORT_CASE_APPROVED: &str = "support_case.approved";
 pub const EV_SUPPORT_CASE_REJECTED: &str = "support_case.rejected";
 pub const EV_SUPPORT_CASE_RESOLVED: &str = "support_case.resolved";
 
-pub async fn ensure_table(db: &DatabaseConnection) -> Result<(), sea_orm::DbErr> {
-    DOMAIN_EVENT_TABLE_READY
-        .get_or_try_init(|| async {
-            let statements = [
-                r#"
-                CREATE TABLE IF NOT EXISTS domain_event (
-                    seq         BIGSERIAL PRIMARY KEY,
-                    event_type  TEXT NOT NULL,
-                    entity_type TEXT NOT NULL,
-                    entity_id   INTEGER NOT NULL,
-                    actor_uid   INTEGER,
-                    version     BIGINT NOT NULL DEFAULT 1,
-                    payload     JSONB NOT NULL DEFAULT '{}'::jsonb,
-                    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
-                )
-                "#,
-                r#"
-                CREATE INDEX IF NOT EXISTS domain_event_type_seq_idx
-                    ON domain_event (event_type, seq ASC)
-                "#,
-            ];
-            for ddl in statements {
-                db.execute(Statement::from_string(DatabaseBackend::Postgres, ddl))
-                    .await?;
-            }
-            Ok(())
-        })
-        .await
-        .map(|_| ())
-}
-
-/// Append a domain event into the PostgreSQL outbox.
-/// Best-effort wrapper for non-transactional sites: logs a warning instead of failing user requests.
-pub async fn record(
-    db: &DatabaseConnection,
+/// Append a domain event into the PostgreSQL outbox inside any connection or transaction.
+pub async fn record_checked<C: ConnectionTrait>(
+    db: &C,
     event_type: &str,
     entity_type: &str,
     entity_id: i32,
     actor_uid: Option<i32>,
     payload: serde_json::Value,
-) {
-    if let Err(err) = ensure_table(db).await {
-        tracing::warn!(event_type, entity_id, error = %err, "failed to ensure domain_event table");
-        return;
-    }
+) -> Result<(), sea_orm::DbErr> {
     let version = chrono::Utc::now().timestamp_millis();
     let payload_str = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_owned());
     let stmt = Statement::from_sql_and_values(
@@ -92,7 +53,20 @@ pub async fn record(
             Value::from(payload_str),
         ],
     );
-    if let Err(err) = db.execute(stmt).await {
+    db.execute(stmt).await?;
+    Ok(())
+}
+
+/// Append a domain event into the PostgreSQL outbox (accepts `&DatabaseConnection` or `&DatabaseTransaction`).
+pub async fn record<C: ConnectionTrait>(
+    db: &C,
+    event_type: &str,
+    entity_type: &str,
+    entity_id: i32,
+    actor_uid: Option<i32>,
+    payload: serde_json::Value,
+) {
+    if let Err(err) = record_checked(db, event_type, entity_type, entity_id, actor_uid, payload).await {
         tracing::warn!(event_type, entity_id, error = %err, "failed to write domain_event");
     }
 }
@@ -151,9 +125,6 @@ pub async fn list_events(
 ) -> Response {
     if !rag_webhook::verify_rag_token(&headers) {
         return envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "内部同步凭据无效");
-    }
-    if let Err(err) = ensure_table(&state.db).await {
-        return envelope::db_err("domain_events_ensure_table", &err);
     }
 
     let after_seq = query.after_seq.unwrap_or(0).max(0);

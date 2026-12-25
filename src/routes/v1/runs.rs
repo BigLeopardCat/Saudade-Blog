@@ -20,7 +20,7 @@ use eventsource_stream::Eventsource;
 use futures::StreamExt;
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DatabaseBackend, DatabaseConnection, EntityTrait,
-    FromQueryResult, QueryFilter, Statement,
+    FromQueryResult, QueryFilter, Statement, TransactionTrait,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -28,7 +28,6 @@ use std::{
     sync::{Arc, LazyLock},
     time::Duration,
 };
-use tokio::sync::OnceCell;
 
 use crate::{
     auth_jwt,
@@ -55,36 +54,12 @@ static RUN_HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
         })
 });
 
-static SETTLEMENT_TABLE_READY: OnceCell<()> = OnceCell::const_new();
-
 fn agent_base_url() -> String {
     std::env::var("AGENT_INTERNAL_BASE")
         .ok()
         .map(|s| s.trim().trim_end_matches('/').to_owned())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(crate::ai_services::agent_base_url)
-}
-
-async fn ensure_settlement_table(db: &DatabaseConnection) -> Result<(), sea_orm::DbErr> {
-    SETTLEMENT_TABLE_READY
-        .get_or_try_init(|| async {
-            let sql = r#"
-                CREATE TABLE IF NOT EXISTS chat_run_quota_settlement (
-                    run_id          TEXT PRIMARY KEY,
-                    user_id         INTEGER NOT NULL,
-                    conversation_id INTEGER NOT NULL DEFAULT 0,
-                    reserved        BOOLEAN NOT NULL DEFAULT FALSE,
-                    status          TEXT NOT NULL DEFAULT 'pending',
-                    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-                    settled_at      TIMESTAMPTZ
-                )
-            "#;
-            db.execute(Statement::from_string(DatabaseBackend::Postgres, sql))
-                .await?;
-            Ok(())
-        })
-        .await
-        .map(|_| ())
 }
 
 #[derive(Deserialize)]
@@ -178,7 +153,11 @@ async fn sign_assertion(
     Ok(assertion)
 }
 
-async fn touch_conversation(db: &DatabaseConnection, conversation_id: i32, first_text: Option<&str>) {
+async fn touch_conversation<C: ConnectionTrait>(
+    db: &C,
+    conversation_id: i32,
+    first_text: Option<&str>,
+) {
     let now = now_local();
     let _ = conversation::Entity::update_many()
         .col_expr(conversation::Column::UpdatedAt, sea_orm::sea_query::Expr::value(now))
@@ -204,11 +183,7 @@ async fn record_quota_reservation(
     user_id: i32,
     conversation_id: i32,
     reserved: bool,
-) {
-    if let Err(err) = ensure_settlement_table(db).await {
-        tracing::warn!(error = %err, "failed to ensure chat_run_quota_settlement table");
-        return;
-    }
+) -> Result<(), sea_orm::DbErr> {
     let stmt = Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
         "INSERT INTO chat_run_quota_settlement (run_id, user_id, conversation_id, reserved, status) \
@@ -220,9 +195,8 @@ async fn record_quota_reservation(
             reserved.into(),
         ],
     );
-    if let Err(err) = db.execute(stmt).await {
-        tracing::warn!(run_id, error = %err, "failed to record run quota reservation");
-    }
+    db.execute(stmt).await?;
+    Ok(())
 }
 
 async fn forward_json_response(upstream: reqwest::Response) -> Response {
@@ -373,8 +347,16 @@ pub async fn create_run(
         }
     } else {
         if !run_id.is_empty() {
-            record_quota_reservation(&state.db, &run_id, actor.id, conversation_id, reserved_quota)
-                .await;
+            if let Err(err) =
+                record_quota_reservation(&state.db, &run_id, actor.id, conversation_id, reserved_quota)
+                    .await
+            {
+                tracing::error!(run_id, error = %err, "failed to record run quota reservation; aborting");
+                if reserved_quota {
+                    quota::try_refund(&state.db, actor.id).await;
+                }
+                return envelope::db_err("run_quota_reservation", &err);
+            }
         }
         let stored_user_text = if text.is_empty() {
             format!("[图片 x{}]", image_count)
@@ -596,7 +578,12 @@ pub async fn resume_run(
                         .and_then(parse_conversation_from_thread_id)
                         .unwrap_or(0);
                     if !new_run_id.is_empty() {
-                        record_quota_reservation(&state.db, new_run_id, actor.id, cid, false).await;
+                        if let Err(e) =
+                            record_quota_reservation(&state.db, new_run_id, actor.id, cid, false)
+                                .await
+                        {
+                            tracing::warn!(error = %e, run_id = new_run_id, "failed to record resume run settlement row");
+                        }
                     }
                 }
             }
@@ -738,9 +725,10 @@ pub async fn settle_run(
         }
     };
 
-    if let Err(err) = ensure_settlement_table(&state.db).await {
-        return envelope::db_err("settle_run_ensure_table", &err);
-    }
+    let txn = match state.db.begin().await {
+        Ok(tx) => tx,
+        Err(err) => return envelope::db_err("settle_run_begin_tx", &err),
+    };
 
     let stmt = Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
@@ -750,7 +738,7 @@ pub async fn settle_run(
          RETURNING user_id, conversation_id, reserved",
         [target_status.into(), run_id.clone().into()],
     );
-    let transitioned = match SettledRow::find_by_statement(stmt).one(&state.db).await {
+    let transitioned = match SettledRow::find_by_statement(stmt).one(&txn).await {
         Ok(row) => row,
         Err(err) => return envelope::db_err("settle_run_update", &err),
     };
@@ -758,7 +746,7 @@ pub async fn settle_run(
     let mut refunded = false;
     if let Some(row) = transitioned {
         if target_status == "refunded" && row.reserved {
-            refunded = quota::try_refund(&state.db, row.user_id).await;
+            refunded = quota::try_refund(&txn, row.user_id).await;
         } else if target_status == "committed" {
             let cid = if row.conversation_id > 0 {
                 row.conversation_id
@@ -768,14 +756,14 @@ pub async fn settle_run(
             let reply_text = payload.reply.trim();
             if cid > 0 && !reply_text.is_empty() {
                 let source_role = user::Entity::find_by_id(row.user_id)
-                    .one(&state.db)
+                    .one(&txn)
                     .await
                     .ok()
                     .flatten()
                     .map(|u| u.role)
                     .unwrap_or_else(|| "user".to_owned());
                 if let Err(err) = super::chat::save_message(
-                    &state.db,
+                    &txn,
                     row.user_id,
                     cid,
                     &source_role,
@@ -785,14 +773,19 @@ pub async fn settle_run(
                 )
                 .await
                 {
-                    tracing::warn!(run_id, error = %err, "failed to persist v2.1 assistant reply");
+                    return envelope::db_err("settle_run_save_message", &err);
                 }
             }
+            if cid > 0 {
+                touch_conversation(&txn, cid, None).await;
+            }
         }
+    } else if payload.conversation_id > 0 && target_status == "committed" {
+        touch_conversation(&txn, payload.conversation_id, None).await;
     }
 
-    if payload.conversation_id > 0 && target_status == "committed" {
-        touch_conversation(&state.db, payload.conversation_id, None).await;
+    if let Err(err) = txn.commit().await {
+        return envelope::db_err("settle_run_commit", &err);
     }
 
     let _ = &payload.preview;

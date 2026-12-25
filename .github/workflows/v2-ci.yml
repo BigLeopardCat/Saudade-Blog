@@ -66,18 +66,23 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-      - name: Clippy on lib (strict #![deny] enforced inside src/routes/v1/)
-        run: cargo clippy --lib
+      - name: Clippy on lib (strict -D warnings)
+        run: cargo clippy --lib -- -D warnings
 
-      - name: Unit & PostgreSQL tests (lib + v1 HTTP router)
+      - name: Unit & PostgreSQL tests (lib + integration suites)
         env:
           TEST_PG_URL: postgres://postgres:ci-root-pw@127.0.0.1:5432/saudade_blog
           JWT_SECRET: isolated-ci-consistency-test-secret
           AGENT_ASSERTION_SECRET: isolated-ci-assertion-key-at-least-32-bytes
           BLOG_DELEGATION_SECRET: isolated-ci-delegation-key-at-least-32-bytes
+          RAG_WEBHOOK_SECRET: isolated-ci-rag-webhook-key-32-bytes!
+          MCP_MINT_SECRET: isolated-ci-mcp-mint-key-at-least-32b!
+          INTERNAL_MESSAGE_SECRET: isolated-ci-internal-msg-key-32bytes!
         run: |
           cargo test --lib
           cargo test --test v1_api_pg
+          cargo test --test route_inventory --test audit_priority --test token_boundaries --test upload_limits
+          cargo test --test customer_support_pg --test rag_corpus_pg --test chat_memory_schema --test database_timezone
 
   frontend-check:
     runs-on: ubuntu-latest
@@ -130,7 +135,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build release binary
-        run: cargo build --release --bin saudade_blog_bin
+        run: cargo build --release --locked --bin saudade_blog_bin
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

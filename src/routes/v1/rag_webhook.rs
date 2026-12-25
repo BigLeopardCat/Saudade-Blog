@@ -176,9 +176,6 @@ pub fn notify_article_change(event: RagEventKind, article_id: i32, updated_at: N
     let Ok(body) = serde_json::to_vec(&payload) else {
         return;
     };
-    let ts = Utc::now().timestamp().to_string();
-    let signed_payload = build_signed_payload(&ts, &body);
-    let signature = format!("sha256={}", hmac_sha256_hex(secret.as_bytes(), &signed_payload));
     let url = format!("{base}/internal/v1/rag/events");
 
     tokio::spawn(async move {
@@ -192,27 +189,51 @@ pub fn notify_article_change(event: RagEventKind, article_id: i32, updated_at: N
                 return;
             }
         };
-        match client
-            .post(&url)
-            .header("Content-Type", "application/json")
-            .header("X-Internal-Timestamp", ts)
-            .header("X-Internal-Signature", signature)
-            .body(body)
-            .send()
-            .await
-        {
-            Ok(resp) if resp.status().is_success() => {
-                tracing::debug!(article_id, "RAG incremental webhook delivered");
+        let backoffs_ms = [0u64, 500, 1500];
+        for (attempt, delay_ms) in backoffs_ms.iter().enumerate() {
+            if *delay_ms > 0 {
+                tokio::time::sleep(Duration::from_millis(*delay_ms)).await;
             }
-            Ok(resp) => {
-                tracing::warn!(
-                    article_id,
-                    status = %resp.status(),
-                    "RAG incremental webhook returned non-success status"
-                );
-            }
-            Err(error) => {
-                tracing::warn!(article_id, error = %error, "RAG incremental webhook delivery failed");
+            let ts = Utc::now().timestamp().to_string();
+            let signed_payload = build_signed_payload(&ts, &body);
+            let signature = format!("sha256={}", hmac_sha256_hex(secret.as_bytes(), &signed_payload));
+            match client
+                .post(&url)
+                .header("Content-Type", "application/json")
+                .header("X-Internal-Timestamp", ts)
+                .header("X-Internal-Signature", signature)
+                .body(body.clone())
+                .send()
+                .await
+            {
+                Ok(resp) if resp.status().is_success() => {
+                    tracing::debug!(article_id, attempt = attempt + 1, "RAG incremental webhook delivered");
+                    return;
+                }
+                Ok(resp) if resp.status().is_client_error() => {
+                    tracing::warn!(
+                        article_id,
+                        status = %resp.status(),
+                        "RAG incremental webhook rejected with 4xx; stopping retries"
+                    );
+                    return;
+                }
+                Ok(resp) => {
+                    tracing::warn!(
+                        article_id,
+                        attempt = attempt + 1,
+                        status = %resp.status(),
+                        "RAG incremental webhook returned non-success status"
+                    );
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        article_id,
+                        attempt = attempt + 1,
+                        error = %error,
+                        "RAG incremental webhook delivery failed"
+                    );
+                }
             }
         }
     });

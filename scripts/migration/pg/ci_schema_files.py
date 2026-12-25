@@ -50,6 +50,7 @@ LOAD = [
     "0043_support_rating.sql",
     "0044_support_category_and_sensitive_message.sql",
     "0045_sensitive_notification.sql",
+    "0046_domain_event_and_quota_settlement.sql",
 ]
 
 EXCLUDED = {

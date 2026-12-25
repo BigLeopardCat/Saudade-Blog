@@ -13,13 +13,15 @@ pub struct WatchQuery {
     pub wait_seconds: Option<u64>,
 }
 
+type JobSnapshot = (String, Option<String>, Option<String>, Option<i32>);
+
 struct Watch {
     state: Arc<AppState>,
     uid: i32,
     id: String,
     first: Option<Job>,
     deadline: tokio::time::Instant,
-    previous: Option<(String, Option<String>, Option<String>, Option<i32>)>,
+    previous: Option<JobSnapshot>,
 }
 
 fn terminal(status: &str) -> bool {

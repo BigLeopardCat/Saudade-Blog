@@ -110,7 +110,7 @@ async fn control(
         Ok(uid) => uid,
         Err(_) => return failure(StatusCode::UNAUTHORIZED, "unauthorized"),
     };
-    if (!(action == Action::Confirmation && req.task_id.is_empty()) && !identifier(&req.task_id))
+    if ((action != Action::Confirmation || !req.task_id.is_empty()) && !identifier(&req.task_id))
         || (submit
             && (!req.turn_id.as_deref().is_some_and(identifier)
                 || !req.input_id.as_deref().is_some_and(identifier)

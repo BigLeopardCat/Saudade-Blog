@@ -167,7 +167,7 @@ pub async fn vote_comment(
         Ok(None) => return Json(ApiResponse::error("未登录")),
     };
     // 值域先判：`0` 是合法的"撤回"，别把它当成缺省或错误。
-    if !matches!(payload.value, -1 | 0 | 1) {
+    if !matches!(payload.value, -1..=1) {
         return Json(ApiResponse::error("参数不合法"));
     }
     let Some(comment) = visible_comment(&state.db, id).await else {

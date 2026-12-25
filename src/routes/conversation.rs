@@ -31,6 +31,7 @@ fn naive_ms(dt: chrono::NaiveDateTime) -> i64 {
 /// - 显式 id → 校验归属（不存在/非本人 → Err，统一 conversation_not_found，防 id 枚举探测他人会话）
 /// - None → 该用户最新非空会话（取最大消息 id 的归属——空会话无消息不会被解析到）
 /// - 仍无会话且 create_if_none → 新建空会话（标题由首条消息入库时派生）
+///
 /// Ok(None) 只出现在"无会话且不新建"的只读降级路径（GET 历史无参 / discard 无会话空操作）
 pub(crate) async fn resolve_conversation_id(
     db: &sea_orm::DatabaseConnection,

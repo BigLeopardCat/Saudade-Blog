@@ -130,6 +130,7 @@ pub async fn chat_handler(State(state): State<Arc<AppState>>, req: Request) -> R
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn persist(
     db: &sea_orm::DatabaseConnection,
     uid: i32,

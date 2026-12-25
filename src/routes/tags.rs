@@ -328,6 +328,7 @@ impl MoveSpec {
         self.from_two != self.to_two
     }
 
+    #[allow(clippy::wrong_self_convention)]
     fn from_code(&self) -> &'static str {
         if self.from_two {
             "two"

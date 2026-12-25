@@ -43,15 +43,16 @@ struct SiteMeta {
     bilibili: String,
 }
 
+type TemplateCacheEntry = (PathBuf, Option<SystemTime>, String);
+
 static SITE_META_CACHE: OnceLock<RwLock<Option<(Instant, SiteMeta)>>> = OnceLock::new();
-static INDEX_TEMPLATE_CACHE: OnceLock<RwLock<Option<(PathBuf, Option<SystemTime>, String)>>> =
-    OnceLock::new();
+static INDEX_TEMPLATE_CACHE: OnceLock<RwLock<Option<TemplateCacheEntry>>> = OnceLock::new();
 
 fn site_meta_cache() -> &'static RwLock<Option<(Instant, SiteMeta)>> {
     SITE_META_CACHE.get_or_init(|| RwLock::new(None))
 }
 
-fn index_template_cache() -> &'static RwLock<Option<(PathBuf, Option<SystemTime>, String)>> {
+fn index_template_cache() -> &'static RwLock<Option<TemplateCacheEntry>> {
     INDEX_TEMPLATE_CACHE.get_or_init(|| RwLock::new(None))
 }
 
@@ -79,7 +80,7 @@ fn html_escape(input: &str) -> String {
 }
 
 fn yaml_quote(input: &str) -> String {
-    let cleaned = input.replace('\r', " ").replace('\n', " ");
+    let cleaned = input.replace(['\r', '\n'], " ");
     let escaped = cleaned.replace('\\', "\\\\").replace('"', "\\\"");
     format!("\"{escaped}\"")
 }

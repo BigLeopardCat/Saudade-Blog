@@ -540,6 +540,7 @@ pub async fn chat_stream_handler(State(state): State<Arc<AppState>>, req: Reques
         .into_response()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn forward_agent_stream(
     state: Arc<AppState>,
     uid: i32,

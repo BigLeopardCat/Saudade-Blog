@@ -88,6 +88,7 @@ async fn folder<C: ConnectionTrait>(db: &C, parent: i32, name: &str) -> Result<i
         vec![parent.into(),name.into()])).await?.ok_or_else(||error("image folder unavailable"))?.try_get("","id")
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn complete(
     state: &Arc<AppState>,
     uid: i32,
