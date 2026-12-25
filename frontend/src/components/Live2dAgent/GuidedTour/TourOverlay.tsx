@@ -242,8 +242,10 @@ export default function TourOverlay({
         let cancelled = false;
         let rafId = 0;
         let expandMeasureTimer: number | undefined;
+        let modalSettleTimer: number | undefined;
 
         const needsExpandedSidebar = Boolean(step.target?.includes('dashboard-'));
+        const opensOverlay = Boolean(step.beforeEnterEvent);
         window.dispatchEvent(new CustomEvent('saudade-tour-sidebar', {detail: {expand: needsExpandedSidebar}}));
 
         if (shouldNavigateForStep(step) && step.route) {
@@ -292,6 +294,12 @@ export default function TourOverlay({
                     if (!cancelled) measure();
                 }, 340);
             }
+            if (opensOverlay) {
+                // Re-measure once more after AntD Modal zoom animation settles completely
+                modalSettleTimer = window.setTimeout(() => {
+                    if (!cancelled) measure();
+                }, 220);
+            }
         };
 
         targetElRef.current = null;
@@ -308,6 +316,9 @@ export default function TourOverlay({
             return false;
         };
 
+        // Wait for modal zoom-in (~380ms) or sidebar trigger (~60ms) before highlighting so no phantom ring appears mid-transition
+        const initialDelay = opensOverlay ? 380 : needsExpandedSidebar ? 60 : 0;
+        const clearTimer = opensOverlay ? window.setTimeout(() => { if (!cancelled) setRect(null); }, 0) : undefined;
         const initialTimer = window.setTimeout(() => {
             if (cancelled) return;
             if (tryFind()) return;
@@ -320,7 +331,7 @@ export default function TourOverlay({
                 observer?.disconnect();
                 if (!cancelled) tryFind();
             }, 2200);
-        }, needsExpandedSidebar ? 60 : 0);
+        }, initialDelay);
 
         const onMove = () => {
             cancelAnimationFrame(rafId);
@@ -332,8 +343,10 @@ export default function TourOverlay({
         return () => {
             cancelled = true;
             observer?.disconnect();
+            if (clearTimer !== undefined) window.clearTimeout(clearTimer);
             window.clearTimeout(initialTimer);
             if (expandMeasureTimer !== undefined) window.clearTimeout(expandMeasureTimer);
+            if (modalSettleTimer !== undefined) window.clearTimeout(modalSettleTimer);
             if (stopWaitTimer !== undefined) window.clearTimeout(stopWaitTimer);
             cancelAnimationFrame(rafId);
             window.removeEventListener('resize', onMove);

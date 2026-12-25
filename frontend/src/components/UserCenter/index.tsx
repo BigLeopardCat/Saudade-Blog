@@ -646,7 +646,7 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
                 {!loggedIn ? (
                     <Empty description={tr("请先登录")} />
                 ) : (
-                    <div data-tour="uc-tabs">
+                    <div data-tour={open ? 'uc-tabs' : undefined}>
                         <Tabs
                             activeKey={tab}
                             onChange={onTabChange}
