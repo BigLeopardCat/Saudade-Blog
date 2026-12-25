@@ -84,7 +84,7 @@ describe('FishingGame Plan-A toolbar integration, guest isolation & leaderboard 
         document.body.className = '';
         vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
         fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-            new Response(JSON.stringify({ok: true, data: {sort: 'inventory', items: []}}), {
+            new Response(JSON.stringify({data: {sort: 'inventory', items: []}}), {
                 status: 200,
                 headers: {'Content-Type': 'application/json'},
             }),

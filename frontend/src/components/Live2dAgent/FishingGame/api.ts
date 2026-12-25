@@ -51,7 +51,6 @@ export interface LeaderboardEntry {
 }
 
 interface ApiEnvelope<T> {
-    ok: boolean;
     data?: T;
     error?: {code?: string; message?: string};
 }
@@ -95,7 +94,7 @@ export function mapServerStats(dto: ServerFishingStatsDto): FishingStateData {
 
 async function parseEnvelope<T>(resp: Response): Promise<T> {
     const json = (await resp.json()) as ApiEnvelope<T>;
-    if (!resp.ok || !json.ok || json.data === undefined) {
+    if (!resp.ok || json.data === undefined) {
         throw new Error(json.error?.message || `HTTP ${resp.status}`);
     }
     return json.data;
