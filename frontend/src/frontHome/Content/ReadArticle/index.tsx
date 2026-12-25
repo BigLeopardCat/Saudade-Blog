@@ -37,7 +37,8 @@ import frontmatter from "@bytemd/plugin-frontmatter";
 import gemoji from "@bytemd/plugin-gemoji";
 import highlight from "@bytemd/plugin-highlight";
 import type { BytemdPlugin } from "bytemd";
-import { MERMAID_CONFIG } from '../../../utils/mermaidTheme'
+import { getMermaidConfig } from '../../../utils/mermaidTheme'
+import { useIsDarkMode } from '../../../theme'
 import math from "@bytemd/plugin-math";
 import { initZoomDelegation } from "./zoomOverlay";
 import { decorateCodeBlocks } from "../../../utils/chatMarkdown";
@@ -93,13 +94,17 @@ const BASE_PLUGINS: BytemdPlugin[] = [
     bytemdStickers
 ]
 
-let cachedMermaidPlugin: BytemdPlugin | null = null
+const cachedMermaidPlugins: { light: BytemdPlugin | null; dark: BytemdPlugin | null } = {
+    light: null,
+    dark: null,
+}
 const MERMAID_FENCE_RE = /```[\t ]*mermaid\b/i
 
 const VALID_ARTICLE_ID_RE = /^[1-9]\d*$/;
 
 const ArticleResource = ({id}: {id: string}) => {
     useLocale();
+    const isDark = useIsDarkMode();
     const invalidId = !VALID_ARTICLE_ID_RE.test(id);
     const avatar = useSelector((state:{user:UserState}) => state.user.avatar)
     const name = useSelector((state:{user:UserState}) => state.user.name)
@@ -110,18 +115,24 @@ const ArticleResource = ({id}: {id: string}) => {
     const [loadError, setLoadError] = useState(false)
     const [isLoading, setLoading] = useState(!invalidId && !cachedInitial)
     const [article, setArticle] = useState<NoteType|null>(cachedInitial)
-    const [mermaidPlugin, setMermaidPlugin] = useState<BytemdPlugin | null>(() => cachedMermaidPlugin)
+    const themeKey = isDark ? 'dark' : 'light'
+    const [mermaidPlugin, setMermaidPlugin] = useState<BytemdPlugin | null>(() => cachedMermaidPlugins[themeKey])
     const needsMermaid = MERMAID_FENCE_RE.test(article?.noteContent || '')
     useEffect(() => {
-        if (!needsMermaid || mermaidPlugin) return
+        if (!needsMermaid) return
+        const cached = cachedMermaidPlugins[themeKey]
+        if (cached) {
+            setMermaidPlugin(cached)
+            return
+        }
         let cancelled = false
         void import('@bytemd/plugin-mermaid').then((mod) => {
-            const loaded = mod.default(MERMAID_CONFIG)
-            cachedMermaidPlugin = loaded
+            const loaded = mod.default(getMermaidConfig(isDark))
+            cachedMermaidPlugins[themeKey] = loaded
             if (!cancelled) setMermaidPlugin(loaded)
         }).catch(() => { /* Keep base markdown rendering if diagram engine fails to load. */ })
         return () => { cancelled = true }
-    }, [needsMermaid, mermaidPlugin])
+    }, [needsMermaid, isDark, themeKey])
     const plugins = useMemo(
         () => (needsMermaid && mermaidPlugin ? [...BASE_PLUGINS, mermaidPlugin] : BASE_PLUGINS),
         [needsMermaid, mermaidPlugin],
@@ -489,7 +500,8 @@ const ArticleResource = ({id}: {id: string}) => {
                             transition={{ duration: 1 }}
                         >
                             <div id="content" className="markdown-body">
-                                <Viewer 
+                                <Viewer
+                                    key={needsMermaid ? `mermaid-${themeKey}` : 'base'}
                                     value={content}
                                     plugins={plugins}
                                 />

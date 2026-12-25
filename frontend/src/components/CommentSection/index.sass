@@ -88,6 +88,30 @@
     .commentComposer
         margin-bottom: 22px
 
+        .frontDark &
+            .ant-input,
+            textarea.ant-input,
+            .ant-input-outlined,
+            .ant-input-affix-wrapper
+                background: rgba(15, 23, 42, 0.72) !important
+                border-color: rgba(148, 163, 184, 0.28) !important
+                color: #e6edf7 !important
+                caret-color: #f472b6
+                &::placeholder
+                    color: rgba(203, 213, 225, 0.48) !important
+                &:hover
+                    border-color: rgba(244, 114, 182, 0.45) !important
+                &:focus,
+                &:focus-within
+                    background: rgba(15, 23, 42, 0.88) !important
+                    border-color: rgba(244, 114, 182, 0.68) !important
+                    box-shadow: 0 0 0 2px rgba(244, 114, 182, 0.16) !important
+            .ant-input-textarea-show-count .ant-input-data-count
+                color: rgba(203, 213, 225, 0.62) !important
+            .commentReplyBar
+                background: rgba(148, 163, 184, 0.14)
+                color: #cbd5e1
+
         .ant-input-textarea-show-count
             .ant-input-data-count
                 bottom: 4px

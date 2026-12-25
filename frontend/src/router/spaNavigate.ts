@@ -61,7 +61,7 @@ export function registerSpaNavigate(router: SpaRouterLike, sink: SpaNavSink = wi
                 const from = (window.location.pathname || '') + (window.location.search || '');
                 sessionStorage.setItem(
                     'saudade_last_spa_nav',
-                    JSON.stringify({ to, from, at: new Date().toISOString() }),
+                    JSON.stringify({ to, from, at: new Date().toISOString(), ts: Date.now() }),
                 );
             }
         } catch {

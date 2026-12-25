@@ -1,8 +1,6 @@
 /** Shared palette and native diagram sizing for article and chat rendering. */
-export const MERMAID_CONFIG = {
+const SHARED_MERMAID_BASE = {
   securityLevel: 'strict',
-  // `base` 是"所有取值都从 themeVariables 来"的那套主题；`default` 只把它当补丁，
-  // 缺键会悄悄落回上面那张表里的古早值。
   theme: 'base',
   fontFamily:
     '-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", "PingFang SC", "Microsoft YaHei", sans-serif',
@@ -10,9 +8,11 @@ export const MERMAID_CONFIG = {
   fontSize: 16,
   flowchart: { useMaxWidth: false, wrappingWidth: 220 },
   sequence: { useMaxWidth: false, wrap: true },
+} as const
+
+export const MERMAID_CONFIG = {
+  ...SHARED_MERMAID_BASE,
   themeVariables: {
-    // 图框是一张白底卡（`.bytemd-mermaid{background:#fff}`，日夜两档都保持白，
-    // 见 index.sass 同处注释），所以节点/标签的底色跟着走纸白、文字走墨紫。
     background: '#fffdfa',
     primaryColor: '#fffdfa',
     primaryBorderColor: '#d8cfe0',
@@ -27,11 +27,9 @@ export const MERMAID_CONFIG = {
     lineColor: '#9b8fa6',
     clusterBkg: '#faf4f7',
     clusterBorder: '#e2cfe0',
-    // 连线上的标签：#e8e8e8 的灰块压在线上像补丁
     edgeLabelBackground: '#fffdfa',
     labelBackgroundColor: '#fffdfa',
     labelTextColor: '#4a3550',
-    // 时序图（sequenceDiagram）
     actorBkg: '#fffdfa',
     actorBorder: '#c9b8d2',
     actorTextColor: '#4a3550',
@@ -41,10 +39,50 @@ export const MERMAID_CONFIG = {
     noteBkgColor: '#fdf1f7',
     noteBorderColor: '#e2cfe0',
     noteTextColor: '#4a3550',
-    // 饼图：只有前四片给了和纸色调（粉 → 藕紫 → 天青 → 淡紫），其余落回 base
     pie1: '#d94f9a',
     pie2: '#9b8fa6',
     pie3: '#8fb6d9',
     pie4: '#e6dcf2',
   },
 } as const
+
+export const MERMAID_DARK_CONFIG = {
+  ...SHARED_MERMAID_BASE,
+  themeVariables: {
+    darkMode: true,
+    background: '#162033',
+    primaryColor: '#1e2b42',
+    primaryBorderColor: '#566b8d',
+    primaryTextColor: '#e2e8f0',
+    secondaryColor: '#25334d',
+    tertiaryColor: '#1a253a',
+    mainBkg: '#1e2b42',
+    nodeBorder: '#566b8d',
+    nodeTextColor: '#e2e8f0',
+    textColor: '#e2e8f0',
+    titleColor: '#f1f5f9',
+    lineColor: '#8ea3c2',
+    clusterBkg: '#1a263b',
+    clusterBorder: '#425677',
+    edgeLabelBackground: '#162033',
+    labelBackgroundColor: '#162033',
+    labelTextColor: '#e2e8f0',
+    actorBkg: '#1e2b42',
+    actorBorder: '#566b8d',
+    actorTextColor: '#e2e8f0',
+    actorLineColor: '#8ea3c2',
+    signalColor: '#8ea3c2',
+    signalTextColor: '#e2e8f0',
+    noteBkgColor: '#26344e',
+    noteBorderColor: '#52688a',
+    noteTextColor: '#e2e8f0',
+    pie1: '#ec72b1',
+    pie2: '#8ea3c2',
+    pie3: '#6fb3e0',
+    pie4: '#a78bfa',
+  },
+} as const
+
+export function getMermaidConfig(isDark: boolean) {
+  return isDark ? MERMAID_DARK_CONFIG : MERMAID_CONFIG
+}

@@ -550,6 +550,18 @@ html
   // Outline inline code lightly against the dark reading surface.
   :not(pre) > code
     box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18)
+  .bytemd-mermaid
+    background: #162033
+    border-color: rgba(148, 163, 184, 0.26)
+    &::after
+      color: #94a3b8
+  // Soften bright white diagrams/screenshots in dark mode without distorting colors.
+  img:not(.sticker):not([src^="/stickers/"])
+    filter: brightness(0.86) contrast(1.04)
+    border-radius: 8px
+    transition: filter 0.2s ease
+    &:hover
+      filter: brightness(0.96) contrast(1.02)
 
 .readContent .markdown-body img.sticker, .readContent .markdown-body img[src^="/stickers/"]
   height: var(--sticker-size)

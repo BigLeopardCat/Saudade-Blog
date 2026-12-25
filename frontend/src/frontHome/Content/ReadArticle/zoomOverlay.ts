@@ -96,8 +96,9 @@ export const openZoomOverlay = (source: HTMLElement): void => {
   }
 
   // 浮层骨架
+  const isDark = Boolean(source.closest(".frontDark"))
   overlay = document.createElement("div")
-  overlay.className = "md-zoom-overlay"
+  overlay.className = isDark ? "md-zoom-overlay is-dark" : "md-zoom-overlay"
   overlay.setAttribute("role", "dialog")
   overlay.setAttribute("aria-modal", "true")
   overlay.setAttribute("aria-label", t("图片放大视图"))

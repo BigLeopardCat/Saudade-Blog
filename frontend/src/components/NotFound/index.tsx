@@ -34,46 +34,69 @@ interface NavTraceContext {
     fromPath: string
     navAt: string
     conversationId: string
+    traceId: string
     detectedFromAgent: boolean
 }
 
-function detectConversationId(): string {
-    try {
-        for (const store of [sessionStorage, localStorage]) {
-            for (let i = 0; i < store.length; i++) {
-                const key = store.key(i) || ''
-                if (!/conv|conversation/i.test(key)) continue
-                const raw = (store.getItem(key) || '').trim()
-                if (/^\d{1,12}$/.test(raw)) return raw
-                if (raw.startsWith('{')) {
-                    const parsed = JSON.parse(raw) as Record<string, unknown>
-                    const cid = parsed.conversation_id ?? parsed.conversationId ?? parsed.conv ?? parsed.id
-                    if (typeof cid === 'number' && cid > 0) return String(cid)
-                    if (typeof cid === 'string' && /^\d{1,12}$/.test(cid)) return cid
-                }
-            }
-        }
-    } catch {
-        // Storage inspection is best-effort only.
+const AGENT_NAV_TTL_MS = 30_000
+
+function normalizePathOnly(raw: string): string {
+    const pathOnly = raw.split(/[?#]/, 1)[0] || '/'
+    return pathOnly.length > 1 ? pathOnly.replace(/\/+$/, '') : pathOnly
+}
+
+function parseNavTimestamp(raw: unknown): number {
+    if (typeof raw === 'number' && Number.isFinite(raw)) return raw
+    if (typeof raw === 'string' && raw) {
+        const ms = Date.parse(raw)
+        if (Number.isFinite(ms)) return ms
     }
-    return ''
+    return 0
 }
 
 function collectNavContext(): NavTraceContext {
     const targetPath = typeof window !== 'undefined'
         ? (window.location.pathname || '/') + (window.location.search || '')
         : '/'
+    const normTarget = normalizePathOnly(targetPath)
     let fromPath = ''
     let navAt = ''
+    let conversationId = ''
+    let traceId = ''
     let detectedFromAgent = false
+    const now = Date.now()
+
     try {
-        const raw = sessionStorage.getItem('saudade_last_spa_nav')
-        if (raw) {
-            const parsed = JSON.parse(raw) as {to?: string; from?: string; at?: string}
-            if (parsed.to === targetPath || (parsed.to && targetPath.startsWith(parsed.to.split('?')[0]))) {
+        const rawAgent = sessionStorage.getItem('saudade_last_agent_nav')
+        if (rawAgent) {
+            const parsed = JSON.parse(rawAgent) as {
+                to?: string; from?: string; at?: number | string;
+                conversationId?: string | number; traceId?: string;
+            }
+            const ts = parseNavTimestamp(parsed.at)
+            const fresh = ts > 0 && now - ts <= AGENT_NAV_TTL_MS
+            const normTo = parsed.to ? normalizePathOnly(parsed.to) : ''
+            if (fresh && normTo && normTo === normTarget) {
                 fromPath = parsed.from || ''
-                navAt = parsed.at || ''
+                navAt = new Date(ts).toISOString()
+                const cid = String(parsed.conversationId ?? '').trim()
+                if (/^\d{1,12}$/.test(cid)) conversationId = cid
+                traceId = String(parsed.traceId ?? '').trim().slice(0, 64)
                 detectedFromAgent = true
+            }
+        }
+        if (!detectedFromAgent) {
+            const rawSpa = sessionStorage.getItem('saudade_last_spa_nav')
+            if (rawSpa) {
+                const parsed = JSON.parse(rawSpa) as {to?: string; from?: string; at?: string; ts?: number}
+                const ts = parseNavTimestamp(parsed.ts ?? parsed.at)
+                const fresh = ts > 0 && now - ts <= AGENT_NAV_TTL_MS
+                const normTo = parsed.to ? normalizePathOnly(parsed.to) : ''
+                if (fresh && normTo && normTo === normTarget) {
+                    fromPath = parsed.from || ''
+                    navAt = parsed.at || new Date(ts).toISOString()
+                    detectedFromAgent = true
+                }
             }
         }
     } catch {
@@ -91,7 +114,8 @@ function collectNavContext(): NavTraceContext {
         targetPath,
         fromPath,
         navAt,
-        conversationId: detectConversationId(),
+        conversationId,
+        traceId,
         detectedFromAgent,
     }
 }
@@ -174,14 +198,15 @@ const NotFound = () => {
         if (fbBusy || fbDone) return
         setFbBusy(true)
         setFbError('')
-        const convId = manualConvId.trim() || navCtx.conversationId || 'unknown'
+        const convId = manualConvId.trim() || navCtx.conversationId || ''
         const note = promptNote.trim()
         const ts = new Date().toISOString()
         const traceSummary = [
             `target=${navCtx.targetPath}`,
             `from=${navCtx.fromPath || 'direct'}`,
-            `conv_id=${convId}`,
-            `spa_nav=${navCtx.detectedFromAgent ? 'yes' : 'no'}`,
+            convId ? `conv_id=${convId}` : '',
+            navCtx.traceId ? `trace_id=${navCtx.traceId}` : '',
+            `agent_nav=${navCtx.detectedFromAgent ? 'yes' : 'no'}`,
             navCtx.navAt ? `nav_at=${navCtx.navAt}` : '',
             note ? `prompt=${note.slice(0, 300)}` : '',
         ].filter(Boolean).join(' | ')
@@ -223,14 +248,16 @@ const NotFound = () => {
 
             let ticketId: number | null = null
             if (token) {
+                const isAgentCase = navCtx.detectedFromAgent || Boolean(convId)
                 const bodyLines = [
-                    '【404 页面反馈：Agent 误导跳转】',
+                    isAgentCase ? '【404 页面反馈：Agent 误导跳转】' : '【404 页面反馈：失效链接 / 页面缺失】',
                     `- 错误页面路径：${navCtx.targetPath}`,
                     `- 来源页面：${navCtx.fromPath || '（未知/直接访问）'}`,
-                    `- 对话会话 ID：${convId}`,
-                    `- 检测到站内 SPA 跳转：${navCtx.detectedFromAgent ? '是' : '否'}${navCtx.navAt ? `（${navCtx.navAt}）` : ''}`,
+                    ...(convId ? [`- 对话会话 ID：#${convId}`] : []),
+                    ...(navCtx.traceId ? [`- Trace ID：${navCtx.traceId}`] : []),
+                    `- 检测到由 Agent 助手跳转：${navCtx.detectedFromAgent ? '是' : '否'}${navCtx.navAt ? `（${navCtx.navAt}）` : ''}`,
                     `- 上报时间：${ts}`,
-                    note ? `- 用户补充（当时提问/经过）：${note}` : '',
+                    note ? `- 用户补充（原因/经过）：${note}` : '',
                     ...(uploadedUrls.length ? ['\n【附带截图】', ...uploadedUrls.map((u, i) => `![截图 ${i + 1}](${u})`)] : []),
                 ].filter(Boolean).join('\n')
                 const tRes = await fetch(runtimeBaseURL + '/api/v1/me/support/cases', {
@@ -241,8 +268,8 @@ const NotFound = () => {
                     },
                     body: JSON.stringify({
                         kind: 'ticket',
-                        category: 'agent_feedback',
-                        subject: `Agent 错误跳转反馈：${navCtx.targetPath}`.slice(0, 120),
+                        ...(isAgentCase ? {category: 'agent_feedback'} : {}),
+                        subject: `${isAgentCase ? 'Agent 错误跳转反馈' : '失效链接反馈'}：${navCtx.targetPath}`.slice(0, 120),
                         body: bodyLines,
                     }),
                 })
@@ -298,14 +325,17 @@ const NotFound = () => {
                     onClick={() => setRun(value => value + 1)}>{tr("再看一次")}</button>}
             </div>
 
-            <aside className="mascot-error__feedback" aria-label={tr("Agent 错误跳转反馈")}>
+            <aside className="mascot-error__feedback" aria-label={tr("页面异常反馈")}>
                 <p className="mascot-error__feedback-tip">
-                    {tr("如果是「泠月喵」助手错误把你带到这个页面，请点击下方提交反馈，系统会自动附带错误路径与溯源信息。")}
+                    {navCtx.detectedFromAgent
+                        ? tr("检测到你可能刚由「泠月喵」助手跳转到这个不存在的页面，点击下方提交反馈即可自动附带错误路径与会话溯源信息。")
+                        : tr("如果是手动输错地址或页面已失效，直接返回首页即可；若认为此链接不该失效或由站内入口/助手带错路，可点击下方反馈。")}
                 </p>
                 <div className="mascot-error__feedback-meta">
                     <span>{tr("错误路径")}：<code>{navCtx.targetPath}</code></span>
                     {navCtx.fromPath && <span>{tr("来源页")}：<code>{navCtx.fromPath}</code></span>}
                     {manualConvId && <span>{tr("会话")}：<code>#{manualConvId}</code></span>}
+                    {navCtx.traceId && <span>Trace：<code>{navCtx.traceId}</code></span>}
                 </div>
                 {fbDone ? (
                     <p className="mascot-error__feedback-done" role="status">{fbDone}</p>
