@@ -301,6 +301,221 @@
           "placement": "bottom"
         }
       ]
+    },
+    {
+      "id": "task-uc-notices",
+      "kind": "task",
+      "version": "1",
+      "audience": ["user", "admin"],
+      "badge": "任务引导",
+      "enBadge": "Quick Guide",
+      "title": "查看公告与私密通知",
+      "enTitle": "View Notices & Private Alerts",
+      "summary": "2 步直达个人中心「公告和通知」，查看未读提醒与 AI 不可读私密通知。",
+      "enSummary": "Jump to User Center Notices to check unread and AI-unreadable private messages.",
+      "steps": [
+        {
+          "id": "tu-notices-avatar",
+          "route": "/",
+          "target": "[data-tour='nav-avatar']",
+          "title": "① 留意头像未读红点",
+          "enTitle": "1. Watch the Unread Red Dot",
+          "body": "有新的系统公告或审批通知时，右上角头像会自动亮红点；悬停点击「设置」即可打开个人中心。",
+          "enBody": "A red dot lights up when new notices arrive. Hover and click Settings to open User Center.",
+          "placement": "bottom"
+        },
+        {
+          "id": "tu-notices-tab",
+          "route": "/",
+          "target": "[data-tour='uc-tabs']",
+          "beforeEnterEvent": "saudade-open-user-center",
+          "beforeEnterDetail": { "tab": "notices" },
+          "afterLeaveEvent": "saudade-close-user-center",
+          "title": "② 在「公告和通知」查收私密消息",
+          "enTitle": "2. Read Private Notices Here",
+          "body": "已帮你切到「公告和通知」页签！含敏感密钥或凭证的通知会带「私密（内容AI不可读）」标签，只有你自己能展开查看。",
+          "enBody": "Switched to Notices! Sensitive messages carry a Private (AI-unreadable) badge so only you can read them.",
+          "placement": "bottom"
+        }
+      ]
+    },
+    {
+      "id": "task-uc-quota",
+      "kind": "task",
+      "version": "1",
+      "audience": ["user", "admin"],
+      "badge": "任务引导",
+      "enBadge": "Quick Guide",
+      "title": "查看与申请重置对话额度",
+      "enTitle": "Check & Reset Chat Quota",
+      "summary": "2 步打开个人中心「对话额度」，查看当日余额并提交重置申请。",
+      "enSummary": "Open User Center Quota tab to inspect remaining quota and submit a reset request.",
+      "steps": [
+        {
+          "id": "tu-quota-avatar",
+          "route": "/",
+          "target": "[data-tour='nav-avatar']",
+          "title": "① 打开个人中心",
+          "enTitle": "1. Open User Center",
+          "body": "从右上角头像悬停进入「设置」，即可查看你的 AI 对话额度余额。",
+          "enBody": "Hover your top-right avatar and open Settings to inspect your AI chat quota.",
+          "placement": "bottom"
+        },
+        {
+          "id": "tu-quota-tab",
+          "route": "/",
+          "target": "[data-tour='uc-tabs']",
+          "beforeEnterEvent": "saudade-open-user-center",
+          "beforeEnterDetail": { "tab": "quota" },
+          "afterLeaveEvent": "saudade-close-user-center",
+          "title": "② 在「对话额度」提交重置申请",
+          "enTitle": "2. Request a Quota Reset",
+          "body": "已切到「对话额度」页签！额度用完后点击下方「申请重置对话额度」填写理由，站长批准后立即恢复；下次也可以直接让泠月喵帮你代为申请！",
+          "enBody": "Switched to Quota! Click Apply Reset when out of quota—or ask Lingyue in chat to submit the request for you.",
+          "placement": "bottom"
+        }
+      ]
+    },
+    {
+      "id": "task-uc-mailbox",
+      "kind": "task",
+      "version": "1",
+      "audience": ["user", "admin"],
+      "badge": "任务引导",
+      "enBadge": "Quick Guide",
+      "title": "收发站内信箱",
+      "enTitle": "Private Site Mailbox",
+      "summary": "2 步打开个人中心「站内信箱」，管理收件箱、发件箱、草稿与写新信。",
+      "enSummary": "Open User Center Mailbox to read messages, drafts, and compose new mail.",
+      "steps": [
+        {
+          "id": "tu-mail-avatar",
+          "route": "/",
+          "target": "[data-tour='nav-avatar']",
+          "title": "① 从头像菜单进入个人中心",
+          "enTitle": "1. Enter User Center",
+          "body": "收到新站内信时头像也会亮红点提醒，点「设置」即可查看。",
+          "enBody": "New inbox messages also light up the avatar dot—open Settings to view them.",
+          "placement": "bottom"
+        },
+        {
+          "id": "tu-mail-tab",
+          "route": "/",
+          "target": "[data-tour='uc-tabs']",
+          "beforeEnterEvent": "saudade-open-user-center",
+          "beforeEnterDetail": { "tab": "mailbox" },
+          "afterLeaveEvent": "saudade-close-user-center",
+          "title": "② 站内信箱（收件/发件/草稿/写信）",
+          "enTitle": "2. Inbox, Outbox, Drafts & Compose",
+          "body": "已为你切到「站内信箱」页签！这里可按收件箱、发件箱、草稿箱切换，带「私密」标签的信件同样受 AI 不可读保护。",
+          "enBody": "Switched to Mailbox! Browse Inbox, Outbox, Drafts, or compose a new message here.",
+          "placement": "bottom"
+        }
+      ]
+    },
+    {
+      "id": "task-submit-ticket",
+      "kind": "task",
+      "version": "1",
+      "audience": ["visitor", "user", "admin"],
+      "badge": "任务引导",
+      "enBadge": "Quick Guide",
+      "title": "查 FAQ 与发起私有工单",
+      "enTitle": "FAQs & Support Tickets",
+      "summary": "2 步从顶部「帮助与支持」进入工单中心，检索自助方案或提交私有工单。",
+      "enSummary": "Navigate to Help & Support to search FAQs and open a private support ticket.",
+      "steps": [
+        {
+          "id": "tu-ticket-nav",
+          "route": "/",
+          "target": "[data-tour='nav-support']",
+          "title": "① 点击顶部「帮助与支持」",
+          "enTitle": "1. Click Help & Support",
+          "body": "所有常见问题、软件下载指引与私有工单申请入口都在这里。",
+          "enBody": "All FAQs, download guides, and private service tickets live here.",
+          "placement": "bottom"
+        },
+        {
+          "id": "tu-ticket-page",
+          "route": "/support",
+          "target": "[data-tour='support-hero']",
+          "title": "② 筛选 FAQ 或提交私有工单",
+          "enTitle": "2. Search FAQs or Open a Ticket",
+          "body": "先在下方搜索关键词查看自助方案；如果是扩展服务（如远程桌面密钥）可直接点条目里的「发起此类工单」，或在最下方填写自定义私有工单。",
+          "enBody": "Filter FAQs below first; for extension services click the quick-apply button or submit a private ticket below.",
+          "placement": "bottom"
+        }
+      ]
+    },
+    {
+      "id": "task-admin-write",
+      "kind": "task",
+      "version": "1",
+      "audience": ["admin"],
+      "badge": "后台任务",
+      "enBadge": "Admin Task",
+      "title": "后台新建与管理文章",
+      "enTitle": "Write & Manage Articles",
+      "summary": "2 步进入管理后台「笔记」模块，管理 Markdown 文章、分类与标签。",
+      "enSummary": "Jump to Dashboard Notes to create or edit Markdown posts, categories, and tags.",
+      "steps": [
+        {
+          "id": "ta-write-side",
+          "route": "/dashboard",
+          "target": "[data-tour='dashboard-sidebar']",
+          "title": "① 进入管理后台侧栏",
+          "enTitle": "1. Admin Sidebar",
+          "body": "在前台双击右上角头像即可一键回到后台，悬浮侧栏即可展开全部模块。",
+          "enBody": "Double-click your top-right avatar on any public page to jump here; hover the sidebar to expand.",
+          "placement": "right"
+        },
+        {
+          "id": "ta-write-notes",
+          "route": "/dashboard",
+          "target": "[data-tour='dashboard-nav-notes']",
+          "fallbackTarget": "[data-tour='dashboard-sidebar']",
+          "title": "② 点「笔记」开始写作与排版",
+          "enTitle": "2. Open Notes to Write",
+          "body": "点开「笔记」即可新建/编辑 Markdown 文章、设封面与置顶，或管理全站分类和标签；也可以在对话框直接让泠月喵先起草草稿！",
+          "enBody": "Click Notes to write/edit Markdown posts, manage pins/categories/tags—or ask Lingyue to draft an article first!",
+          "placement": "right"
+        }
+      ]
+    },
+    {
+      "id": "task-admin-support",
+      "kind": "task",
+      "version": "1",
+      "audience": ["admin"],
+      "badge": "后台任务",
+      "enBadge": "Admin Task",
+      "title": "后台审核工单与扩展申请",
+      "enTitle": "Review & Approve Tickets",
+      "summary": "2 步直达后台「帮助与支持」工单审批台，处理咨询与批准/驳回扩展申请。",
+      "enSummary": "Jump to the Dashboard Support Desk to reply to tickets and approve extension requests.",
+      "steps": [
+        {
+          "id": "ta-sup-side",
+          "route": "/dashboard",
+          "target": "[data-tour='dashboard-sidebar']",
+          "title": "① 展开后台侧栏",
+          "enTitle": "1. Expand Admin Sidebar",
+          "body": "后台侧栏最下方就是「帮助与支持」工单工作台入口。",
+          "enBody": "The Support & Approval Desk sits at the bottom of the admin sidebar.",
+          "placement": "right"
+        },
+        {
+          "id": "ta-sup-nav",
+          "route": "/dashboard",
+          "target": "[data-tour='dashboard-nav-support']",
+          "fallbackTarget": "[data-tour='dashboard-sidebar']",
+          "title": "② 在「帮助与支持」审批与回复",
+          "enTitle": "2. Triage & Approve Here",
+          "body": "普通工单可直接回复并标记已解决；扩展类业务申请会显示「批准通过 / 驳回」，批准后自动触发履约并给用户发送私密通知。",
+          "enBody": "Reply/resolve normal tickets here; extension requests expose Approve/Reject actions with automatic private fulfillment.",
+          "placement": "right"
+        }
+      ]
     }
   ]
 }

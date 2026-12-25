@@ -173,6 +173,16 @@ export function useUserCenterModel({open,onClose}: {open:boolean; onClose:()=>vo
     /** 换页签只切状态：拉数据统一由下面那条 effect 负责（点开 = 重拉一次，加载过也重拉）。 */
     const onTabChange = (key: string) => setTab(key)
 
+    useEffect(() => {
+        const VALID_TABS = new Set(['settings', 'favorites', 'talks', 'notices', 'mailbox', 'quota'])
+        const onSwitch = (ev: Event) => {
+            const tabKey = (ev as CustomEvent<{ tab?: string }>).detail?.tab
+            if (tabKey && VALID_TABS.has(tabKey)) setTab(tabKey)
+        }
+        window.addEventListener('saudade-uc-switch-tab', onSwitch)
+        return () => window.removeEventListener('saudade-uc-switch-tab', onSwitch)
+    }, [])
+
     /** 草稿箱的数据源（与其它页签同一条懒加载纪律：首次点开才请求）。 */
     const loadDrafts = useCallback(async () => {
         if (!loggedIn) return

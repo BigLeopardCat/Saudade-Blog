@@ -81,12 +81,21 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
             if (s === 'sun' || s === 'moon') setAnimation(s);
         };
         window.addEventListener('moon-sun-animation', handleMoonSun);
-        const handleOpenCenter = () => {
+        const handleOpenCenter = (ev?: Event) => {
             try {
                 sessionStorage.removeItem('saudade_open_user_center');
             } catch { /* ignore */ }
-            if (getToken()) setCenterOpen(true);
-            else navigate('/login');
+            if (getToken()) {
+                setCenterOpen(true);
+                const detail = ev instanceof CustomEvent ? (ev.detail as {tab?: string} | undefined) : undefined;
+                if (detail?.tab) {
+                    window.setTimeout(() => {
+                        window.dispatchEvent(new CustomEvent('saudade-uc-switch-tab', {detail: {tab: detail.tab}}));
+                    }, 0);
+                }
+            } else {
+                navigate('/login');
+            }
         };
         const handleCloseCenter = () => setCenterOpen(false);
         window.addEventListener('saudade-open-user-center', handleOpenCenter);
@@ -316,11 +325,6 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
                             {isLogin ? (
                                 <>
                                 <div className="theme-btn" onClick={openUserCenter}>{tr("设置")}</div>
-                                {admin && (
-                                    <div className="theme-btn" onClick={openDashboard} title={tr("也可直接双击头像进入")}>
-                                        {tr("后台")}
-                                    </div>
-                                )}
                                 <div className="theme-btn logout-btn" onClick={() => { localStorage.removeItem('tokenKey'); setLogin(0); navigate('/'); window.dispatchEvent(new CustomEvent('auth-change')); }}>{tr("退出")}</div>
                                 </>
                             ) : (

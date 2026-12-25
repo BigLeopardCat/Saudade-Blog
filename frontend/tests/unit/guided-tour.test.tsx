@@ -4,6 +4,7 @@ import GuidedTour from '../../src/components/Live2dAgent/GuidedTour';
 import {
     FALLBACK_TOUR_MANIFEST,
     TOUR_STORAGE_KEY,
+    filterSwitcherToursForAudience,
     filterToursForAudience,
     markTourCompleted,
     readSeenTourStorage,
@@ -36,6 +37,12 @@ describe('GuidedTour manifest, role filtering & spotlight overlay', () => {
 
         const adminTours = filterToursForAudience(FALLBACK_TOUR_MANIFEST, 'admin');
         expect(adminTours.some(t => t.id === 'onboarding-admin')).toBe(true);
+        expect(adminTours.some(t => t.id === 'task-admin-support')).toBe(true);
+
+        // Task micro-tours stay hidden from the top global switcher bar to avoid clutter
+        const switcherAdmin = filterSwitcherToursForAudience(FALLBACK_TOUR_MANIFEST, 'admin');
+        expect(switcherAdmin.some(t => t.kind === 'task')).toBe(false);
+        expect(resolveTourById(FALLBACK_TOUR_MANIFEST, 'task-uc-quota', 'user', '/').id).toBe('task-uc-quota');
 
         expect(resolveTourById(FALLBACK_TOUR_MANIFEST, 'auto', 'visitor', '/').id).toBe('onboarding-visitor');
         expect(resolveTourById(FALLBACK_TOUR_MANIFEST, 'auto', 'user', '/').id).toBe('onboarding-user');

@@ -5,7 +5,7 @@ import {
     type TourManifest,
     type TourScript,
     type TourStep,
-    filterToursForAudience,
+    filterSwitcherToursForAudience,
     markTourCompleted,
     resolveTourById,
     saveActiveTourSession,
@@ -162,7 +162,7 @@ export default function TourOverlay({
     useLocale();
     const isEn = readLocale() === 'en';
     const maskId = useId();
-    const eligibleTours = useMemo(() => filterToursForAudience(manifest, audience), [manifest, audience]);
+    const eligibleTours = useMemo(() => filterSwitcherToursForAudience(manifest, audience), [manifest, audience]);
 
     const [activeTour, setActiveTour] = useState<TourScript>(() =>
         resolveTourById(manifest, initialTourId, audience),
@@ -253,7 +253,9 @@ export default function TourOverlay({
             saveActiveTourSession(activeTour.id, stepIdx);
             navigateSpa(step.route);
         } else if (step.beforeEnterEvent) {
-            window.dispatchEvent(new CustomEvent(step.beforeEnterEvent));
+            window.dispatchEvent(
+                new CustomEvent(step.beforeEnterEvent, step.beforeEnterDetail ? {detail: step.beforeEnterDetail} : undefined),
+            );
         }
 
         const measure = () => {
@@ -423,7 +425,7 @@ export default function TourOverlay({
                         : undefined
                 }
             >
-                {eligibleTours.length > 1 && (
+                {activeTour.kind !== 'task' && eligibleTours.length > 1 && (
                     <div className="saudade-tour-switcher" role="tablist" aria-label={isEn ? 'Tour topics' : '切换导览主题'}>
                         {eligibleTours.map(item => (
                             <button
