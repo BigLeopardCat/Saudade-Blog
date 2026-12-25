@@ -74,9 +74,9 @@ fn pending_casts() -> &'static Mutex<HashMap<i32, PendingCast>> {
 fn cast_limiter() -> &'static DefaultKeyedRateLimiter<i32> {
     static LIMITER: OnceLock<DefaultKeyedRateLimiter<i32>> = OnceLock::new();
     LIMITER.get_or_init(|| {
-        let quota = Quota::with_period(Duration::from_secs(3))
+        let quota = Quota::with_period(Duration::from_secs(2))
             .expect("valid period")
-            .allow_burst(NonZeroU32::new(4).expect("non-zero burst"));
+            .allow_burst(NonZeroU32::new(6).expect("non-zero burst"));
         RateLimiter::keyed(quota)
     })
 }
@@ -84,9 +84,9 @@ fn cast_limiter() -> &'static DefaultKeyedRateLimiter<i32> {
 fn reel_limiter() -> &'static DefaultKeyedRateLimiter<i32> {
     static LIMITER: OnceLock<DefaultKeyedRateLimiter<i32>> = OnceLock::new();
     LIMITER.get_or_init(|| {
-        let quota = Quota::with_period(Duration::from_secs(3))
+        let quota = Quota::with_period(Duration::from_secs(2))
             .expect("valid period")
-            .allow_burst(NonZeroU32::new(6).expect("non-zero burst"));
+            .allow_burst(NonZeroU32::new(8).expect("non-zero burst"));
         RateLimiter::keyed(quota)
     })
 }

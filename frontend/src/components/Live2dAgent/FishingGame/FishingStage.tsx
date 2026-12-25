@@ -54,10 +54,23 @@ interface Particle {
 
 interface FlyingDropFish {
     item: CatchItem;
-    startX: number;
-    startY: number;
+    originX: number;
+    originY: number;
+    bounceX: number;
+    bounceY: number;
     targetX: number;
     targetY: number;
+    startAt: number;
+    dropDuration: number;
+    flyDuration: number;
+    lastTrailAt: number;
+}
+
+interface FloatingBadge {
+    x: number;
+    y: number;
+    text: string;
+    color: string;
     startAt: number;
     duration: number;
 }
@@ -118,7 +131,7 @@ const POUNCE_DURATION_MS = 1040;
 const SNATCH_T = 0.52;
 const QTE_WRONG_PENALTY_MS = 350;
 const RESULT_AUTO_RESET_MS = 2900;
-const CRAB_RESULT_AUTO_RESET_MS = 3800;
+const CRAB_RESULT_AUTO_RESET_MS = 4400;
 const DEFAULT_AVATAR_URL = '/default-avatar.png';
 
 function isDarkTheme(): boolean {
@@ -257,6 +270,7 @@ export default function FishingStage({onClose}: FishingStageProps) {
 
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const catRef = useRef<HTMLDivElement | null>(null);
+    const bagPillRef = useRef<HTMLDivElement | null>(null);
     const qteBarRef = useRef<HTMLDivElement | null>(null);
     const qteTimerRef = useRef<HTMLSpanElement | null>(null);
 
@@ -290,6 +304,8 @@ export default function FishingStage({onClose}: FishingStageProps) {
     const [lbError, setLbError] = useState('');
     const [muted, setMuted] = useState(false);
     const [resultBanner, setResultBanner] = useState<ActiveResultBanner | null>(null);
+    const [settlingUi, setSettlingUi] = useState(false);
+    const [bagPulseTick, setBagPulseTick] = useState(0);
 
     // Preload all base + per-fish catch sprites
     useEffect(() => {
@@ -422,6 +438,7 @@ export default function FishingStage({onClose}: FishingStageProps) {
         trashRot: 0,
         crabBurst: null as {x: number; y: number; startAt: number} | null,
         flyingDrops: [] as FlyingDropFish[],
+        floatingBadges: [] as FloatingBadge[],
         particles: [] as Particle[],
         bgFish: Array.from({length: 7}, (_, idx): BgFish => ({
             x: (idx + 1) * 165,
@@ -472,6 +489,14 @@ export default function FishingStage({onClose}: FishingStageProps) {
         [],
     );
 
+    const getBagTarget = useCallback((w: number) => {
+        const rect = bagPillRef.current?.getBoundingClientRect();
+        if (rect && rect.width > 0) {
+            return {x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5};
+        }
+        return {x: Math.max(w - 280, w * 0.66), y: 34};
+    }, []);
+
     const resetToAim = useCallback(
         (customSpeech?: string) => {
             const s = simRef.current;
@@ -482,6 +507,9 @@ export default function FishingStage({onClose}: FishingStageProps) {
             s.trashActive = false;
             s.escapedFishActive = false;
             s.settlingBusy = false;
+            s.castingBusy = false;
+            qteRef.current = null;
+            setSettlingUi(false);
             setQte(null);
             setPhase('aim');
             setCatPose('idle');
@@ -536,6 +564,7 @@ export default function FishingStage({onClose}: FishingStageProps) {
         const currentQte = qteRef.current;
         if (s.phase !== 'biting' || !currentQte || s.settlingBusy) return;
         s.settlingBusy = true;
+        setSettlingUi(true);
 
         if (token && s.activeCastId) {
             try {
@@ -544,9 +573,16 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 launchPounceSequence(item, settled.outcome, settled.recoveredIds, settled.stats);
             } catch (err) {
                 playFishingSfx('miss', s.muted);
-                resetToAim(err instanceof Error ? err.message : isEn ? 'It slipped away!' : '鱼儿脱钩溜走啦！');
+                const msg =
+                    err instanceof Error && err.message && !/failed to fetch/i.test(err.message)
+                        ? err.message
+                        : isEn
+                          ? 'Network hiccup—try casting again, nya~'
+                          : '网络抖了一下，鱼溜走啦，再抛一竿喵～';
+                resetToAim(msg);
             } finally {
                 s.settlingBusy = false;
+                setSettlingUi(false);
             }
             return;
         }
@@ -555,6 +591,7 @@ export default function FishingStage({onClose}: FishingStageProps) {
         const local = settleLocalCatch(statsRef.current, item);
         saveGuestFishingState(local.nextState);
         s.settlingBusy = false;
+        setSettlingUi(false);
         launchPounceSequence(local.item, local.outcome, local.recoveredIds, local.nextState);
     }, [isEn, launchPounceSequence, resetToAim, token]);
 
@@ -570,12 +607,16 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 const nextProgress = current.progress + 1;
                 playFishingSfx('qte_step', s.muted, current.progress);
                 spawnParticles(s.bobberX, s.bobberY, 'drop', 6, s.dark ? '#9be0ff' : '#d8f4ff');
-                setQte({...current, progress: nextProgress});
+                const nextQte = {...current, progress: nextProgress};
+                qteRef.current = nextQte;
+                setQte(nextQte);
             } else {
                 // Real penalty deducted from biteDeadline so bar & countdown drop together!
                 s.biteDeadline = Math.max(performance.now(), s.biteDeadline - QTE_WRONG_PENALTY_MS);
                 playFishingSfx('qte_err', s.muted);
-                setQte({...current, errorTick: current.errorTick + 1});
+                const nextQte = {...current, errorTick: current.errorTick + 1};
+                qteRef.current = nextQte;
+                setQte(nextQte);
             }
         },
         [spawnParticles],
@@ -588,7 +629,9 @@ export default function FishingStage({onClose}: FishingStageProps) {
         if (current.progress < current.sequence.length) {
             s.biteDeadline = Math.max(performance.now(), s.biteDeadline - QTE_WRONG_PENALTY_MS);
             playFishingSfx('qte_err', s.muted);
-            setQte({...current, errorTick: current.errorTick + 1});
+            const nextQte = {...current, errorTick: current.errorTick + 1};
+            qteRef.current = nextQte;
+            setQte(nextQte);
             return;
         }
         void commitReelSuccess();
@@ -692,7 +735,14 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 spawnParticles(targetX, targetY, 'drop', 8, s.dark ? '#7cc5f5' : '#bfe8ff');
                 playFishingSfx('cast', s.muted);
             } catch (err) {
-                setSpeech(err instanceof Error ? err.message : isEn ? 'Slow down a bit, nya~' : '慢一点抛竿喵～');
+                const msg =
+                    err instanceof Error && err.message && !/failed to fetch/i.test(err.message)
+                        ? err.message
+                        : isEn
+                          ? 'Network hiccup—try casting again, nya~'
+                          : '网络有点抖，刚刚没抛出去，再点一次水面喵～';
+                setSpeech(msg);
+                playFishingSfx('miss', s.muted);
             } finally {
                 s.castingBusy = false;
             }
@@ -865,17 +915,28 @@ export default function FishingStage({onClose}: FishingStageProps) {
                             spawnParticles(s.fishApexX, s.fishApexY, 'sparkle', 26, '#ff645c');
                             spawnParticles(s.fishApexX, s.fishApexY, 'sparkle', 14, '#ffd447');
                             playFishingSfx('crab_cry', s.muted);
+                            const bagTarget = getBagTarget(w);
+                            const dropCount = recovered.length;
                             recovered.forEach((fid, idx) => {
                                 const fishItem = CATCH_BY_ID[fid];
                                 if (!fishItem) return;
+                                const spread = (idx - (dropCount - 1) * 0.5) * 72;
+                                const originX = Math.max(76, Math.min(w - 76, s.catTargetX + (idx - 1) * 14));
+                                const originY = Math.max(120, s.catTargetY - 98);
+                                const bounceX = Math.max(82, Math.min(w - 92, originX + 105 + spread));
+                                const bounceY = Math.min(waterTop - 22, s.catTargetY - 12);
                                 s.flyingDrops.push({
                                     item: fishItem,
-                                    startX: s.fishApexX + (idx - 1) * 18,
-                                    startY: s.fishApexY,
-                                    targetX: Math.max(w - 260, w * 0.68),
-                                    targetY: 36,
-                                    startAt: now + idx * 140,
-                                    duration: 920,
+                                    originX,
+                                    originY,
+                                    bounceX,
+                                    bounceY,
+                                    targetX: bagTarget.x,
+                                    targetY: bagTarget.y,
+                                    startAt: now + 260 + idx * 210,
+                                    dropDuration: 760,
+                                    flyDuration: 840,
+                                    lastTrailAt: 0,
                                 });
                             });
                         } else if (outcome === 'empty') {
@@ -933,7 +994,7 @@ export default function FishingStage({onClose}: FishingStageProps) {
                         }
                     }
                     s.catY += (pierDeckY - s.catY) * Math.min(1, dt * 6);
-                    if (now >= s.resultUntil) {
+                    if (now >= s.resultUntil && !s.castingBusy) {
                         resetToAim();
                     }
                 }
@@ -1259,32 +1320,144 @@ export default function FishingStage({onClose}: FishingStageProps) {
                     drawCatchGraphic(ctx, s.currentCatch, fx, fy, -0.5 + u * 0.8, now);
                 }
 
-                // 10% cat miss: fish escapes right into user's bag!
+                // 10% cat miss: fish escapes right into user's real bag pill!
                 if (s.escapedFishActive && s.currentCatch) {
-                    const u = Math.min(1, (now - s.escapedFishStartAt) / 760);
-                    const targetX = Math.max(w - 280, w * 0.65);
-                    const targetY = 38;
-                    const fx = quadBezier(s.fishApexX, (s.fishApexX + targetX) * 0.5, targetX, u);
-                    const fy = quadBezier(s.fishApexY, Math.min(s.fishApexY, targetY) - 65, targetY, u);
-                    drawCatchGraphic(ctx, s.currentCatch, fx, fy, u * Math.PI * 1.2, now, 1 - u * 0.32);
+                    const u = Math.min(1, (now - s.escapedFishStartAt) / 820);
+                    const bagTarget = getBagTarget(w);
+                    const fx = quadBezier(s.fishApexX, (s.fishApexX + bagTarget.x) * 0.5, bagTarget.x, u);
+                    const fy = quadBezier(s.fishApexY, Math.min(s.fishApexY, bagTarget.y) - 75, bagTarget.y, u);
+                    drawCatchGraphic(ctx, s.currentCatch, fx, fy, u * Math.PI * 1.4, now, 1.08 - u * 0.34);
                     if (u >= 1) {
                         s.escapedFishActive = false;
-                        spawnParticles(targetX, targetY, 'sparkle', 14, '#34d399');
+                        spawnParticles(bagTarget.x, bagTarget.y, 'sparkle', 16, '#34d399');
+                        s.floatingBadges.push({
+                            x: bagTarget.x,
+                            y: bagTarget.y + 18,
+                            text: isEn ? '+1 Bag!' : '+1 进鱼篓!',
+                            color: '#10b981',
+                            startAt: now,
+                            duration: 1100,
+                        });
+                        setBagPulseTick(v => v + 1);
                     }
                 }
 
-                // Crab pinch drops: 0..3 stolen fish flying from crying Lingyue into user's bag!
+                // Crab pinch drops: 2-stage dramatic spectacle!
+                // Stage 1 (0 -> dropDuration): shaken loose from crying Lingyue, arcs outward & bounces visibly!
+                // Stage 2 (dropDuration -> total): luminous swoop straight into the real `我的鱼篓` HUD pill!
                 for (let i = s.flyingDrops.length - 1; i >= 0; i--) {
                     const drop = s.flyingDrops[i];
                     if (now < drop.startAt) continue;
-                    const u = Math.min(1, (now - drop.startAt) / drop.duration);
-                    const fx = quadBezier(drop.startX, (drop.startX + drop.targetX) * 0.5, drop.targetX, u);
-                    const fy = quadBezier(drop.startY, Math.min(drop.startY, drop.targetY) - 95, drop.targetY, u);
-                    drawCatchGraphic(ctx, drop.item, fx, fy, u * Math.PI * 2, now, 0.85 - u * 0.25);
-                    if (u >= 1) {
-                        spawnParticles(drop.targetX, drop.targetY, 'sparkle', 10, '#ffd447');
-                        s.flyingDrops.splice(i, 1);
+                    const elapsed = now - drop.startAt;
+                    const bagTarget = getBagTarget(w);
+                    drop.targetX = bagTarget.x;
+                    drop.targetY = bagTarget.y;
+
+                    if (elapsed < drop.dropDuration) {
+                        const u1 = elapsed / drop.dropDuration;
+                        const peakY = Math.min(drop.originY, drop.bounceY) - 115;
+                        const fx = quadBezier(drop.originX, (drop.originX + drop.bounceX) * 0.5, drop.bounceX, u1);
+                        const fy = quadBezier(drop.originY, peakY, drop.bounceY, u1);
+                        // Bright golden halo so dropped fish pop vividly against any page background
+                        ctx.save();
+                        ctx.globalAlpha = 0.42;
+                        ctx.fillStyle = '#ffe066';
+                        ctx.beginPath();
+                        ctx.arc(fx, fy, 30, 0, Math.PI * 2);
+                        ctx.fill();
+                        ctx.restore();
+                        drawCatchGraphic(ctx, drop.item, fx, fy, u1 * Math.PI * 2.4, now, 1.15);
+
+                        // Species name pill under each shaken-out fish!
+                        ctx.save();
+                        ctx.font = '800 12px system-ui, -apple-system, sans-serif';
+                        ctx.textAlign = 'center';
+                        const label = isEn ? drop.item.enName : `掉落 ${drop.item.name}`;
+                        const tw = ctx.measureText(label).width + 14;
+                        ctx.fillStyle = 'rgba(255, 250, 240, 0.94)';
+                        ctx.strokeStyle = '#f59e0b';
+                        ctx.lineWidth = 1.4;
+                        ctx.beginPath();
+                        ctx.roundRect(fx - tw * 0.5, fy + 22, tw, 20, 10);
+                        ctx.fill();
+                        ctx.stroke();
+                        ctx.fillStyle = '#b45309';
+                        ctx.textBaseline = 'middle';
+                        ctx.fillText(label, fx, fy + 32);
+                        ctx.restore();
+
+                        if (now - drop.lastTrailAt > 95) {
+                            drop.lastTrailAt = now;
+                            spawnParticles(fx, fy, 'sparkle', 2, '#ffd447');
+                        }
+                    } else {
+                        const u2 = Math.min(1, (elapsed - drop.dropDuration) / drop.flyDuration);
+                        const ease = u2 < 0.5 ? 2 * u2 * u2 : 1 - Math.pow(-2 * u2 + 2, 2) / 2;
+                        const ctrlX = (drop.bounceX + drop.targetX) * 0.5 + 48;
+                        const ctrlY = Math.min(drop.bounceY, drop.targetY) - 95;
+                        const fx = quadBezier(drop.bounceX, ctrlX, drop.targetX, ease);
+                        const fy = quadBezier(drop.bounceY, ctrlY, drop.targetY, ease);
+
+                        // Luminous emerald-gold trail halo
+                        ctx.save();
+                        ctx.globalAlpha = 0.45 * (1 - ease * 0.4);
+                        ctx.fillStyle = '#34d399';
+                        ctx.beginPath();
+                        ctx.arc(fx, fy, 26 * (1 - ease * 0.3), 0, Math.PI * 2);
+                        ctx.fill();
+                        ctx.restore();
+
+                        drawCatchGraphic(ctx, drop.item, fx, fy, ease * Math.PI * 1.6, now, 1.12 - ease * 0.44);
+
+                        if (now - drop.lastTrailAt > 70) {
+                            drop.lastTrailAt = now;
+                            spawnParticles(fx, fy, 'sparkle', 2, '#34d399');
+                        }
+
+                        if (u2 >= 1) {
+                            spawnParticles(drop.targetX, drop.targetY, 'ring', 2, '#34d399');
+                            spawnParticles(drop.targetX, drop.targetY, 'sparkle', 16, '#ffd447');
+                            playFishingSfx('qte_step', s.muted, 2);
+                            s.floatingBadges.push({
+                                x: drop.targetX + (i - 1) * 14,
+                                y: drop.targetY + 20,
+                                text: isEn ? `+1 ${drop.item.enName}` : `+1 ${drop.item.name} 进鱼篓!`,
+                                color: '#10b981',
+                                startAt: now,
+                                duration: 1350,
+                            });
+                            setBagPulseTick(v => v + 1);
+                            s.flyingDrops.splice(i, 1);
+                        }
                     }
+                }
+
+                // Floating "+1 进鱼篓!" badges rising from the bag pill
+                for (let i = s.floatingBadges.length - 1; i >= 0; i--) {
+                    const b = s.floatingBadges[i];
+                    const u = (now - b.startAt) / b.duration;
+                    if (u >= 1) {
+                        s.floatingBadges.splice(i, 1);
+                        continue;
+                    }
+                    const alpha = u > 0.65 ? Math.max(0, 1 - (u - 0.65) / 0.35) : 1;
+                    const by = b.y + u * 34;
+                    ctx.save();
+                    ctx.globalAlpha = alpha;
+                    ctx.font = '800 13px system-ui, -apple-system, sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    const tw = ctx.measureText(b.text).width + 16;
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+                    ctx.strokeStyle = b.color;
+                    ctx.lineWidth = 1.6;
+                    ctx.beginPath();
+                    ctx.roundRect(b.x - tw * 0.5, by - 11, tw, 22, 11);
+                    ctx.fill();
+                    ctx.stroke();
+                    ctx.fillStyle = b.color;
+                    ctx.fillText(b.text, b.x, by + 0.5);
+                    ctx.restore();
                 }
 
                 // Dramatic comic starburst when crab pinches Lingyue!
@@ -1396,7 +1569,7 @@ export default function FishingStage({onClose}: FishingStageProps) {
             cancelAnimationFrame(rafId);
             window.removeEventListener('resize', syncSize);
         };
-    }, [isEn, resetToAim, spawnParticles]);
+    }, [getBagTarget, isEn, resetToAim, spawnParticles]);
 
     const activeSpriteUrl =
         catPose === 'idle'
@@ -1497,10 +1670,11 @@ export default function FishingStage({onClose}: FishingStageProps) {
                         })}
                         <button
                             type="button"
-                            className={`saudade-fishing-qte-key is-reel${qteArrowsDone ? ' is-current' : ''}`}
+                            className={`saudade-fishing-qte-key is-reel${qteArrowsDone ? ' is-current' : ''}${settlingUi ? ' is-busy' : ''}`}
+                            disabled={settlingUi}
                             onClick={handleQteFinalReel}
                         >
-                            {isEn ? 'Reel!' : '提竿!'}
+                            {settlingUi ? (isEn ? 'Reeling…' : '提竿中…') : isEn ? 'Reel!' : '提竿!'}
                         </button>
                     </div>
                     <span className="saudade-fishing-qte-hint">
@@ -1575,7 +1749,12 @@ export default function FishingStage({onClose}: FishingStageProps) {
                     </span>
                 </div>
 
-                <div className="saudade-fishing-pill is-bag" title={isEn ? 'Fish safely in your bag' : '你背包里拥有的鱼'}>
+                <div
+                    ref={bagPillRef}
+                    key={`bag-${bagPulseTick}`}
+                    className={`saudade-fishing-pill is-bag${bagPulseTick > 0 ? ' is-pulse' : ''}`}
+                    title={isEn ? 'Fish safely in your bag' : '你背包里拥有的鱼'}
+                >
                     <span>{isEn ? `My Bag: ${stats.inventoryTotal}` : `我的鱼篓 ${stats.inventoryTotal}`}</span>
                 </div>
 

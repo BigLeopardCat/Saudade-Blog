@@ -101,8 +101,34 @@ export function mapServerStats(dto: ServerFishingStatsDto): FishingStateData {
     };
 }
 
+const FETCH_TIMEOUT_MS = 8000;
+
+function makeNetworkError(message: string, cause: unknown): Error {
+    return Object.assign(new Error(message), {cause});
+}
+
+async function fetchWithTimeout(input: string, init?: RequestInit, timeoutMs = FETCH_TIMEOUT_MS): Promise<Response> {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        return await fetch(input, {...init, signal: controller.signal});
+    } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+            throw makeNetworkError('网络响应超时，请稍后再抛一竿喵～', err);
+        }
+        throw makeNetworkError('网络有点波动，连接暂时中断啦，请再试一次喵～', err);
+    } finally {
+        window.clearTimeout(timer);
+    }
+}
+
 async function parseEnvelope<T>(resp: Response): Promise<T> {
-    const json = (await resp.json()) as ApiEnvelope<T>;
+    let json: ApiEnvelope<T>;
+    try {
+        json = (await resp.json()) as ApiEnvelope<T>;
+    } catch {
+        throw new Error(resp.status >= 500 ? '服务器开小差了，稍后再试喵～' : `请求失败 (HTTP ${resp.status})`);
+    }
     if (!resp.ok || json.data === undefined) {
         const err = new Error(json.error?.message || `HTTP ${resp.status}`) as Error & {code?: string};
         err.code = json.error?.code;
@@ -112,7 +138,7 @@ async function parseEnvelope<T>(resp: Response): Promise<T> {
 }
 
 export async function fetchMyFishingStats(token: string): Promise<FishingStateData> {
-    const resp = await fetch('/api/v1/me/fishing', {
+    const resp = await fetchWithTimeout('/api/v1/me/fishing', {
         headers: {Authorization: `Bearer ${token}`},
         cache: 'no-store',
     });
@@ -121,7 +147,7 @@ export async function fetchMyFishingStats(token: string): Promise<FishingStateDa
 }
 
 export async function startServerCast(token: string): Promise<CastChallenge> {
-    const resp = await fetch('/api/v1/me/fishing/cast', {
+    const resp = await fetchWithTimeout('/api/v1/me/fishing/cast', {
         method: 'POST',
         headers: {Authorization: `Bearer ${token}`},
     });
@@ -148,7 +174,7 @@ export async function settleServerReel(
     castId: string,
     inputs: Direction[],
 ): Promise<ServerReelResult> {
-    const resp = await fetch('/api/v1/me/fishing/reel', {
+    const resp = await fetchWithTimeout('/api/v1/me/fishing/reel', {
         method: 'POST',
         headers: {
             Authorization: `Bearer ${token}`,
@@ -171,7 +197,7 @@ export async function settleServerReel(
 }
 
 export async function fetchFishingLeaderboard(sort: LeaderboardSort): Promise<LeaderboardEntry[]> {
-    const resp = await fetch(`/api/v1/public/fishing/leaderboard?sort=${encodeURIComponent(sort)}&limit=20`, {
+    const resp = await fetchWithTimeout(`/api/v1/public/fishing/leaderboard?sort=${encodeURIComponent(sort)}&limit=20`, {
         cache: 'no-store',
     });
     const data = await parseEnvelope<{sort: string; items: LeaderboardEntry[]}>(resp);
