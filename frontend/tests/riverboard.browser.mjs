@@ -9,7 +9,7 @@ const browser = await chromium.launch({headless:true,args:['--no-sandbox','--ena
 const url = process.env.RIVER_TEST_URL || 'http://127.0.0.1:5174/guestbook';
 const rows = Array.from({length:18},(_,i)=>({talkKey:i+1,content:['愿你三冬暖，愿你春不寒。','把今晚的月色，寄给远方的你。','愿世间美好，都与你我不期而遇。'][i%3],cat:['愿','寄','忆'][i%3],v:i%3,author:'渡河人',createTime:'2026-10-22 20:30:00',approved:1}));
 const errors=[];
-const isolateAssistant=page=>page.route('**/live2d-widgets/boot.js*',route=>route.fulfill({contentType:'text/javascript',body:'window.__riverAssistantLoaded=true;'}));
+const isolateAssistant=async page=>{await page.addInitScript(()=>{const desc=Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype,'integrity');if(desc?.set)Object.defineProperty(HTMLScriptElement.prototype,'integrity',{configurable:true,get(){return desc.get?desc.get.call(this):''},set(v){if(!String(this.src||'').includes('/live2d-widgets/boot.js'))desc.set.call(this,v)}})});await page.route('**/live2d-widgets/boot.js*',route=>route.fulfill({contentType:'text/javascript',body:'window.__riverAssistantLoaded=true;'}))};
 try {
  const context=await browser.newContext({viewport:{width:1440,height:900},locale:'zh-CN',timezoneId:'Asia/Shanghai'});
  await context.addInitScript(()=>{if(location.protocol==='http:'||location.protocol==='https:')localStorage.setItem('river-quality','still');let seed=74621;Math.random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)});

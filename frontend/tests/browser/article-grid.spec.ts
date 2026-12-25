@@ -44,11 +44,11 @@ test('long metadata stays inside the compact card without hiding its author or d
     await page.goto(sandboxURL)
     for (const width of [375, 768, 1440, 1920]) {
         await page.setViewportSize({width, height: 900})
-        expect(await page.locator('.ArticleCard').evaluateAll(cards => cards.every(card => {
+        await expect.poll(() => page.locator('.ArticleCard').evaluateAll(cards => cards.every(card => {
             const bounds = card.getBoundingClientRect()
             const footer = card.querySelector('.ArticleFooter')!.getBoundingClientRect()
             return card.scrollWidth <= card.clientWidth + 1 && footer.bottom <= bounds.bottom && footer.top >= bounds.top
-        }))).toBe(true)
+        })), `compact card stays within bounds at ${width}px`).toBe(true)
     }
 })
 

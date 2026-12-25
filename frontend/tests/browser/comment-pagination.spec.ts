@@ -20,6 +20,17 @@ async function mockComments(page:Page, initial:CommentAdminItem[],
   const state={rows:initial,reads:[] as Read[],writes:[] as {id:number;method:string;body:unknown}[],failWrites:false}
   await page.route('**/api/protected/websetting',route=>route.fulfill({json:{code:200,data:{}}}))
   await page.route('**/api/monitor/log',route=>route.fulfill({json:{code:200}}))
+  await page.route('**/api/v1/admin/moderation/actions',async route=>{
+    const body=route.request().postDataJSON() as {resource:string;action:'approve'|'reject'|'delete';ids:number[];reason?:string}
+    const id=body.ids[0]
+    const method=body.action==='delete'?'DELETE':'PUT'
+    const normalizedBody=body.action==='delete'?null:{approved:body.action==='approve'?1:0,reason:body.reason||''}
+    state.writes.push({id,method,body:normalizedBody})
+    if(state.failWrites){await route.fulfill({status:400,json:{error:{code:'bad_request',message:'写入失败'}}});return}
+    state.rows=state.rows.map(row=>row.id!==id?row:body.action==='delete'
+      ?{...row,isDeleted:1}:{...row,approved:body.action==='approve'?1:2,rejectReason:body.reason||null})
+    await route.fulfill({status:200,json:{data:{affected:body.ids.length}}})
+  })
   await page.route('**/api/protect/comments**',async route=>{
     const request=route.request(),url=new URL(request.url())
     if(request.method()!=='GET'){

@@ -25,6 +25,8 @@ function bundle(entry: Entry, cdnBaseURL: string): Promise<{ script: string; css
     write: false,
     outfile: 'browser-bundle.js',
     plugins: [{ name: 'real-sass', setup(builder) {
+      builder.onResolve({ filter: /^virtual:site-tours-manifest$/ }, () => ({ path: 'virtual:site-tours-manifest', namespace: 'site-tours' }))
+      builder.onLoad({ filter: /.*/, namespace: 'site-tours' }, () => ({ contents: `export default ${readFileSync(path.join(frontend, 'public/site-tours.json'), 'utf8')}`, loader: 'js' }))
       builder.onLoad({filter: /\.mp4$/}, () => ({contents: 'export default undefined', loader: 'js'}))
       builder.onLoad({ filter: /\.(sass|scss)$/ }, args => ({ contents: compile(args.path).css, loader: 'css', resolveDir: path.dirname(args.path) }))
     } }],

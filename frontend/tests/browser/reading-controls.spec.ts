@@ -14,6 +14,7 @@ test.describe('account tabs', () => {
       {id: 13, username: 'editor-demo', role: 'admin', status: 0, chatQuotaUsed: 8, chatQuotaLimit: 100},
     ] }))
     await page.route('**/api/protected/quota/requests**', route => route.fulfill({ json: { code: 200, data: [], total: 0 } }))
+    await page.route('**/api/v1/admin/quota-requests**', route => route.fulfill({ json: { data: [], meta: { total: 0 } } }))
     await page.goto(sandboxURL)
     const accounts = page.getByRole('tab', { name: '账号管理', exact: true })
     await expect(accounts).toBeVisible()

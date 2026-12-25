@@ -76,22 +76,23 @@ test('remount and visible focus refresh real rows, deduplicate events, and clean
   await page.clock.setFixedTime(new Date(epoch + 1000))
   await page.evaluate(() => {
     window.dispatchEvent(new Event('focus'))
-    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new Event('visibilitychange'))
   })
   await expect(page.getByRole('cell', { name: title, exact: true })).toBeVisible()
   expect(reads).toBe(2)
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
   })
   await page.clock.setFixedTime(new Date(epoch + 2000))
   await page.evaluate(() => {
-    document.dispatchEvent(new Event('visibilitychange'))
-    window.dispatchEvent(new Event('focus'))
+    window.dispatchEvent(new Event('visibilitychange'))
   })
   expect(reads).toBe(2)
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
-    document.dispatchEvent(new Event('visibilitychange'))
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+    window.dispatchEvent(new Event('visibilitychange'))
   })
   await expect.poll(() => reads).toBe(3)
   await page.getByRole('button', { name: '切换挂载' }).click()
@@ -99,7 +100,7 @@ test('remount and visible focus refresh real rows, deduplicate events, and clean
   await page.clock.setFixedTime(new Date(epoch + 3000))
   await page.evaluate(() => {
     window.dispatchEvent(new Event('focus'))
-    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new Event('visibilitychange'))
   })
   expect(reads).toBe(3)
   title = '重新挂载后的公告'

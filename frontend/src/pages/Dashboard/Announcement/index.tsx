@@ -12,7 +12,9 @@ const { TextArea } = Input
 
 const AnnouncementPage = () => {
     const dispatch = useDispatch<AppDispatch>()
-    const { data = [], isFetching, isError, refetch } = useAdminAnnouncementsQuery()
+    const { data = [], isFetching, isError, refetch } = useAdminAnnouncementsQuery(undefined, {
+        refetchOnMountOrArgChange: true,
+    })
     const [modalOpen, setModalOpen] = useState(false)
     const [editItem, setEditItem] = useState<AdminAnnouncementRow | null>(null)
     const [form] = Form.useForm()
