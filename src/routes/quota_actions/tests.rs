@@ -113,13 +113,6 @@ async fn postgres_quota_actions_guard_exact_requests_and_accounts_in_rollback() 
         .unwrap()
         .try_get("", "id")
         .unwrap();
-    let second_id: i32 = tx
-        .query_one(insert("second application"))
-        .await
-        .unwrap()
-        .unwrap()
-        .try_get("", "id")
-        .unwrap();
     let row = request(&tx, request_id, false).await.unwrap();
     let user = account(&tx, id, false).await.unwrap();
     let version = request_version(&row, &user);
@@ -145,6 +138,13 @@ async fn postgres_quota_actions_guard_exact_requests_and_accounts_in_rollback() 
     );
     assert_eq!(result.state.request.unwrap().id, request_id);
     assert_eq!(account(&tx, id, false).await.unwrap().chat_quota_used, 0);
+    let second_id: i32 = tx
+        .query_one(insert("second application"))
+        .await
+        .unwrap()
+        .unwrap()
+        .try_get("", "id")
+        .unwrap();
     assert_eq!(request(&tx, second_id, false).await.unwrap().status, 0);
     assert!(
         service::review_in(&tx, id, request_id, review(), Some(&version))
@@ -197,11 +197,9 @@ async fn postgres_quota_actions_guard_exact_requests_and_accounts_in_rollback() 
     ))
     .await
     .unwrap();
-    assert!(
-        service::reset_in(&tx, id, Some(&reset_version))
-            .await
-            .is_err()
-    );
+    assert!(service::reset_in(&tx, id, Some(&reset_version))
+        .await
+        .is_err());
     assert_eq!(account(&tx, id, false).await.unwrap().chat_quota_used, 8);
     let updated = account(&tx, id, false).await.unwrap();
     let reset = service::reset_in(&tx, id, Some(&account_version(&updated)))
