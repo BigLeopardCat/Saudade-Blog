@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {readLocale, t, useLocale} from '../../../i18n';
+import {resolveApiAssetUrl} from '../../../utils/runtimeApi';
 import {CatchSvgIcon, drawCatchGraphic} from './CatchArt';
 import {
     type LeaderboardEntry,
@@ -115,6 +116,8 @@ const POUNCE_DURATION_MS = 1040;
 const SNATCH_T = 0.52;
 const QTE_WRONG_PENALTY_MS = 350;
 const RESULT_AUTO_RESET_MS = 2900;
+const CRAB_RESULT_AUTO_RESET_MS = 3800;
+const DEFAULT_AVATAR_URL = '/default-avatar.png';
 
 function isDarkTheme(): boolean {
     if (typeof document === 'undefined') return false;
@@ -138,8 +141,10 @@ function getPierMetrics(w: number, h: number) {
     const pierWidth = isMobile ? Math.min(238, w * 0.56) : Math.min(455, Math.max(305, w * 0.37));
     const pierDeckY = waterTop - 22;
     const benchX = Math.max(82, Math.min(pierWidth * 0.44, 190));
-    const benchSeatY = pierDeckY - 26;
-    return {isMobile, waterH, waterTop, pierWidth, pierDeckY, benchX, benchSeatY};
+    // Calibrated to idle.webp seated hip height (~26% from sprite bottom: 48px desktop / 37px mobile)
+    const benchSeatY = pierDeckY - (isMobile ? 37 : 48);
+    const benchW = isMobile ? 68 : 88;
+    return {isMobile, waterH, waterTop, pierWidth, pierDeckY, benchX, benchSeatY, benchW};
 }
 
 function drawWoodenPierAndBench(
@@ -148,6 +153,7 @@ function drawWoodenPierAndBench(
     pierDeckY: number,
     benchX: number,
     benchSeatY: number,
+    benchW: number,
     waterTop: number,
     h: number,
     dark: boolean,
@@ -173,22 +179,30 @@ function drawWoodenPierAndBench(
         }
     }
 
-    // Wooden pier bench under Lingyue's idle sitting position (eliminates floating butt!)
-    const benchW = 78;
+    // Wooden pier bench calibrated flush under Lingyue's sitting hips
     const benchLeft = benchX - benchW / 2;
+    const legH = Math.max(12, pierDeckY - benchSeatY - 7);
     // Bench legs
     ctx.fillStyle = dark ? '#563e30' : '#85583a';
-    ctx.fillRect(benchLeft + 10, benchSeatY + 6, 8, pierDeckY - benchSeatY - 6);
-    ctx.fillRect(benchLeft + benchW - 18, benchSeatY + 6, 8, pierDeckY - benchSeatY - 6);
-    // Cross brace
-    ctx.fillRect(benchLeft + 14, benchSeatY + 14, benchW - 28, 4);
+    ctx.fillRect(benchLeft + 10, benchSeatY + 7, 8, legH);
+    ctx.fillRect(benchLeft + benchW - 18, benchSeatY + 7, 8, legH);
+    // Horizontal brace
+    ctx.fillStyle = dark ? '#4a3529' : '#734b31';
+    ctx.fillRect(benchLeft + 14, benchSeatY + Math.round(legH * 0.56), benchW - 28, 5);
     // Bench top plank
     ctx.fillStyle = dark ? '#8b6852' : '#d6a478';
     ctx.strokeStyle = dark ? '#38271e' : '#6c472c';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.roundRect(benchLeft, benchSeatY, benchW, 8, 3);
+    ctx.roundRect(benchLeft, benchSeatY, benchW, 9, 3);
     ctx.fill();
+    ctx.stroke();
+    // Subtle bench top highlight
+    ctx.strokeStyle = dark ? 'rgba(255,228,200,0.2)' : 'rgba(255,246,232,0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(benchLeft + 3, benchSeatY + 1.5);
+    ctx.lineTo(benchLeft + benchW - 3, benchSeatY + 1.5);
     ctx.stroke();
 
     // Horizontal support beam under deck
@@ -404,6 +418,7 @@ export default function FishingStage({onClose}: FishingStageProps) {
         trashVx: 0,
         trashVy: 0,
         trashRot: 0,
+        crabBurst: null as {x: number; y: number; startAt: number} | null,
         flyingDrops: [] as FlyingDropFish[],
         particles: [] as Particle[],
         bgFish: Array.from({length: 7}, (_, idx): BgFish => ({
@@ -534,7 +549,7 @@ export default function FishingStage({onClose}: FishingStageProps) {
             return;
         }
 
-        const item = s.localRolledItem ?? rollCatch();
+        const item = s.localRolledItem ?? rollCatch(Math.random, statsRef.current.stolenTotal);
         const local = settleLocalCatch(statsRef.current, item);
         saveGuestFishingState(local.nextState);
         s.settlingBusy = false;
@@ -644,7 +659,7 @@ export default function FishingStage({onClose}: FishingStageProps) {
                     setStats(nextGuest);
                     saveGuestFishingState(nextGuest);
 
-                    const rolled = rollCatch();
+                    const rolled = rollCatch(Math.random, statsRef.current.stolenTotal);
                     s.localRolledItem = rolled;
                     sequence = rollDirectionSequence(rolled.qteLength);
                     qteWindowMs = rolled.qteWindowMs;
@@ -757,7 +772,7 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 const dpr = Math.min(window.devicePixelRatio || 1, 2);
                 const w = window.innerWidth;
                 const h = window.innerHeight;
-                const {isMobile, waterTop, pierWidth, pierDeckY, benchX, benchSeatY} = getPierMetrics(w, h);
+                const {isMobile, waterTop, pierWidth, pierDeckY, benchX, benchSeatY, benchW} = getPierMetrics(w, h);
                 const s = simRef.current;
 
                 ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -843,7 +858,10 @@ export default function FishingStage({onClose}: FishingStageProps) {
                         if (outcome === 'crab_revenge') {
                             setCatPose('crab_cry');
                             setSpeech(isEn ? caught.enCatLine : caught.catLine);
-                            spawnParticles(s.fishApexX, s.fishApexY, 'sparkle', 20, '#ff645c');
+                            s.crabBurst = {x: s.fishApexX, y: s.fishApexY, startAt: now};
+                            spawnParticles(s.fishApexX, s.fishApexY, 'ring', 3, '#ff4d4f');
+                            spawnParticles(s.fishApexX, s.fishApexY, 'sparkle', 26, '#ff645c');
+                            spawnParticles(s.fishApexX, s.fishApexY, 'sparkle', 14, '#ffd447');
                             playFishingSfx('crab_cry', s.muted);
                             recovered.forEach((fid, idx) => {
                                 const fishItem = CATCH_BY_ID[fid];
@@ -854,8 +872,8 @@ export default function FishingStage({onClose}: FishingStageProps) {
                                     startY: s.fishApexY,
                                     targetX: Math.max(w - 260, w * 0.68),
                                     targetY: 36,
-                                    startAt: now + idx * 130,
-                                    duration: 850,
+                                    startAt: now + idx * 140,
+                                    duration: 920,
                                 });
                             });
                         } else if (outcome === 'trash') {
@@ -895,7 +913,9 @@ export default function FishingStage({onClose}: FishingStageProps) {
                     if (u >= 1) {
                         s.phase = 'result';
                         s.catRot = 0;
-                        s.resultUntil = now + RESULT_AUTO_RESET_MS;
+                        s.lastPointerX = s.pointerX;
+                        s.resultUntil =
+                            now + (s.currentOutcome === 'crab_revenge' ? CRAB_RESULT_AUTO_RESET_MS : RESULT_AUTO_RESET_MS);
                         setPhase('result');
                     }
                 } else if (s.phase === 'result') {
@@ -915,8 +935,8 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 if (catRef.current) {
                     const halfW = isMobile ? 73 : 96;
                     const spriteH = isMobile ? 146 : 192;
-                    // Idle sits cleanly on top of the wooden bench; other poses stand/kneel flush on deck
-                    const footAdjust = s.phase === 'aim' ? 2 : 5;
+                    // Idle sits flush on top of the wooden bench; other poses stand/kneel flush on deck
+                    const footAdjust = s.phase === 'aim' ? 3 : 5;
                     catRef.current.style.transform = `translate3d(${(s.catX - halfW).toFixed(1)}px, ${(s.catY - spriteH + footAdjust).toFixed(1)}px, 0) scaleX(${s.catFlip}) rotate(${s.catRot.toFixed(1)}deg)`;
                     const bubble = catRef.current.querySelector<HTMLElement>('.saudade-fishing-speech');
                     if (bubble) {
@@ -986,13 +1006,14 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 ctx.restore();
 
                 // ── Draw Extended Wooden Pier + Sitting Bench ──
-                drawWoodenPierAndBench(ctx, pierWidth, pierDeckY, benchX, benchSeatY, waterTop, h, s.dark);
+                drawWoodenPierAndBench(ctx, pierWidth, pierDeckY, benchX, benchSeatY, benchW, waterTop, h, s.dark);
 
-                // ── Graceful Fixed-Length Fishing Rod (follows pointer in aim, locks after cast!) ──
+                // ── Graceful Fixed-Length Fishing Rod (follows pointer in aim AND result, locks after cast!) ──
                 const rodLen = isMobile ? 228 : 345;
                 const rodBaseY = h + 20;
+                const canMoveRod = s.phase === 'aim' || s.phase === 'result';
 
-                if (s.phase === 'aim') {
+                if (canMoveRod) {
                     const desiredBaseX = Math.max(150, Math.min(w - 32, s.pointerX + (isMobile ? 76 : 118)));
                     s.rodBaseX += (desiredBaseX - s.rodBaseX) * Math.min(1, dt * 8.5);
                     const rawAngle = Math.atan2(Math.min(waterTop - 30, s.pointerY) - rodBaseY, s.pointerX - s.rodBaseX);
@@ -1081,7 +1102,7 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 ctx.restore();
 
                 // ── Line, Bobber, Sinker, Hook & Bait ──
-                if (s.phase === 'aim') {
+                if (canMoveRod) {
                     const lineLen = isMobile ? 105 : 132;
                     const swing = s.lineSwing + Math.sin(now * 0.0032) * 4;
                     const hookX = rodTipX + swing;
@@ -1259,6 +1280,49 @@ export default function FishingStage({onClose}: FishingStageProps) {
                     }
                 }
 
+                // Dramatic comic starburst when crab pinches Lingyue!
+                if (s.crabBurst) {
+                    const elapsed = now - s.crabBurst.startAt;
+                    const burstDur = 1150;
+                    if (elapsed >= burstDur) {
+                        s.crabBurst = null;
+                    } else {
+                        const progress = elapsed / burstDur;
+                        const popScale = progress < 0.16 ? 0.55 + (progress / 0.16) * 0.55 : 1.1 - (progress - 0.16) * 0.12;
+                        const alpha = progress > 0.72 ? Math.max(0, 1 - (progress - 0.72) / 0.28) : 1;
+                        const bx = s.crabBurst.x;
+                        const by = s.crabBurst.y - 26 - progress * 24;
+                        ctx.save();
+                        ctx.globalAlpha = alpha;
+                        ctx.translate(bx, by);
+                        ctx.scale(popScale, popScale);
+                        // Comic spiky starburst badge
+                        ctx.beginPath();
+                        const spikes = 12;
+                        for (let k = 0; k < spikes * 2; k++) {
+                            const r = k % 2 === 0 ? 52 : 34;
+                            const a = (k * Math.PI) / spikes;
+                            const px = Math.cos(a) * r * 1.45;
+                            const py = Math.sin(a) * r * 0.68;
+                            if (k === 0) ctx.moveTo(px, py);
+                            else ctx.lineTo(px, py);
+                        }
+                        ctx.closePath();
+                        ctx.fillStyle = '#ff4d4f';
+                        ctx.fill();
+                        ctx.strokeStyle = '#fff59d';
+                        ctx.lineWidth = 2.6;
+                        ctx.stroke();
+
+                        ctx.fillStyle = '#fff';
+                        ctx.font = '900 15px system-ui, -apple-system, sans-serif';
+                        ctx.textAlign = 'center';
+                        ctx.textBaseline = 'middle';
+                        ctx.fillText(isEn ? 'SNAP! PINCHED!' : '咔嚓！夹住嘴啦！', 0, 1);
+                        ctx.restore();
+                    }
+                }
+
                 // Rejected trash spinning away
                 if (s.trashActive && s.currentCatch) {
                     s.trashX += s.trashVx;
@@ -1349,7 +1413,7 @@ export default function FishingStage({onClose}: FishingStageProps) {
 
     return (
         <div
-            className={`saudade-fishing-stage${dark ? ' is-dark' : ''}${phase === 'aim' ? ' is-aiming' : ''}`}
+            className={`saudade-fishing-stage${dark ? ' is-dark' : ''}${phase === 'aim' || phase === 'result' ? ' is-aiming' : ''}`}
             role="dialog"
             aria-label={t('泠月喵钓鱼小游戏')}
             onPointerMove={ev => {
@@ -1442,7 +1506,11 @@ export default function FishingStage({onClose}: FishingStageProps) {
 
             {/* Settlement Result Banner */}
             {resultBanner && (
-                <div className="saudade-fishing-result" role="status" aria-live="polite">
+                <div
+                    className={`saudade-fishing-result${resultBanner.outcome === 'crab_revenge' ? ' is-crab' : ''}`}
+                    role="status"
+                    aria-live="polite"
+                >
                     <div className="saudade-fishing-result-header">
                         <CatchSvgIcon id={resultBanner.item.id} size={34} />
                         <span
@@ -1675,33 +1743,95 @@ export default function FishingStage({onClose}: FishingStageProps) {
                                 ))}
                             </div>
 
+                            <p className="saudade-fishing-lb-caption">
+                                {lbSort === 'inventory'
+                                    ? isEn
+                                        ? 'Ranked by fish safely stored in your own bag'
+                                        : '按钓手自己背包里成功保住的鱼数量排行'
+                                    : lbSort === 'stolen'
+                                      ? isEn
+                                          ? 'Ranked by total fish snatched by Lingyue'
+                                          : '按历史被泠月喵半空顺走的总鱼数排行'
+                                      : isEn
+                                        ? 'Ranked by times your crab pinched Lingyue to tears'
+                                        : '按用霸道大螃蟹夹哭泠月喵的复仇次数排行'}
+                            </p>
+
                             {lbLoading ? (
                                 <div className="saudade-fishing-lb-empty">{isEn ? 'Loading leaderboard…' : '排行榜加载中…'}</div>
                             ) : lbError ? (
                                 <div className="saudade-fishing-lb-empty">{lbError}</div>
                             ) : lbItems.length === 0 ? (
                                 <div className="saudade-fishing-lb-empty">
-                                    {isEn ? 'No anglers ranked yet—be the first!' : '还没有登录钓手上榜，快来抢占榜一！'}
+                                    {lbSort === 'crab'
+                                        ? isEn
+                                            ? 'No one has pinched Lingyue with a crab yet—be the first!'
+                                            : '还没有钓手用大螃蟹夹哭过泠月喵，快来抢先上榜！'
+                                        : lbSort === 'stolen'
+                                          ? isEn
+                                              ? 'Lingyue hasn’t snatched any fish yet—cast a line!'
+                                              : '泠月喵还没抢到任何鱼，快抛竿投喂她吧～'
+                                          : isEn
+                                            ? 'No fish in any angler’s bag yet—claim #1!'
+                                            : '还没有钓手把鱼收入背包，快来抢占榜一！'}
                                 </div>
                             ) : (
                                 <ol className="saudade-fishing-lb-list">
-                                    {lbItems.map(entry => (
-                                        <li key={entry.user_id} className="saudade-fishing-lb-row">
-                                            <span
-                                                className={`saudade-fishing-lb-rank${entry.rank <= 3 ? ` is-top${entry.rank}` : ''}`}
-                                            >
-                                                {entry.rank}
-                                            </span>
-                                            <span className="saudade-fishing-lb-name">{entry.nickname}</span>
-                                            <span className="saudade-fishing-lb-metrics">
-                                                <span>{isEn ? `Bag ${entry.inventory_total}` : `包 ${entry.inventory_total}`}</span>
-                                                <span>·</span>
-                                                <span>{isEn ? `Cat ${entry.lifetime_stolen}` : `抢 ${entry.lifetime_stolen}`}</span>
-                                                <span>·</span>
-                                                <span>{isEn ? `Crab ${entry.crab_pinches}` : `蟹 ${entry.crab_pinches}`}</span>
-                                            </span>
-                                        </li>
-                                    ))}
+                                    {lbItems.map(entry => {
+                                        const avatarSrc = resolveApiAssetUrl(entry.avatar || '') || DEFAULT_AVATAR_URL;
+                                        const primaryBadge =
+                                            lbSort === 'inventory'
+                                                ? isEn
+                                                    ? `Bag ${entry.inventory_total}`
+                                                    : `背包 ${entry.inventory_total} 条`
+                                                : lbSort === 'stolen'
+                                                  ? isEn
+                                                      ? `Snatched ${entry.lifetime_stolen}`
+                                                      : `被抢 ${entry.lifetime_stolen} 条`
+                                                  : isEn
+                                                    ? `Pinched ×${entry.crab_pinches}`
+                                                    : `夹哭猫 ${entry.crab_pinches} 次`;
+                                        const secondaryLine =
+                                            lbSort === 'inventory'
+                                                ? isEn
+                                                    ? `Dex ${entry.discovered_count}/${CATCH_CATALOG.length}`
+                                                    : `图鉴 ${entry.discovered_count}/${CATCH_CATALOG.length}`
+                                                : lbSort === 'stolen'
+                                                  ? isEn
+                                                      ? `Cat holds ${entry.stolen_total} now`
+                                                      : `猫当前囤 ${entry.stolen_total} 条`
+                                                  : isEn
+                                                    ? `Bag ${entry.inventory_total} · Dex ${entry.discovered_count}/${CATCH_CATALOG.length}`
+                                                    : `背包 ${entry.inventory_total} 条 · 图鉴 ${entry.discovered_count}/${CATCH_CATALOG.length}`;
+                                        return (
+                                            <li key={entry.user_id} className="saudade-fishing-lb-row">
+                                                <span
+                                                    className={`saudade-fishing-lb-rank${entry.rank <= 3 ? ` is-top${entry.rank}` : ''}`}
+                                                >
+                                                    {entry.rank}
+                                                </span>
+                                                <img
+                                                    className="saudade-fishing-lb-avatar"
+                                                    src={avatarSrc}
+                                                    alt={entry.nickname}
+                                                    loading="lazy"
+                                                    onError={ev => {
+                                                        const img = ev.currentTarget;
+                                                        if (!img.src.endsWith(DEFAULT_AVATAR_URL)) {
+                                                            img.src = DEFAULT_AVATAR_URL;
+                                                        }
+                                                    }}
+                                                />
+                                                <div className="saudade-fishing-lb-info">
+                                                    <span className="saudade-fishing-lb-name">{entry.nickname}</span>
+                                                    <span className="saudade-fishing-lb-sub">{secondaryLine}</span>
+                                                </div>
+                                                <span className={`saudade-fishing-lb-badge is-${lbSort}`}>
+                                                    {primaryBadge}
+                                                </span>
+                                            </li>
+                                        );
+                                    })}
                                 </ol>
                             )}
                         </>

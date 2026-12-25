@@ -38,15 +38,15 @@ const MIN_REEL_EARLY_GRACE_MS: u64 = 250;
 const MAX_REEL_LATE_GRACE_MS: u64 = 2400;
 const LEADERBOARD_CACHE_TTL_SECS: u64 = 10;
 
-/// Weighted catch table matching frontend catalog.
+/// Weighted catch table matching frontend catalog (base total = 100).
 const CATCH_WEIGHTS: &[(&str, u32, usize, u64)] = &[
     // (id, weight, qte_len, qte_window_ms)
-    ("sardine", 26, 2, 3800),
-    ("mackerel", 21, 3, 3800),
+    ("sardine", 24, 2, 3800),
+    ("mackerel", 19, 3, 3800),
     ("salmon", 14, 3, 3600),
     ("koi", 9, 4, 3600),
     ("golden_tuna", 5, 4, 3400),
-    ("crab", 11, 3, 3500),
+    ("crab", 15, 3, 3500),
     ("boot", 6, 2, 3800),
     ("can", 5, 2, 3800),
     ("sign_404", 3, 2, 3800),
@@ -244,16 +244,35 @@ fn rand_below(upper_exclusive: u64) -> u64 {
     ((u128::from(sample) * u128::from(upper_exclusive)) >> 64) as u64
 }
 
-fn roll_pending_cast() -> PendingCast {
-    let total_weight: u32 = CATCH_WEIGHTS.iter().map(|(_, w, _, _)| *w).sum();
+fn crab_bonus_weight(stolen_total: i32) -> u32 {
+    if stolen_total >= 12 {
+        14
+    } else if stolen_total >= 4 {
+        8
+    } else {
+        0
+    }
+}
+
+fn roll_pending_cast(stolen_total: i32) -> PendingCast {
+    let crab_bonus = crab_bonus_weight(stolen_total);
+    let total_weight: u32 = CATCH_WEIGHTS
+        .iter()
+        .map(|(id, w, _, _)| if *id == CRAB_ID { *w + crab_bonus } else { *w })
+        .sum();
     let mut cursor = rand_below(u64::from(total_weight)) as u32;
     let mut chosen = CATCH_WEIGHTS[0];
     for entry in CATCH_WEIGHTS {
-        if cursor < entry.1 {
+        let w = if entry.0 == CRAB_ID {
+            entry.1 + crab_bonus
+        } else {
+            entry.1
+        };
+        if cursor < w {
             chosen = *entry;
             break;
         }
-        cursor -= entry.1;
+        cursor -= w;
     }
     let (catch_id, _, seq_len, qte_window_ms) = chosen;
     let sequence: Vec<String> = (0..seq_len)
@@ -649,7 +668,7 @@ pub async fn start_my_cast(State(state): State<Arc<AppState>>, headers: HeaderMa
         .await;
     }
 
-    let cast = roll_pending_cast();
+    let cast = roll_pending_cast(row.stolen_total);
     let _ = append_ledger(
         &txn,
         actor.id,
@@ -1129,10 +1148,19 @@ pub async fn public_leaderboard(
         }
     }
 
-    let order_clause = match sort {
-        "stolen" => "f.lifetime_stolen DESC, f.inventory_total DESC, f.updated_at ASC",
-        "crab" => "f.crab_pinches DESC, f.inventory_total DESC, f.updated_at ASC",
-        _ => "f.inventory_total DESC, f.lifetime_stolen DESC, f.updated_at ASC",
+    let (where_metric, order_clause) = match sort {
+        "stolen" => (
+            "f.lifetime_stolen > 0",
+            "f.lifetime_stolen DESC, f.stolen_total DESC, f.updated_at ASC",
+        ),
+        "crab" => (
+            "f.crab_pinches > 0",
+            "f.crab_pinches DESC, f.inventory_total DESC, f.updated_at ASC",
+        ),
+        _ => (
+            "f.inventory_total > 0",
+            "f.inventory_total DESC, f.crab_pinches DESC, f.updated_at ASC",
+        ),
     };
 
     // Active accounts in `user` table use status = 0 (status = 1 is frozen/restricted).
@@ -1143,7 +1171,7 @@ pub async fn public_leaderboard(
          f.lifetime_stolen, f.crab_pinches, COALESCE(jsonb_array_length(f.discovered_ids), 0)::int AS discovered_count \
          FROM user_fishing_stats f \
          JOIN \"user\" u ON u.id = f.user_id \
-         WHERE u.status = 0 AND (f.inventory_total > 0 OR f.lifetime_stolen > 0 OR f.crab_pinches > 0) \
+         WHERE u.status = 0 AND {where_metric} \
          ORDER BY {order_clause} LIMIT $1"
     );
 
@@ -1244,12 +1272,22 @@ mod tests {
 
     #[test]
     fn test_roll_pending_cast_produces_valid_sequences_and_outcomes() {
-        for _ in 0..200 {
-            let c = roll_pending_cast();
+        assert_eq!(crab_bonus_weight(0), 0);
+        assert_eq!(crab_bonus_weight(4), 8);
+        assert_eq!(crab_bonus_weight(12), 14);
+
+        let mut saw_crab = false;
+        for _ in 0..250 {
+            let c = roll_pending_cast(15);
             assert!((1700..=3900).contains(&c.wait_ms));
             assert!((2..=4).contains(&c.sequence.len()));
             assert!(c.sequence.iter().all(|d| DIRECTIONS.contains(&d.as_str())));
             assert!(c.crab_drop_roll <= 3);
+            if c.catch_id == CRAB_ID {
+                assert_eq!(c.outcome, "crab_revenge");
+                saw_crab = true;
+            }
         }
+        assert!(saw_crab, "expected crab_revenge roll within 250 boosted casts");
     }
 }

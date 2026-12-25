@@ -6,6 +6,7 @@ import {
     CATCH_CATALOG,
     DIRECTIONS,
     FISHING_DEX_STORAGE_KEY,
+    crabBonusWeight,
     emptyFishingState,
     loadGuestFishingState,
     rollCatch,
@@ -19,13 +20,22 @@ describe('FishingGame v2 catalog, 10% miss & crab revenge mechanics', () => {
         localStorage.clear();
     });
 
-    it('rolls all 9 species including crab and generates valid arrow sequences', () => {
+    it('rolls all 9 species including crab, boosts crab rate when cat hoards fish, and generates valid arrow sequences', () => {
         const seen = new Set<string>();
+        let baseCrabs = 0;
+        let boostedCrabs = 0;
         for (let i = 0; i < 200; i++) {
-            seen.add(rollCatch(() => i / 200).id);
+            const c = rollCatch(() => i / 200, 0);
+            seen.add(c.id);
+            if (c.id === 'crab') baseCrabs += 1;
+            if (rollCatch(() => i / 200, 14).id === 'crab') boostedCrabs += 1;
         }
         expect(seen.size).toBe(CATCH_CATALOG.length);
         expect(seen.has('crab')).toBe(true);
+        expect(crabBonusWeight(0)).toBe(0);
+        expect(crabBonusWeight(4)).toBe(8);
+        expect(crabBonusWeight(12)).toBe(14);
+        expect(boostedCrabs).toBeGreaterThan(baseCrabs);
 
         const seq = rollDirectionSequence(4, () => 0.5);
         expect(seq).toHaveLength(4);
@@ -83,12 +93,59 @@ describe('FishingGame Plan-A toolbar integration, guest isolation & leaderboard 
         document.body.innerHTML = '';
         document.body.className = '';
         vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-        fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-            new Response(JSON.stringify({data: {sort: 'inventory', items: []}}), {
-                status: 200,
-                headers: {'Content-Type': 'application/json'},
-            }),
-        );
+        fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+            const url = String(input);
+            if (url.includes('sort=crab')) {
+                return new Response(JSON.stringify({data: {sort: 'crab', items: []}}), {
+                    status: 200,
+                    headers: {'Content-Type': 'application/json'},
+                });
+            }
+            if (url.includes('sort=stolen')) {
+                return new Response(
+                    JSON.stringify({
+                        data: {
+                            sort: 'stolen',
+                            items: [
+                                {
+                                    rank: 1,
+                                    user_id: 1,
+                                    nickname: 'Sora Saudade',
+                                    avatar: '/api/protect/download/avatars/1.jpg',
+                                    inventory_total: 2,
+                                    stolen_total: 12,
+                                    lifetime_stolen: 37,
+                                    crab_pinches: 0,
+                                    discovered_count: 6,
+                                },
+                            ],
+                        },
+                    }),
+                    {status: 200, headers: {'Content-Type': 'application/json'}},
+                );
+            }
+            return new Response(
+                JSON.stringify({
+                    data: {
+                        sort: 'inventory',
+                        items: [
+                            {
+                                rank: 1,
+                                user_id: 1,
+                                nickname: 'Sora Saudade',
+                                avatar: '/api/protect/download/avatars/1.jpg',
+                                inventory_total: 5,
+                                stolen_total: 12,
+                                lifetime_stolen: 37,
+                                crab_pinches: 0,
+                                discovered_count: 6,
+                            },
+                        ],
+                    },
+                }),
+                {status: 200, headers: {'Content-Type': 'application/json'}},
+            );
+        });
     });
 
     afterEach(() => {
@@ -126,7 +183,7 @@ describe('FishingGame Plan-A toolbar integration, guest isolation & leaderboard 
         // Guest mode must not call /api/v1/me/fishing
         expect(fetchSpy).not.toHaveBeenCalled();
 
-        // Open Bag & Dex drawer, verify guest banner, switch to Leaderboard tab
+        // Open Bag & Dex drawer, verify guest banner, switch to Leaderboard tab & inspect distinct boards + avatar
         fireEvent.click(screen.getByRole('button', {name: /图鉴与排行/}));
         expect(screen.getByText(/当前为访客模式/)).toBeTruthy();
         fireEvent.click(screen.getByRole('button', {name: '全站排行榜'}));
@@ -136,6 +193,15 @@ describe('FishingGame Plan-A toolbar integration, guest isolation & leaderboard 
                 expect.anything(),
             );
         });
+        expect(await screen.findByText('背包 5 条')).toBeTruthy();
+        const avatarImg = screen.getByRole('img', {name: 'Sora Saudade'}) as HTMLImageElement;
+        expect(avatarImg.getAttribute('src')).toContain('/api/protect/download/avatars/1.jpg');
+
+        fireEvent.click(screen.getByRole('button', {name: '被抢榜'}));
+        expect(await screen.findByText('被抢 37 条')).toBeTruthy();
+
+        fireEvent.click(screen.getByRole('button', {name: '螃蟹复仇榜'}));
+        expect(await screen.findByText(/还没有钓手用大螃蟹夹哭过泠月喵/)).toBeTruthy();
 
         // Exit cleanly via Escape
         fireEvent.keyDown(window, {key: 'Escape'});

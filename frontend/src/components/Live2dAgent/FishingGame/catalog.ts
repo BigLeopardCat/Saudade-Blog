@@ -56,7 +56,7 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         name: '银背小鱼',
         enName: 'Silver Sardine',
         rarity: 'common',
-        weight: 26,
+        weight: 24,
         kind: 'fish',
         qteLength: 2,
         qteWindowMs: 3800,
@@ -75,7 +75,7 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         name: '秋刀鱼',
         enName: 'Pacific Saury',
         rarity: 'common',
-        weight: 21,
+        weight: 19,
         kind: 'fish',
         qteLength: 3,
         qteWindowMs: 3800,
@@ -151,13 +151,13 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         name: '霸道大螃蟹',
         enName: 'Pinchy Red Crab',
         rarity: 'special',
-        weight: 11,
+        weight: 15,
         kind: 'crab',
         qteLength: 3,
         qteWindowMs: 3500,
         bodyColor: '#e04238',
         accentColor: '#ff9d7a',
-        scale: 1.12,
+        scale: 1.28,
         catLine: '呜哇好痛痛痛！！大螃蟹快松钳子啦！！呜呜呜…',
         enCatLine: 'OUCH OUCH!! Let go of my lip, mean crab!! Waaah…',
         missLine: '呜哇好痛痛痛！！大螃蟹快松钳子啦！！',
@@ -344,11 +344,18 @@ export function saveGuestFishingState(state: FishingStateData): void {
     }
 }
 
-export function rollCatch(random: () => number = Math.random): CatchItem {
-    const total = CATCH_CATALOG.reduce((sum, item) => sum + item.weight, 0);
+export function crabBonusWeight(stolenTotal = 0): number {
+    if (stolenTotal >= 12) return 14;
+    if (stolenTotal >= 4) return 8;
+    return 0;
+}
+
+export function rollCatch(random: () => number = Math.random, stolenTotal = 0): CatchItem {
+    const bonus = crabBonusWeight(stolenTotal);
+    const total = CATCH_CATALOG.reduce((sum, item) => sum + item.weight + (item.id === 'crab' ? bonus : 0), 0);
     let cursor = Math.max(0, Math.min(0.999999, random())) * total;
     for (const item of CATCH_CATALOG) {
-        cursor -= item.weight;
+        cursor -= item.weight + (item.id === 'crab' ? bonus : 0);
         if (cursor <= 0) return item;
     }
     return CATCH_CATALOG[0];
