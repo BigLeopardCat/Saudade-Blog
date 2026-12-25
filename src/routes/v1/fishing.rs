@@ -8,9 +8,7 @@ use axum::{
     Json,
 };
 use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
-use sea_orm::{
-    ConnectionTrait, DatabaseBackend, FromQueryResult, Statement, TransactionTrait,
-};
+use sea_orm::{ConnectionTrait, DatabaseBackend, FromQueryResult, Statement, TransactionTrait};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 use std::{
@@ -230,7 +228,11 @@ impl From<StatsRow> for FishingStatsDto {
             stolen_counts: parse_counts_map(&r.stolen_counts),
             discovered_ids: parse_discovered(&r.discovered_ids).into_iter().collect(),
             last_catch_id: r.last_catch_id,
-            daily_catches: if r.is_today { r.daily_catches.max(0) } else { 0 },
+            daily_catches: if r.is_today {
+                r.daily_catches.max(0)
+            } else {
+                0
+            },
             daily_limit: MAX_DAILY_CATCHES,
             bait_count,
             bait_cap: MAX_BAIT_CAP,
@@ -390,33 +392,37 @@ fn apply_server_outcome(stats: &mut FishingStatsDto, cast: &PendingCast) -> Sett
     }
 }
 
-async fn append_ledger<C: ConnectionTrait>(
-    conn: &C,
+struct FishingLedgerEntry<'a> {
     user_id: i32,
-    cast_id: Option<&str>,
-    event_type: &str,
-    catch_id: Option<&str>,
-    inventory_delta: &BTreeMap<String, i32>,
-    stolen_delta: &BTreeMap<String, i32>,
+    cast_id: Option<&'a str>,
+    event_type: &'a str,
+    catch_id: Option<&'a str>,
+    inventory_delta: &'a BTreeMap<String, i32>,
+    stolen_delta: &'a BTreeMap<String, i32>,
     bait_delta: i32,
     meta: JsonValue,
+}
+
+async fn append_ledger<C: ConnectionTrait>(
+    conn: &C,
+    entry: FishingLedgerEntry<'_>,
 ) -> Result<(), sea_orm::DbErr> {
-    let inv_json = serde_json::to_value(inventory_delta).unwrap_or_else(|_| json!({}));
-    let stolen_json = serde_json::to_value(stolen_delta).unwrap_or_else(|_| json!({}));
+    let inv_json = serde_json::to_value(entry.inventory_delta).unwrap_or_else(|_| json!({}));
+    let stolen_json = serde_json::to_value(entry.stolen_delta).unwrap_or_else(|_| json!({}));
     let stmt = Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
         "INSERT INTO fishing_ledger \
          (user_id, cast_id, event_type, catch_id, inventory_delta, stolen_delta, bait_delta, meta) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         vec![
-            user_id.into(),
-            cast_id.map(str::to_owned).into(),
-            event_type.to_owned().into(),
-            catch_id.map(str::to_owned).into(),
+            entry.user_id.into(),
+            entry.cast_id.map(str::to_owned).into(),
+            entry.event_type.to_owned().into(),
+            entry.catch_id.map(str::to_owned).into(),
             inv_json.into(),
             stolen_json.into(),
-            bait_delta.into(),
-            meta.into(),
+            entry.bait_delta.into(),
+            entry.meta.into(),
         ],
     );
     conn.execute(stmt).await?;
@@ -545,14 +551,16 @@ pub async fn get_my_fishing(State(state): State<Arc<AppState>>, headers: HeaderM
             let empty = BTreeMap::new();
             let _ = append_ledger(
                 &txn,
-                actor.id,
-                None,
-                "bait_daily_refresh",
-                None,
-                &empty,
-                &empty,
-                bait_delta,
-                json!({"cap": MAX_BAIT_CAP}),
+                FishingLedgerEntry {
+                    user_id: actor.id,
+                    cast_id: None,
+                    event_type: "bait_daily_refresh",
+                    catch_id: None,
+                    inventory_delta: &empty,
+                    stolen_delta: &empty,
+                    bait_delta,
+                    meta: json!({"cap": MAX_BAIT_CAP}),
+                },
             )
             .await;
         }
@@ -664,14 +672,16 @@ pub async fn start_my_cast(State(state): State<Arc<AppState>>, headers: HeaderMa
     if !row.bait_refreshed_today && refresh_delta > 0 {
         let _ = append_ledger(
             &txn,
-            actor.id,
-            None,
-            "bait_daily_refresh",
-            None,
-            &empty,
-            &empty,
-            refresh_delta,
-            json!({"cap": MAX_BAIT_CAP}),
+            FishingLedgerEntry {
+                user_id: actor.id,
+                cast_id: None,
+                event_type: "bait_daily_refresh",
+                catch_id: None,
+                inventory_delta: &empty,
+                stolen_delta: &empty,
+                bait_delta: refresh_delta,
+                meta: json!({"cap": MAX_BAIT_CAP}),
+            },
         )
         .await;
     }
@@ -679,14 +689,16 @@ pub async fn start_my_cast(State(state): State<Arc<AppState>>, headers: HeaderMa
     let cast = roll_pending_cast(row.stolen_total);
     let _ = append_ledger(
         &txn,
-        actor.id,
-        None,
-        "bait_cast_consume",
-        None,
-        &empty,
-        &empty,
-        -1,
-        json!({"cast_id": cast.cast_id}),
+        FishingLedgerEntry {
+            user_id: actor.id,
+            cast_id: None,
+            event_type: "bait_cast_consume",
+            catch_id: None,
+            inventory_delta: &empty,
+            stolen_delta: &empty,
+            bait_delta: -1,
+            meta: json!({"cast_id": cast.cast_id}),
+        },
     )
     .await;
 
@@ -853,18 +865,20 @@ pub async fn settle_my_reel(
     // Append immutable ledger entry keyed by UNIQUE cast_id (blocks any replay even across restarts)
     if let Err(err) = append_ledger(
         &txn,
-        actor.id,
-        Some(&cast.cast_id),
-        deltas.ledger_event,
-        Some(&cast.catch_id),
-        &deltas.inventory_delta,
-        &deltas.stolen_delta,
-        0,
-        json!({
-            "outcome": cast.outcome,
-            "recovered_ids": deltas.recovered,
-            "elapsed_ms": elapsed_ms,
-        }),
+        FishingLedgerEntry {
+            user_id: actor.id,
+            cast_id: Some(&cast.cast_id),
+            event_type: deltas.ledger_event,
+            catch_id: Some(&cast.catch_id),
+            inventory_delta: &deltas.inventory_delta,
+            stolen_delta: &deltas.stolen_delta,
+            bait_delta: 0,
+            meta: json!({
+                "outcome": cast.outcome,
+                "recovered_ids": deltas.recovered,
+                "elapsed_ms": elapsed_ms,
+            }),
+        },
     )
     .await
     {
@@ -877,12 +891,9 @@ pub async fn settle_my_reel(
         );
     }
 
-    let inv_json =
-        serde_json::to_value(&stats.inventory_counts).unwrap_or_else(|_| json!({}));
-    let stolen_json =
-        serde_json::to_value(&stats.stolen_counts).unwrap_or_else(|_| json!({}));
-    let discovered_json =
-        serde_json::to_value(&stats.discovered_ids).unwrap_or_else(|_| json!([]));
+    let inv_json = serde_json::to_value(&stats.inventory_counts).unwrap_or_else(|_| json!({}));
+    let stolen_json = serde_json::to_value(&stats.stolen_counts).unwrap_or_else(|_| json!({}));
+    let discovered_json = serde_json::to_value(&stats.discovered_ids).unwrap_or_else(|_| json!([]));
 
     let update_stmt = Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
@@ -1043,14 +1054,16 @@ pub async fn internal_grant_bait(
     if !row.bait_refreshed_today && refresh_delta > 0 {
         let _ = append_ledger(
             &txn,
-            req.user_id,
-            None,
-            "bait_daily_refresh",
-            None,
-            &empty,
-            &empty,
-            refresh_delta,
-            json!({"cap": MAX_BAIT_CAP}),
+            FishingLedgerEntry {
+                user_id: req.user_id,
+                cast_id: None,
+                event_type: "bait_daily_refresh",
+                catch_id: None,
+                inventory_delta: &empty,
+                stolen_delta: &empty,
+                bait_delta: refresh_delta,
+                meta: json!({"cap": MAX_BAIT_CAP}),
+            },
         )
         .await;
     }
@@ -1058,14 +1071,16 @@ pub async fn internal_grant_bait(
         let reason_trimmed: String = req.reason.trim().chars().take(120).collect();
         let _ = append_ledger(
             &txn,
-            req.user_id,
-            None,
-            "bait_agent_grant",
-            None,
-            &empty,
-            &empty,
-            actual_granted,
-            json!({"requested": req.amount, "reason": reason_trimmed}),
+            FishingLedgerEntry {
+                user_id: req.user_id,
+                cast_id: None,
+                event_type: "bait_agent_grant",
+                catch_id: None,
+                inventory_delta: &empty,
+                stolen_delta: &empty,
+                bait_delta: actual_granted,
+                meta: json!({"requested": req.amount, "reason": reason_trimmed}),
+            },
         )
         .await;
     }
@@ -1209,7 +1224,8 @@ pub async fn public_leaderboard(
                 cache.insert(
                     cache_key,
                     CachedLeaderboard {
-                        expires_at: Instant::now() + Duration::from_secs(LEADERBOARD_CACHE_TTL_SECS),
+                        expires_at: Instant::now()
+                            + Duration::from_secs(LEADERBOARD_CACHE_TTL_SECS),
                         payload: payload.clone(),
                     },
                 );
@@ -1309,7 +1325,10 @@ mod tests {
                 saw_empty = true;
             }
         }
-        assert!(saw_crab, "expected crab_revenge roll within 300 boosted casts");
+        assert!(
+            saw_crab,
+            "expected crab_revenge roll within 300 boosted casts"
+        );
         assert!(saw_empty, "expected empty roll within 300 casts");
     }
 }

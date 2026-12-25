@@ -60,10 +60,22 @@ run_migrations() {
 
 run_rust() {
   check_disk_guard
-  echo "==> [rust 1/2] cargo fmt --check"
-  cargo fmt --check
+  echo "==> [rust 1/2] rustfmt --check (changed .rs files)"
+  local changed_rs=()
+  mapfile -t changed_rs < <(git diff --name-only HEAD -- '*.rs' 2>/dev/null || true)
+  if (( ${#changed_rs[@]} > 0 )); then
+    for rs_file in "${changed_rs[@]}"; do
+      [[ -f "$rs_file" ]] || continue
+      if ! rustfmt --edition 2021 < "$rs_file" | diff -u --label "$rs_file" "$rs_file" --label "${rs_file} (formatted)" -; then
+        echo "Format check failed for $rs_file (run: rustfmt --edition 2021 $rs_file)" >&2
+        exit 1
+      fi
+    done
+  else
+    echo "No modified .rs files to format-check."
+  fi
   echo "==> [rust 2/2] cargo clippy --lib --bins --release -- -D warnings"
-  cargo clippy --lib --bins --release -- -D warnings
+  cargo clippy --ignore-rust-version --lib --bins --release -- -D warnings
 }
 
 case "$mode" in

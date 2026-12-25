@@ -102,8 +102,7 @@ fn limit_attachment_upload(uid: i32, is_staff: bool) -> Result<(), Response> {
     if is_staff {
         return Ok(());
     }
-    static BURST: LazyLock<LoginRateLimiter> =
-        LazyLock::new(|| LoginRateLimiter::new(5, 60, 60));
+    static BURST: LazyLock<LoginRateLimiter> = LazyLock::new(|| LoginRateLimiter::new(5, 60, 60));
     static DAILY: LazyLock<LoginRateLimiter> =
         LazyLock::new(|| LoginRateLimiter::new(20, 86_400, 3_600));
     let key = uid.to_string();
@@ -494,10 +493,10 @@ pub async fn open_my_case(
 
     let state_op = Arc::clone(&state);
     run_idempotent(&state.db, ctx, || async move {
-        let subject = support::bounded(&body.subject, 120, "主题须为 1 至 120 字")
-            .map_err(map_failure)?;
-        let content = support::bounded(&body.body, 4000, "问题描述须为 1 至 4000 字")
-            .map_err(map_failure)?;
+        let subject =
+            support::bounded(&body.subject, 120, "主题须为 1 至 120 字").map_err(map_failure)?;
+        let content =
+            support::bounded(&body.body, 4000, "问题描述须为 1 至 4000 字").map_err(map_failure)?;
         let category =
             support::normalize_category(body.category.as_deref()).map_err(map_failure)?;
         let (rating, rating_comment) =
@@ -565,7 +564,13 @@ pub async fn open_my_case(
         let cats = support::approvable_categories().await;
         support::annotate_case(&mut case, &cats);
         if let Some(tid) = trace_hint {
-            emit_observability_score(tid, "error_feedback", 0.0, feedback_subject, "support_ticket");
+            emit_observability_score(
+                tid,
+                "error_feedback",
+                0.0,
+                feedback_subject,
+                "support_ticket",
+            );
         }
         super::domain_events::record(
             &state_op.db,
@@ -678,8 +683,8 @@ async fn apply_case_action(
     let raw_note = body.body.as_deref().map(str::trim).unwrap_or("");
     let (store_action, event_body, note_text) = match action.as_str() {
         "reply" => {
-            let clean = support::bounded(raw_note, 4000, "回复须为 1 至 4000 字")
-                .map_err(map_failure)?;
+            let clean =
+                support::bounded(raw_note, 4000, "回复须为 1 至 4000 字").map_err(map_failure)?;
             ("reply", clean, String::new())
         }
         "resolve" => {
@@ -1054,14 +1059,11 @@ pub async fn create_my_escalation(
         Ok(s) => s,
         Err(err) => return map_failure(err),
     };
-    let requested_action = match support::bounded(
-        &body.requested_action,
-        120,
-        "期望动作须为 1 至 120 字",
-    ) {
-        Ok(a) => a,
-        Err(err) => return map_failure(err),
-    };
+    let requested_action =
+        match support::bounded(&body.requested_action, 120, "期望动作须为 1 至 120 字") {
+            Ok(a) => a,
+            Err(err) => return map_failure(err),
+        };
     let trace_id = match normalize_trace_id(body.source_trace_id.as_deref()) {
         Ok(tid) => tid,
         Err((code, msg)) => return envelope::err(StatusCode::BAD_REQUEST, code, msg),
@@ -1207,6 +1209,125 @@ pub async fn mark_escalation_injected(
     }
 }
 
+#[derive(Deserialize)]
+pub struct AutoApprovePretriageBody {
+    pub version: i32,
+    pub note: String,
+}
+
+/// `POST /api/v1/internal/escalations/expire-stale`
+pub async fn expire_stale_escalations(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Response {
+    if !rag_webhook::verify_internal_message_token(&headers) {
+        return envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "内部凭据无效");
+    }
+    match store::expire_stale_escalations(&state.db).await {
+        Ok(expired) => {
+            let mut case_ids = Vec::with_capacity(expired.len());
+            for (case_id, owner_id, subject) in expired {
+                case_ids.push(case_id);
+                let _ = notice::push_notice_checked(
+                    &state.db,
+                    owner_id,
+                    "协作申请已转为常规工单",
+                    Some(format!(
+                        "你的协作申请 #{case_id}「{subject}」实时挂起窗口已到期，已自动转为常规工单持续跟进。"
+                    )),
+                    Some("/support".to_owned()),
+                )
+                .await;
+            }
+            envelope::ok(serde_json::json!({
+                "expiredCount": case_ids.len(),
+                "caseIds": case_ids,
+            }))
+        }
+        Err(err) => map_failure(err),
+    }
+}
+
+/// `GET /api/v1/internal/escalations/pending-pretriage`
+pub async fn list_pending_pretriage(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Response {
+    if !rag_webhook::verify_internal_message_token(&headers) {
+        return envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "内部凭据无效");
+    }
+    match store::list_pending_pretriage(&state.db).await {
+        Ok(items) => envelope::ok(items),
+        Err(err) => map_failure(err),
+    }
+}
+
+/// `POST /api/v1/internal/escalations/{id}/auto-approve`
+///
+/// Deterministic low-risk whitelist auto-approval (ADR-0043 Phase 3 V2).
+/// Strictly limited to `quota_adjust` by the store layer; executes real quota reset.
+pub async fn auto_approve_pretriage(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i32>,
+    Json(body): Json<AutoApprovePretriageBody>,
+) -> Response {
+    if !rag_webhook::verify_internal_message_token(&headers) {
+        return envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "内部凭据无效");
+    }
+    if id <= 0 {
+        return envelope::err(StatusCode::BAD_REQUEST, "invalid_case_id", "工单编号无效");
+    }
+    let note = match support::bounded(&body.note, 240, "预审备注须为 1 至 240 字") {
+        Ok(n) => n,
+        Err(err) => return map_failure(err),
+    };
+    let updated = match store::auto_approve_pretriage(&state.db, id, body.version, &note).await {
+        Ok(c) => c,
+        Err(err) => return map_failure(err),
+    };
+    if updated.category.as_deref() == Some("quota_adjust") {
+        if let Err(msg) =
+            crate::routes::quota_actions::service::reset(&state.db, updated.owner_id, None).await
+        {
+            tracing::warn!(
+                case_id = updated.id,
+                owner_id = updated.owner_id,
+                reason = %msg,
+                "pretriage quota reset skipped or already clean"
+            );
+        }
+    }
+    super::domain_events::record(
+        &state.db,
+        super::domain_events::EV_SUPPORT_CASE_APPROVED,
+        "support_case",
+        updated.id,
+        None,
+        serde_json::json!({
+            "case_id": updated.id,
+            "owner_id": updated.owner_id,
+            "category": updated.category,
+            "subject": updated.subject,
+            "note": note,
+            "auto_pretriage": true,
+        }),
+    )
+    .await;
+    let _ = notice::push_notice_checked(
+        &state.db,
+        updated.owner_id,
+        "协作申请已自动预审通过",
+        Some(format!(
+            "你的协作申请 #{}「{}」已命中低风险白名单规则自动通过：{}",
+            updated.id, updated.subject, note
+        )),
+        Some("/support".to_owned()),
+    )
+    .await;
+    envelope::ok(updated)
+}
+
 fn extract_trace_id_from_text(text: &str) -> Option<String> {
     for marker in ["Trace ID：", "Trace ID:", "trace_id=", "Trace "] {
         if let Some(idx) = text.find(marker) {
@@ -1319,10 +1440,19 @@ mod tests {
             parse_attachment_filename("7_abcdef0123456789abcdef0123456789.WEBP"),
             Some((7, "webp"))
         );
-        assert_eq!(parse_attachment_filename("../42_0123456789abcdef0123456789abcdef.png"), None);
+        assert_eq!(
+            parse_attachment_filename("../42_0123456789abcdef0123456789abcdef.png"),
+            None
+        );
         assert_eq!(parse_attachment_filename("42_short.png"), None);
-        assert_eq!(parse_attachment_filename("0_0123456789abcdef0123456789abcdef.png"), None);
-        assert_eq!(parse_attachment_filename("42_0123456789abcdef0123456789abcdef.svg"), None);
+        assert_eq!(
+            parse_attachment_filename("0_0123456789abcdef0123456789abcdef.png"),
+            None
+        );
+        assert_eq!(
+            parse_attachment_filename("42_0123456789abcdef0123456789abcdef.svg"),
+            None
+        );
     }
 
     #[test]
@@ -1347,9 +1477,21 @@ mod tests {
             context_injected_at: None,
             supports_approval: false,
         };
-        assert!(!support::case_supports_approval(&make(None, "manual"), &ext));
-        assert!(!support::case_supports_approval(&make(Some("bug_report"), "manual"), &ext));
-        assert!(support::case_supports_approval(&make(Some("remote_access"), "manual"), &ext));
-        assert!(support::case_supports_approval(&make(Some("bug_report"), "async_chat"), &ext));
+        assert!(!support::case_supports_approval(
+            &make(None, "manual"),
+            &ext
+        ));
+        assert!(!support::case_supports_approval(
+            &make(Some("bug_report"), "manual"),
+            &ext
+        ));
+        assert!(support::case_supports_approval(
+            &make(Some("remote_access"), "manual"),
+            &ext
+        ));
+        assert!(support::case_supports_approval(
+            &make(Some("bug_report"), "async_chat"),
+            &ext
+        ));
     }
 }

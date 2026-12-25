@@ -709,3 +709,173 @@ pub(crate) async fn mark_injected(
     }
     Ok(updated)
 }
+
+#[derive(FromQueryResult, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PendingPretriageCase {
+    pub case_id: i32,
+    pub owner_id: i32,
+    pub conversation_id: Option<i32>,
+    pub category: Option<String>,
+    pub subject: String,
+    pub body: String,
+    pub version: i32,
+    pub updated_at: DateTime<Utc>,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub owner_role: String,
+    pub owner_active: bool,
+    pub owner_chat_quota_used: i32,
+    pub owner_recent_rejections_30d: i64,
+    pub owner_prior_auto_approvals_30d: i64,
+}
+
+#[derive(FromQueryResult)]
+struct ExpiredRow {
+    id: i32,
+    owner_id: i32,
+    subject: String,
+    version: i32,
+}
+
+pub(crate) async fn expire_stale_escalations(
+    db: &DatabaseConnection,
+) -> Result<Vec<(i32, i32, String)>> {
+    ensure_schema(db).await?;
+    let tx = db.begin().await?;
+    let rows = ExpiredRow::find_by_statement(sql(
+        "SELECT id, owner_id, subject, version FROM support_case \
+         WHERE escalation_mode = 'async_chat' \
+           AND status = 'waiting_staff' \
+           AND expires_at IS NOT NULL \
+           AND expires_at <= clock_timestamp() \
+         ORDER BY expires_at ASC \
+         LIMIT 50 \
+         FOR UPDATE SKIP LOCKED",
+        vec![],
+    ))
+    .all(&tx)
+    .await?;
+
+    let mut expired = Vec::with_capacity(rows.len());
+    for row in rows {
+        tx.execute(sql(
+            "UPDATE support_case \
+             SET escalation_mode = 'manual', version = version + 1, updated_at = clock_timestamp() \
+             WHERE id = $1",
+            vec![row.id.into()],
+        ))
+        .await?;
+        let key = format!("expire-stale-{}-v{}", row.id, row.version);
+        let evt = Entry {
+            case_id: row.id,
+            uid: 0,
+            desk: Desk::Staff,
+            action: "reply",
+            body: "实时协作挂起窗口（24 小时）已到期，本申请已自动转为常规工单继续跟进，处理结果将通过站内通知送达。",
+            key: &key,
+            version: row.version + 1,
+        };
+        evt.save(&tx).await?;
+        expired.push((row.id, row.owner_id, row.subject));
+    }
+    tx.commit().await?;
+    Ok(expired)
+}
+
+pub(crate) async fn list_pending_pretriage(
+    db: &DatabaseConnection,
+) -> Result<Vec<PendingPretriageCase>> {
+    ensure_schema(db).await?;
+    let rows = PendingPretriageCase::find_by_statement(sql(
+        "SELECT c.id AS case_id, c.owner_id, c.conversation_id, c.category, c.subject, \
+                COALESCE(open_ev.body, '') AS body, c.version, c.updated_at, c.expires_at, \
+                u.role AS owner_role, \
+                (u.status = 0 AND (u.muted_until IS NULL OR u.muted_until <= NOW())) AS owner_active, \
+                u.chat_quota_used AS owner_chat_quota_used, \
+                (SELECT COUNT(*)::bigint FROM support_case sc \
+                 JOIN support_event se ON se.case_id = sc.id \
+                 WHERE sc.owner_id = c.owner_id \
+                   AND se.sender = 'staff' AND se.body LIKE '已驳回%' \
+                   AND se.created_at >= clock_timestamp() - interval '30 days') AS owner_recent_rejections_30d, \
+                (SELECT COUNT(*)::bigint FROM support_case sc \
+                 JOIN support_event se ON se.case_id = sc.id \
+                 WHERE sc.owner_id = c.owner_id \
+                   AND se.sender = 'staff' AND se.body LIKE '自动预审通过%' \
+                   AND se.created_at >= clock_timestamp() - interval '30 days') AS owner_prior_auto_approvals_30d \
+         FROM support_case c \
+         JOIN \"user\" u ON u.id = c.owner_id \
+         LEFT JOIN LATERAL ( \
+             SELECT body FROM support_event \
+             WHERE case_id = c.id AND sender = 'customer' \
+             ORDER BY id ASC LIMIT 1 \
+         ) open_ev ON TRUE \
+         WHERE c.escalation_mode = 'async_chat' \
+           AND c.status = 'waiting_staff' \
+           AND (c.expires_at IS NULL OR c.expires_at > clock_timestamp()) \
+         ORDER BY c.id ASC \
+         LIMIT 20",
+        vec![],
+    ))
+    .all(db)
+    .await?;
+    Ok(rows)
+}
+
+pub(crate) async fn auto_approve_pretriage(
+    db: &DatabaseConnection,
+    case_id: i32,
+    expected_version: i32,
+    note: &str,
+) -> Result<Case> {
+    ensure_schema(db).await?;
+    let tx = db.begin().await?;
+    let Some(case) = Case::find_by_statement(sql(
+        format!("SELECT {FIELDS} FROM support_case WHERE id=$1 FOR UPDATE"),
+        vec![case_id.into()],
+    ))
+    .one(&tx)
+    .await?
+    else {
+        return Err(missing());
+    };
+    if case.version != expected_version
+        || case.escalation_mode != "async_chat"
+        || case.status != "waiting_staff"
+    {
+        return Err(conflict());
+    }
+    if case.expires_at.is_some_and(|ts| ts <= Utc::now()) {
+        return Err(conflict());
+    }
+    if case.category.as_deref() != Some("quota_adjust") {
+        return Err(Failure(
+            axum::http::StatusCode::FORBIDDEN,
+            "该分类不在自动预审白名单内",
+        ));
+    }
+    let next = Case::find_by_statement(sql(
+        format!(
+            "UPDATE support_case SET status='resolved', version=version+1, \
+             updated_at=clock_timestamp() WHERE id=$1 RETURNING {FIELDS}"
+        ),
+        vec![case_id.into()],
+    ))
+    .one(&tx)
+    .await?
+    .ok_or_else(missing)?;
+
+    let body = format!("自动预审通过：{note}");
+    let key = format!("pretriage-approve-{case_id}-v{}", next.version);
+    let evt = Entry {
+        case_id,
+        uid: 0,
+        desk: Desk::Staff,
+        action: "resolve",
+        body: &body,
+        key: &key,
+        version: next.version,
+    };
+    evt.save(&tx).await?;
+    tx.commit().await?;
+    Ok(next)
+}
