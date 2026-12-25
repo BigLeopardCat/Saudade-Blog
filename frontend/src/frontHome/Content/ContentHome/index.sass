@@ -10,10 +10,12 @@
   .SelfDescription
     width: min(1280px, 92%)
     margin: 0 auto
+    box-sizing: border-box
+    padding-right: clamp(0px, 7vw, 128px)
     display: grid
-    grid-template-columns: minmax(0, 1fr) minmax(260px, 360px)
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 370px)
     align-items: center
-    gap: clamp(24px, 5vw, 80px)
+    gap: clamp(24px, 4.5vw, 72px)
     min-height: 0
   .SayWords
     min-width: 0
@@ -103,6 +105,7 @@
     .SelfDescription
       grid-template-columns: 1fr 1fr
       width: 92%
+      padding-right: 0
       gap: 14px
     .SayWords
       padding: 8px 0

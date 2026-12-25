@@ -16,6 +16,7 @@ import {
     CATCH_CATALOG,
     DAILY_BAIT_REFRESH,
     MAX_BAIT_CAP,
+    type CatchId,
     type CatchItem,
     type CatchOutcome,
     type Direction,
@@ -24,6 +25,7 @@ import {
     type FishingStateData,
     RARITY_META,
     STALK_LINES,
+    getCatchItemById,
     loadGuestFishingState,
     pickLine,
     rollCatch,
@@ -538,7 +540,7 @@ export default function FishingStage({onClose}: FishingStageProps) {
         if (token && s.activeCastId) {
             try {
                 const settled = await settleServerReel(token, s.activeCastId, currentQte.sequence);
-                const item = CATCH_BY_ID[settled.catchId] ?? CATCH_CATALOG[0];
+                const item = getCatchItemById(settled.catchId);
                 launchPounceSequence(item, settled.outcome, settled.recoveredIds, settled.stats);
             } catch (err) {
                 playFishingSfx('miss', s.muted);
@@ -635,7 +637,7 @@ export default function FishingStage({onClose}: FishingStageProps) {
 
             s.castingBusy = true;
             try {
-                let waitMs = 1750 + Math.random() * 2150;
+                let waitMs = 1800 + Math.random() * 5400;
                 let sequence: Direction[];
                 let qteWindowMs: number;
                 let castId = '';
@@ -876,6 +878,11 @@ export default function FishingStage({onClose}: FishingStageProps) {
                                     duration: 920,
                                 });
                             });
+                        } else if (outcome === 'empty') {
+                            setCatPose('miss');
+                            setSpeech(isEn ? caught.enCatLine : caught.catLine);
+                            spawnParticles(s.fishApexX, s.fishApexY, 'drop', 14, s.dark ? '#93c5fd' : '#d8f2ff');
+                            playFishingSfx('miss', s.muted);
                         } else if (outcome === 'trash') {
                             setCatPose('disgust');
                             setSpeech(isEn ? caught.enCatLine : caught.catLine);
@@ -1536,6 +1543,10 @@ export default function FishingStage({onClose}: FishingStageProps) {
                               ? isEn
                                   ? '10% Lucky Escape! Lingyue whiffed—fish safely added to YOUR bag!'
                                   : '10% 欧气失手！泠月喵扑空啦，这条鱼稳稳收入你的背包！'
+                              : resultBanner.outcome === 'empty'
+                                ? isEn
+                                    ? 'Only water droplets on the hook—Lingyue pounced at thin air! Cast again!'
+                                    : '钩子上光秃秃的，泠月喵扑了个寂寞！点击水面再抛一竿吧～'
                               : resultBanner.outcome === 'trash'
                                 ? isEn
                                     ? 'Lingyue kicked the junk away in disgust!'
@@ -1554,7 +1565,13 @@ export default function FishingStage({onClose}: FishingStageProps) {
                     title={isEn ? 'Daily 20 bait refresh (cap 25). Ask Lingyue in chat if you need more!' : '每日刷新 20 个鱼饵（上限 25），不够可以找泠月喵撒娇要～'}
                 >
                     <span>
-                        {isEn ? `Bait ${stats.baitCount}/${stats.baitCap}` : `鱼饵 ${stats.baitCount}/${stats.baitCap}`}
+                        {stats.baitCount > stats.baitCap
+                            ? isEn
+                                ? `Bait ${stats.baitCount}`
+                                : `鱼饵 ${stats.baitCount}`
+                            : isEn
+                              ? `Bait ${stats.baitCount}/${stats.baitCap}`
+                              : `鱼饵 ${stats.baitCount}/${stats.baitCap}`}
                     </span>
                 </div>
 
@@ -1669,7 +1686,7 @@ export default function FishingStage({onClose}: FishingStageProps) {
 
                             <div className="saudade-fishing-dex-grid">
                                 {CATCH_CATALOG.map(item => {
-                                    const found = discoveredSet.has(item.id);
+                                    const found = discoveredSet.has(item.id as CatchId);
                                     const meta = RARITY_META[item.rarity];
                                     const bagCount = item.kind === 'fish' ? (stats.inventoryCounts[item.id as FishId] ?? 0) : 0;
                                     const catCount = item.kind === 'fish' ? (stats.stolenCounts[item.id as FishId] ?? 0) : 0;

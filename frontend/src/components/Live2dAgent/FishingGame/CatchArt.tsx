@@ -1,16 +1,16 @@
-import type {CatchId, CatchItem} from './catalog';
+import type {CatchItem, RollableCatchId} from './catalog';
 
 /**
- * Shared visual art for all 9 catches:
- * - `CatchSvgIcon`: rendered in the Fish Dex, user bag, AND overlaid directly in Lingyue's mouth!
- * - `drawCatchGraphic`: matching Canvas vector rendering for airborne fish/crab/trash!
+ * Shared visual art for all catches (9 species + empty hook):
+ * - `CatchSvgIcon`: rendered in the Fish Dex, user bag, and result banner.
+ * - `drawCatchGraphic`: matching Canvas vector rendering for airborne catches!
  */
 export function CatchSvgIcon({
     id,
     size = 42,
     className,
 }: {
-    id: CatchId;
+    id: RollableCatchId;
     size?: number;
     className?: string;
 }) {
@@ -134,6 +134,17 @@ export function CatchSvgIcon({
                     </text>
                 </svg>
             );
+        case 'empty':
+            return (
+                <svg viewBox="0 0 56 52" width={size} height={(size * 52) / 56} className={className} aria-hidden="true">
+                    <path d="M30 6v22a8 8 0 1 1-16 0v-3" fill="none" stroke="#64748b" strokeWidth="3.2" strokeLinecap="round" />
+                    <path d="M14 25l4 3" stroke="#64748b" strokeWidth="2.6" strokeLinecap="round" />
+                    <circle cx="30" cy="7" r="3" fill="#e2e8f0" stroke="#64748b" strokeWidth="1.8" />
+                    <circle cx="41" cy="20" r="3" fill="#93c5fd" opacity="0.85" />
+                    <circle cx="45" cy="31" r="2.2" fill="#bfdbfe" opacity="0.8" />
+                    <circle cx="11" cy="16" r="2.4" fill="#93c5fd" opacity="0.75" />
+                </svg>
+            );
     }
 }
 
@@ -152,6 +163,27 @@ export function drawCatchGraphic(
     ctx.rotate(rotation);
     const s = item.scale * scaleMultiplier;
     ctx.scale(s, s);
+
+    if (item.kind === 'empty') {
+        // Bare silver J-hook with dripping water droplets (nothing caught!)
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 2.8;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(4, -14);
+        ctx.lineTo(4, 6);
+        ctx.arc(-4, 6, 8, 0, Math.PI, false);
+        ctx.lineTo(-12, 2);
+        ctx.stroke();
+        ctx.fillStyle = '#93c5fd';
+        ctx.beginPath();
+        ctx.arc(13, -4, 3.2, 0, Math.PI * 2);
+        ctx.arc(-14, -8, 2.5, 0, Math.PI * 2);
+        ctx.arc(2, 17, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        return;
+    }
 
     if (item.kind === 'fish') {
         if (item.rarity === 'epic' || item.rarity === 'legendary') {

@@ -1,18 +1,19 @@
-export type CatchRarity = 'common' | 'rare' | 'epic' | 'legendary' | 'special' | 'trash';
+export type CatchRarity = 'common' | 'rare' | 'epic' | 'legendary' | 'special' | 'trash' | 'empty';
 
 export type FishId = 'sardine' | 'mackerel' | 'salmon' | 'koi' | 'golden_tuna';
 export type TrashId = 'boot' | 'can' | 'sign_404';
 export type CatchId = FishId | 'crab' | TrashId;
+export type RollableCatchId = CatchId | 'empty';
 export type Direction = 'up' | 'down' | 'left' | 'right';
-export type CatchOutcome = 'stolen' | 'escaped_to_user' | 'crab_revenge' | 'trash';
+export type CatchOutcome = 'stolen' | 'escaped_to_user' | 'crab_revenge' | 'trash' | 'empty';
 
 export interface CatchItem {
-    id: CatchId;
+    id: RollableCatchId;
     name: string;
     enName: string;
     rarity: CatchRarity;
     weight: number;
-    kind: 'fish' | 'crab' | 'trash';
+    kind: 'fish' | 'crab' | 'trash' | 'empty';
     qteLength: number;
     qteWindowMs: number;
     bodyColor: string;
@@ -56,7 +57,7 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         name: '银背小鱼',
         enName: 'Silver Sardine',
         rarity: 'common',
-        weight: 24,
+        weight: 20,
         kind: 'fish',
         qteLength: 2,
         qteWindowMs: 3800,
@@ -75,7 +76,7 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         name: '秋刀鱼',
         enName: 'Pacific Saury',
         rarity: 'common',
-        weight: 19,
+        weight: 16,
         kind: 'fish',
         qteLength: 3,
         qteWindowMs: 3800,
@@ -94,7 +95,7 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         name: '胖三文鱼',
         enName: 'Chubby Salmon',
         rarity: 'rare',
-        weight: 14,
+        weight: 12,
         kind: 'fish',
         qteLength: 3,
         qteWindowMs: 3600,
@@ -113,7 +114,7 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         name: '绯红锦鲤',
         enName: 'Crimson Koi',
         rarity: 'epic',
-        weight: 9,
+        weight: 8,
         kind: 'fish',
         qteLength: 4,
         qteWindowMs: 3600,
@@ -132,7 +133,7 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         name: '黄金金枪鱼',
         enName: 'Golden Tuna',
         rarity: 'legendary',
-        weight: 5,
+        weight: 4,
         kind: 'fish',
         qteLength: 4,
         qteWindowMs: 3400,
@@ -170,7 +171,7 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         name: '旧皮靴',
         enName: 'Soggy Old Boot',
         rarity: 'trash',
-        weight: 6,
+        weight: 5,
         kind: 'trash',
         qteLength: 2,
         qteWindowMs: 3800,
@@ -224,13 +225,40 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
     },
 ] as const;
 
+export const EMPTY_CATCH_ITEM: CatchItem = {
+    id: 'empty',
+    name: '什么也没钓上来',
+    enName: 'Nothing on the Hook',
+    rarity: 'empty',
+    weight: 12,
+    kind: 'empty',
+    qteLength: 2,
+    qteWindowMs: 3800,
+    bodyColor: '#94a3b8',
+    accentColor: '#e2e8f0',
+    scale: 1.0,
+    catLine: '诶？！鱼钩上光秃秃的什么也没有喵？白扑一场！',
+    enCatLine: 'Huh?! An empty hook?! I pounced for nothing, nya!',
+    missLine: '空军啦！连鱼鳞都没见着一片喵…',
+    enMissLine: 'Empty hook! Not even a nibble stayed on, nya…',
+    flavor: '鱼儿咬了一口鱼饵就溜了，钩子上只剩几滴水珠。',
+    enFlavor: 'A sneaky fish nibbled the bait and bolted—just an empty hook.',
+};
+
 export const CATCH_BY_ID: Record<CatchId, CatchItem> = CATCH_CATALOG.reduce(
     (acc, item) => {
-        acc[item.id] = item;
+        acc[item.id as CatchId] = item;
         return acc;
     },
     {} as Record<CatchId, CatchItem>,
 );
+
+export const ROLLABLE_CATALOG: readonly CatchItem[] = [...CATCH_CATALOG, EMPTY_CATCH_ITEM];
+
+export function getCatchItemById(id: string): CatchItem {
+    if (id === 'empty') return EMPTY_CATCH_ITEM;
+    return CATCH_BY_ID[id as CatchId] ?? CATCH_CATALOG[0];
+}
 
 export const RARITY_META: Record<CatchRarity, {label: string; enLabel: string; color: string}> = {
     common: {label: '常见', enLabel: 'Common', color: '#5c93c7'},
@@ -239,6 +267,7 @@ export const RARITY_META: Record<CatchRarity, {label: string; enLabel: string; c
     legendary: {label: '传说', enLabel: 'Legendary', color: '#d99116'},
     special: {label: '克星', enLabel: 'Nemesis', color: '#d94038'},
     trash: {label: '整蛊', enLabel: 'Junk', color: '#847a8e'},
+    empty: {label: '空军', enLabel: 'Empty', color: '#64748b'},
 };
 
 export const STALK_LINES = {
@@ -352,9 +381,9 @@ export function crabBonusWeight(stolenTotal = 0): number {
 
 export function rollCatch(random: () => number = Math.random, stolenTotal = 0): CatchItem {
     const bonus = crabBonusWeight(stolenTotal);
-    const total = CATCH_CATALOG.reduce((sum, item) => sum + item.weight + (item.id === 'crab' ? bonus : 0), 0);
+    const total = ROLLABLE_CATALOG.reduce((sum, item) => sum + item.weight + (item.id === 'crab' ? bonus : 0), 0);
     let cursor = Math.max(0, Math.min(0.999999, random())) * total;
-    for (const item of CATCH_CATALOG) {
+    for (const item of ROLLABLE_CATALOG) {
         cursor -= item.weight + (item.id === 'crab' ? bonus : 0);
         if (cursor <= 0) return item;
     }
@@ -385,7 +414,9 @@ export function settleLocalCatch(
     const inv: Partial<Record<FishId, number>> = {...prev.inventoryCounts};
     const stolen: Partial<Record<FishId, number>> = {...prev.stolenCounts};
     const discovered = new Set<CatchId>(prev.discoveredIds);
-    discovered.add(item.id);
+    if (item.id !== 'empty') {
+        discovered.add(item.id);
+    }
 
     let outcome: CatchOutcome;
     let lifetimeStolen = prev.lifetimeStolen;
@@ -393,7 +424,9 @@ export function settleLocalCatch(
     let trashTotal = prev.trashTotal;
     const recoveredIds: FishId[] = [];
 
-    if (item.kind === 'crab') {
+    if (item.kind === 'empty') {
+        outcome = 'empty';
+    } else if (item.kind === 'crab') {
         outcome = 'crab_revenge';
         crabPinches += 1;
         const dropRolls = Math.floor(Math.max(0, Math.min(0.999999, random())) * 4);
@@ -438,7 +471,7 @@ export function settleLocalCatch(
             inventoryCounts: inv,
             stolenCounts: stolen,
             discoveredIds: [...discovered],
-            lastCatchId: item.id,
+            lastCatchId: item.id !== 'empty' ? item.id : prev.lastCatchId,
         },
     };
 }

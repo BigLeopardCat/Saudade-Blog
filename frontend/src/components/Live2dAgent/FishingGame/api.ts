@@ -6,6 +6,7 @@ import {
     type Direction,
     type FishId,
     type FishingStateData,
+    type RollableCatchId,
     isCatchId,
     isFishId,
 } from './catalog';
@@ -36,7 +37,7 @@ export interface CastChallenge {
 }
 
 export interface ServerReelResult {
-    catchId: CatchId;
+    catchId: RollableCatchId;
     outcome: CatchOutcome;
     recoveredIds: FishId[];
     stats: FishingStateData;
@@ -162,7 +163,7 @@ export async function settleServerReel(
         stats: ServerFishingStatsDto;
     }>(resp);
     return {
-        catchId: isCatchId(data.catch_id) ? data.catch_id : 'sardine',
+        catchId: data.catch_id === 'empty' ? 'empty' : isCatchId(data.catch_id) ? data.catch_id : 'sardine',
         outcome: data.outcome,
         recoveredIds: (data.recovered_ids ?? []).filter(isFishId),
         stats: mapServerStats(data.stats),

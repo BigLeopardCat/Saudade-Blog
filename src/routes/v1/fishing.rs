@@ -27,6 +27,7 @@ use super::{auth::require_user, envelope, rag_webhook};
 const FISH_IDS: &[&str] = &["sardine", "mackerel", "salmon", "koi", "golden_tuna"];
 const TRASH_IDS: &[&str] = &["boot", "can", "sign_404"];
 const CRAB_ID: &str = "crab";
+const EMPTY_ID: &str = "empty";
 const DIRECTIONS: &[&str] = &["up", "down", "left", "right"];
 
 const DAILY_BAIT_REFRESH: i32 = 20;
@@ -41,13 +42,14 @@ const LEADERBOARD_CACHE_TTL_SECS: u64 = 10;
 /// Weighted catch table matching frontend catalog (base total = 100).
 const CATCH_WEIGHTS: &[(&str, u32, usize, u64)] = &[
     // (id, weight, qte_len, qte_window_ms)
-    ("sardine", 24, 2, 3800),
-    ("mackerel", 19, 3, 3800),
-    ("salmon", 14, 3, 3600),
-    ("koi", 9, 4, 3600),
-    ("golden_tuna", 5, 4, 3400),
+    ("sardine", 20, 2, 3800),
+    ("mackerel", 16, 3, 3800),
+    ("salmon", 12, 3, 3600),
+    ("koi", 8, 4, 3600),
+    ("golden_tuna", 4, 4, 3400),
     ("crab", 15, 3, 3500),
-    ("boot", 6, 2, 3800),
+    ("empty", 12, 2, 3800),
+    ("boot", 5, 2, 3800),
     ("can", 5, 2, 3800),
     ("sign_404", 3, 2, 3800),
 ];
@@ -204,14 +206,15 @@ fn parse_discovered(val: &JsonValue) -> BTreeSet<String> {
     out
 }
 
-/// Apply daily bait refresh (+20, capped at 25) whenever a new calendar day starts.
+/// Apply daily bait refresh (+20, capped at 25) whenever a new calendar day starts,
+/// while preserving any over-cap balance granted for testing or events.
 fn compute_refreshed_bait(current_bait: i32, refreshed_today: bool) -> (i32, i32) {
-    let clamped = current_bait.clamp(0, MAX_BAIT_CAP);
-    if refreshed_today {
-        return (clamped, 0);
+    let non_neg = current_bait.max(0);
+    if refreshed_today || non_neg >= MAX_BAIT_CAP {
+        return (non_neg, 0);
     }
-    let next = (clamped + DAILY_BAIT_REFRESH).min(MAX_BAIT_CAP);
-    (next, next - clamped)
+    let next = (non_neg + DAILY_BAIT_REFRESH).min(MAX_BAIT_CAP);
+    (next, next - non_neg)
 }
 
 impl From<StatsRow> for FishingStatsDto {
@@ -278,9 +281,11 @@ fn roll_pending_cast(stolen_total: i32) -> PendingCast {
     let sequence: Vec<String> = (0..seq_len)
         .map(|_| DIRECTIONS[rand_below(DIRECTIONS.len() as u64) as usize].to_owned())
         .collect();
-    let wait_ms = 1700 + rand_below(2201);
+    let wait_ms = 1800 + rand_below(5401);
 
-    let (outcome, crab_drop_roll) = if catch_id == CRAB_ID {
+    let (outcome, crab_drop_roll) = if catch_id == EMPTY_ID {
+        ("empty".to_owned(), 0)
+    } else if catch_id == CRAB_ID {
         ("crab_revenge".to_owned(), rand_below(4) as usize)
     } else if is_trash_id(catch_id) {
         ("trash".to_owned(), 0)
@@ -362,6 +367,7 @@ fn apply_server_outcome(stats: &mut FishingStatsDto, cast: &PendingCast) -> Sett
             stats.inventory_total = stats.inventory_counts.values().copied().sum();
             "crab_revenge"
         }
+        "empty" => "catch_empty",
         _ => {
             stats.trash_total = stats.trash_total.saturating_add(1);
             discovered.insert(cid.to_owned());
@@ -370,7 +376,9 @@ fn apply_server_outcome(stats: &mut FishingStatsDto, cast: &PendingCast) -> Sett
     };
 
     stats.discovered_ids = discovered.into_iter().collect();
-    stats.last_catch_id = Some(cid.to_owned());
+    if cast.outcome != "empty" {
+        stats.last_catch_id = Some(cid.to_owned());
+    }
     stats.daily_catches = stats.daily_catches.saturating_add(1);
     stats.daily_limit = MAX_DAILY_CATCHES;
 
@@ -1242,6 +1250,8 @@ mod tests {
         assert_eq!(compute_refreshed_bait(4, false), (24, 20));
         assert_eq!(compute_refreshed_bait(10, false), (25, 15));
         assert_eq!(compute_refreshed_bait(12, true), (12, 0));
+        assert_eq!(compute_refreshed_bait(999, true), (999, 0));
+        assert_eq!(compute_refreshed_bait(999, false), (999, 0));
     }
 
     #[test]
@@ -1268,6 +1278,12 @@ mod tests {
         assert_eq!(stats.crab_pinches, 1);
         assert_eq!(stats.stolen_total, 0);
         assert_eq!(stats.inventory_total, 3);
+        let d_empty = apply_server_outcome(&mut stats, &fake_cast("empty", "empty", 0));
+        assert_eq!(d_empty.ledger_event, "catch_empty");
+        assert!(d_empty.recovered.is_empty());
+        assert_eq!(stats.inventory_total, 3);
+        assert_eq!(stats.stolen_total, 0);
+        assert!(!stats.discovered_ids.iter().any(|id| id == "empty"));
     }
 
     #[test]
@@ -1277,9 +1293,10 @@ mod tests {
         assert_eq!(crab_bonus_weight(12), 14);
 
         let mut saw_crab = false;
-        for _ in 0..250 {
+        let mut saw_empty = false;
+        for _ in 0..300 {
             let c = roll_pending_cast(15);
-            assert!((1700..=3900).contains(&c.wait_ms));
+            assert!((1800..=7200).contains(&c.wait_ms));
             assert!((2..=4).contains(&c.sequence.len()));
             assert!(c.sequence.iter().all(|d| DIRECTIONS.contains(&d.as_str())));
             assert!(c.crab_drop_roll <= 3);
@@ -1287,7 +1304,12 @@ mod tests {
                 assert_eq!(c.outcome, "crab_revenge");
                 saw_crab = true;
             }
+            if c.catch_id == EMPTY_ID {
+                assert_eq!(c.outcome, "empty");
+                saw_empty = true;
+            }
         }
-        assert!(saw_crab, "expected crab_revenge roll within 250 boosted casts");
+        assert!(saw_crab, "expected crab_revenge roll within 300 boosted casts");
+        assert!(saw_empty, "expected empty roll within 300 casts");
     }
 }

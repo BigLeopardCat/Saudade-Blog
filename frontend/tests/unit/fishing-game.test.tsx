@@ -5,6 +5,7 @@ import {
     CATCH_BY_ID,
     CATCH_CATALOG,
     DIRECTIONS,
+    EMPTY_CATCH_ITEM,
     FISHING_DEX_STORAGE_KEY,
     crabBonusWeight,
     emptyFishingState,
@@ -20,7 +21,7 @@ describe('FishingGame v2 catalog, 10% miss & crab revenge mechanics', () => {
         localStorage.clear();
     });
 
-    it('rolls all 9 species including crab, boosts crab rate when cat hoards fish, and generates valid arrow sequences', () => {
+    it('rolls all 9 species plus empty hook, boosts crab rate when cat hoards fish, and generates valid arrow sequences', () => {
         const seen = new Set<string>();
         let baseCrabs = 0;
         let boostedCrabs = 0;
@@ -30,8 +31,9 @@ describe('FishingGame v2 catalog, 10% miss & crab revenge mechanics', () => {
             if (c.id === 'crab') baseCrabs += 1;
             if (rollCatch(() => i / 200, 14).id === 'crab') boostedCrabs += 1;
         }
-        expect(seen.size).toBe(CATCH_CATALOG.length);
+        expect(seen.size).toBe(CATCH_CATALOG.length + 1);
         expect(seen.has('crab')).toBe(true);
+        expect(seen.has('empty')).toBe(true);
         expect(crabBonusWeight(0)).toBe(0);
         expect(crabBonusWeight(4)).toBe(8);
         expect(crabBonusWeight(12)).toBe(14);
@@ -74,7 +76,13 @@ describe('FishingGame v2 catalog, 10% miss & crab revenge mechanics', () => {
         expect(state.lifetimeStolen).toBe(2);
         expect(state.inventoryTotal).toBe(3);
 
-        // 4. Persist & reload guest state cleanly
+        // 4. Empty catch leaves bag, stash, and discovered dex unchanged
+        const sEmpty = settleLocalCatch(state, EMPTY_CATCH_ITEM, () => 0.5);
+        expect(sEmpty.outcome).toBe('empty');
+        expect(sEmpty.recoveredIds).toHaveLength(0);
+        expect(sEmpty.nextState).toEqual(state);
+
+        // 5. Persist & reload guest state cleanly
         saveGuestFishingState(state);
         expect(loadGuestFishingState()).toEqual(state);
     });
