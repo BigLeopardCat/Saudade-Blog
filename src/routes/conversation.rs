@@ -203,6 +203,19 @@ pub async fn create_conversation(
                 .into_response();
         }
     };
+    static CONV_LIMITER: std::sync::OnceLock<crate::rate_limiter::LoginRateLimiter> =
+        std::sync::OnceLock::new();
+    if CONV_LIMITER
+        .get_or_init(|| crate::rate_limiter::LoginRateLimiter::new(20, 60, 60))
+        .hit("conv-create", &uid.to_string())
+        .is_err()
+    {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({"error": "rate_limited", "message": "新建会话过于频繁，请稍后再试"})),
+        )
+            .into_response();
+    }
     let model = conversation::ActiveModel {
         user_id: Set(uid),
         ..Default::default()

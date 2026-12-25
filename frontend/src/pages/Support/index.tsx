@@ -4,6 +4,7 @@ import SeoHelmet from '../../components/SeoHelmet';
 import {t, useLocale} from '../../i18n';
 import {useAuthToken} from '../../utils/useAuthToken';
 import {useSupportTopicsQuery} from '../../store/publicContentApi';
+import {runtimeBaseURL} from '../../utils/runtimeApi';
 import {useRead, useWrite, type Action, type CaseKind, type Detail, type Entry, type Page, type Status, type Ticket} from './api';
 import './support.css';
 
@@ -51,9 +52,65 @@ function renderInline(text: string): ReactNode[] {
     return out;
 }
 
-const SAFE_ATTACHMENT_RE = /!\[([^\]]*)\]\((\/api\/protect\/download\/support-feedback\/[A-Za-z0-9_.-]+)\)/g;
+const SAFE_ATTACHMENT_RE =
+    /!\[([^\]]*)\]\((\/api\/(?:v1\/me\/support\/attachments|protect\/download\/support-feedback)\/[A-Za-z0-9_.-]+)\)/g;
 
-function EventBody({text}: {text: string}) {
+function normalizeAttachmentPath(rawUrl: string): string {
+    const legacyPrefix = '/api/protect/download/support-feedback/';
+    if (rawUrl.startsWith(legacyPrefix)) {
+        return `/api/v1/me/support/attachments/${rawUrl.slice(legacyPrefix.length)}`;
+    }
+    return rawUrl;
+}
+
+function PrivateAttachmentImage({url, alt, token}: {url: string; alt: string; token: string}) {
+    const [blobUrl, setBlobUrl] = useState<string | null>(null);
+    const [failed, setFailed] = useState(false);
+
+    useEffect(() => {
+        let active = true;
+        let createdUrl: string | null = null;
+        const controller = new AbortController();
+        const apiUrl = runtimeBaseURL + normalizeAttachmentPath(url);
+        const headers: Record<string, string> = {};
+        if (token) headers.Authorization = 'Bearer ' + token;
+
+        fetch(apiUrl, {headers, credentials: 'same-origin', signal: controller.signal})
+            .then(res => {
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                return res.blob();
+            })
+            .then(blob => {
+                if (!active) return;
+                createdUrl = URL.createObjectURL(blob);
+                setBlobUrl(createdUrl);
+                setFailed(false);
+            })
+            .catch(() => {
+                if (active && !controller.signal.aborted) setFailed(true);
+            });
+
+        return () => {
+            active = false;
+            controller.abort();
+            if (createdUrl) URL.revokeObjectURL(createdUrl);
+        };
+    }, [url, token]);
+
+    if (failed) {
+        return <span className="support-muted">[{alt || t('截图加载失败')}]</span>;
+    }
+    if (!blobUrl) {
+        return <span className="support-muted">{t('截图加载中…')}</span>;
+    }
+    return (
+        <a href={blobUrl} target="_blank" rel="noopener noreferrer" className="support-event-shot">
+            <img src={blobUrl} alt={alt} loading="lazy" />
+        </a>
+    );
+}
+
+function EventBody({text, token}: {text: string; token: string}) {
     const attachments: Array<{alt: string; url: string}> = [];
     const stripped = text.replace(SAFE_ATTACHMENT_RE, (_m, alt: string, url: string) => {
         attachments.push({alt: alt || '截图', url});
@@ -65,9 +122,7 @@ function EventBody({text}: {text: string}) {
             {attachments.length > 0 && (
                 <div className="support-event-attachments">
                     {attachments.map((img, i) => (
-                        <a key={`${img.url}-${i}`} href={img.url} target="_blank" rel="noopener noreferrer" className="support-event-shot">
-                            <img src={img.url} alt={img.alt} loading="lazy" />
-                        </a>
+                        <PrivateAttachmentImage key={`${img.url}-${i}`} url={img.url} alt={img.alt} token={token} />
                     ))}
                 </div>
             )}
@@ -310,7 +365,7 @@ function Thread({token, base, id, staff, compact, back}: {token: string; base: s
                                     <span className="support-event-action">{t(actions[event.action] || event.action)}</span>
                                     <time dateTime={event.createdAt}>{date(event.createdAt, locale)}</time>
                                 </div>
-                                {event.body && <EventBody text={event.body} />}
+                                {event.body && <EventBody text={event.body} token={token} />}
                             </li>
                         ))}
                     </ol>
@@ -333,17 +388,17 @@ function Thread({token, base, id, staff, compact, back}: {token: string; base: s
                         <p className="support-status" role="status">{t('你可以直接在对话框与泠月喵沟通，或点击下方转为人工工单。')}</p>
                     )}
 
-                    {!before && staff && record.status !== 'resolved' && (
+                    {!before && staff && record.status !== 'resolved' && Boolean(record.supportsApproval) && (
                         <div className="support-approve-bar">
                             <div className="support-approve-head">
-                                <strong>{t('管理员审核处理')}</strong>
+                                <strong>{t('业务申请审核')}</strong>
                                 {record.category ? (
                                     <span className="support-muted">
-                                        {t('已绑定分类')} <code className="support-inline-code">{record.category}</code> · {t('批准通过后若关联外部自动履约服务，结果将自动下发至申请人私密通知。')}
+                                        {t('申请分类')} <code className="support-inline-code">{record.category}</code> · {t('批准通过后将触发对应履约或协作回执并通知申请人。')}
                                     </span>
                                 ) : (
                                     <span className="support-muted">
-                                        {t('普通工单（未绑定业务分类）：批准通过仅结单并通知用户，不会触发外部自动履约。')}
+                                        {t('实时协作申请：批准或驳回结果将自动回流到申请人对话与通知。')}
                                     </span>
                                 )}
                             </div>
@@ -387,7 +442,7 @@ function Thread({token, base, id, staff, compact, back}: {token: string; base: s
                                 {record.status !== 'resolved' && record.kind === 'question' && (
                                     <button disabled={write.busy} onClick={() => void submit('escalate')}>{t(actions.escalate)}</button>
                                 )}
-                                {(!staff || record.status === 'resolved') && (
+                                {(!staff || record.status === 'resolved' || !record.supportsApproval) && (
                                     <button disabled={write.busy} onClick={() => void submit(record.status === 'resolved' ? 'reopen' : 'resolve')}>
                                         {t(record.status === 'resolved' ? actions.reopen : actions.resolve)}
                                     </button>

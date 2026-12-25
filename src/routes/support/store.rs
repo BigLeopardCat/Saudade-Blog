@@ -57,6 +57,9 @@ pub(crate) struct Case {
     pub expires_at: Option<DateTime<Utc>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context_injected_at: Option<DateTime<Utc>>,
+    #[sea_orm(skip)]
+    #[serde(default)]
+    pub supports_approval: bool,
 }
 #[derive(FromQueryResult, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -233,26 +236,82 @@ impl Entry<'_> {
     }
 }
 
-pub(crate) async fn open(db: &DatabaseConnection, uid: i32, p: Opening) -> Result<Case> {
+const MAX_OPEN_CASES_PER_USER: i64 = 5;
+const MAX_CASES_PER_USER_24H: i64 = 10;
+
+pub(crate) async fn open(
+    db: &DatabaseConnection,
+    uid: i32,
+    p: Opening,
+    enforce_limits: bool,
+) -> Result<Case> {
     ensure_schema(db).await?;
     let tx = db.begin().await?;
-    let row = Case::find_by_statement(sql(
-        format!(
-            "INSERT INTO support_case (owner_id,opening_id,kind,category,subject)
-        VALUES ($1,$2,$3,$4,$5) ON CONFLICT (owner_id,opening_id) DO NOTHING RETURNING {FIELDS}"
-        ),
-        vec![
-            uid.into(),
-            p.request_id.clone().into(),
-            p.kind.clone().into(),
-            p.category.clone().into(),
-            p.subject.clone().into(),
-        ],
+    let existing = Case::find_by_statement(sql(
+        format!("SELECT {FIELDS} FROM support_case WHERE owner_id=$1 AND opening_id=$2"),
+        vec![uid.into(), p.request_id.clone().into()],
     ))
     .one(&tx)
     .await?;
+    if existing.is_none() && enforce_limits {
+        if let Some(row) = tx
+            .query_one(sql(
+                "SELECT COUNT(*)::bigint AS cnt FROM support_case \
+                 WHERE owner_id=$1 AND status != 'resolved'",
+                vec![uid.into()],
+            ))
+            .await?
+        {
+            let open_cnt: i64 = row.try_get("", "cnt")?;
+            if open_cnt >= MAX_OPEN_CASES_PER_USER {
+                tx.commit().await?;
+                return Err(Failure(
+                    axum::http::StatusCode::TOO_MANY_REQUESTS,
+                    "未处理工单已达上限（最多 5 条），请等待处理或关闭旧工单后再提交",
+                ));
+            }
+        }
+        if let Some(row) = tx
+            .query_one(sql(
+                "SELECT COUNT(*)::bigint AS cnt FROM support_event \
+                 WHERE actor_id=$1 AND sender='customer' \
+                 AND action IN ('open_question', 'open_ticket') \
+                 AND created_at >= clock_timestamp() - interval '24 hours'",
+                vec![uid.into()],
+            ))
+            .await?
+        {
+            let daily_cnt: i64 = row.try_get("", "cnt")?;
+            if daily_cnt >= MAX_CASES_PER_USER_24H {
+                tx.commit().await?;
+                return Err(Failure(
+                    axum::http::StatusCode::TOO_MANY_REQUESTS,
+                    "24 小时内提交工单次数已达上限（10 次），请稍后再试",
+                ));
+            }
+        }
+    }
+    let row = if existing.is_some() {
+        None
+    } else {
+        Case::find_by_statement(sql(
+            format!(
+                "INSERT INTO support_case (owner_id,opening_id,kind,category,subject)
+            VALUES ($1,$2,$3,$4,$5) ON CONFLICT (owner_id,opening_id) DO NOTHING RETURNING {FIELDS}"
+            ),
+            vec![
+                uid.into(),
+                p.request_id.clone().into(),
+                p.kind.clone().into(),
+                p.category.clone().into(),
+                p.subject.clone().into(),
+            ],
+        ))
+        .one(&tx)
+        .await?
+    };
     let created = row.is_some();
-    let case = match row {
+    let case = match row.or(existing) {
         Some(case) => case,
         None => Case::find_by_statement(sql(
             format!("SELECT {FIELDS} FROM support_case WHERE owner_id=$1 AND opening_id=$2"),

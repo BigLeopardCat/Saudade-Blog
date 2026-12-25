@@ -678,7 +678,18 @@ pub async fn apply_quota(
         }
         .insert(db)
         .await
-        .map_err(|e| envelope::db_err("v1_me_quota_insert", &e))?;
+        .map_err(|e| {
+            let msg = e.to_string();
+            if msg.contains("23505") || msg.contains("idx_quota_request_one_pending_per_user") {
+                envelope::err(
+                    StatusCode::CONFLICT,
+                    "quota_request_pending",
+                    "你已经有一份待处理的额度重置申请了",
+                )
+            } else {
+                envelope::db_err("v1_me_quota_insert", &e)
+            }
+        })?;
         super::domain_events::record(
             db,
             super::domain_events::EV_QUOTA_REQUEST_CREATED,

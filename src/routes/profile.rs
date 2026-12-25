@@ -212,6 +212,15 @@ pub async fn upload_avatar(
         Ok(uid) => uid,
         Err(e) => return Json(ApiResponse::error(e.message())),
     };
+    static AVATAR_LIMITER: std::sync::OnceLock<crate::rate_limiter::LoginRateLimiter> =
+        std::sync::OnceLock::new();
+    if AVATAR_LIMITER
+        .get_or_init(|| crate::rate_limiter::LoginRateLimiter::new(5, 600, 300))
+        .hit("avatar", &uid.to_string())
+        .is_err()
+    {
+        return Json(ApiResponse::error("头像更换过于频繁，请稍后再试"));
+    }
     let Ok(Some(field)) = multipart.next_field().await else {
         return Json(ApiResponse::error("没有收到文件"));
     };
@@ -747,6 +756,26 @@ pub async fn save_draft(
         Ok(uid) => uid,
         Err(e) => return Json(ApiResponse::error(e.message())),
     };
+    static DRAFT_LIMITER: std::sync::OnceLock<crate::rate_limiter::LoginRateLimiter> =
+        std::sync::OnceLock::new();
+    if DRAFT_LIMITER
+        .get_or_init(|| crate::rate_limiter::LoginRateLimiter::new(30, 60, 60))
+        .hit("draft", &uid.to_string())
+        .is_err()
+    {
+        return Json(ApiResponse::error("草稿保存过于频繁，请稍后再试"));
+    }
+    if payload.id.is_none() {
+        if let Ok(existing_count) = user_message_draft::Entity::find()
+            .filter(user_message_draft::Column::UserId.eq(uid))
+            .count(&state.db)
+            .await
+        {
+            if existing_count >= 100 {
+                return Json(ApiResponse::error("草稿数量已达上限（最多 100 条），请先清理旧草稿"));
+            }
+        }
+    }
     if payload.content.chars().count() > MESSAGE_MAX_CHARS {
         return Json(ApiResponse::error("内容过长（最多 500 字）"));
     }

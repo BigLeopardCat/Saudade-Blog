@@ -157,6 +157,10 @@ pub async fn apply_quota_reset(
             ))
         }
         Err(e) => {
+            let msg = e.to_string();
+            if msg.contains("23505") || msg.contains("idx_quota_request_one_pending_per_user") {
+                return Json(ApiResponse::error("你已经有一份待处理的申请了"));
+            }
             tracing::error!("[额度] 提交申请失败 uid={}: {}", uid, e);
             Json(ApiResponse::error("提交失败，请稍后再试"))
         }

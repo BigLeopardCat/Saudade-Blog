@@ -135,7 +135,18 @@ pub async fn public_read_cache(req: Request, next: Next) -> Response {
 }
 
 pub async fn download_headers(req: Request, next: Next) -> Response {
-    let is_image = crate::utils::is_image_path(req.uri().path());
+    let req_path = req.uri().path();
+    // Private support screenshots must be fetched via the authenticated `/api/v1/me/support/attachments/{name}` route.
+    if req_path.starts_with("/support-feedback/")
+        || req_path == "/support-feedback"
+        || req_path.starts_with("/api/protect/download/support-feedback/")
+    {
+        return axum::response::IntoResponse::into_response((
+            StatusCode::FORBIDDEN,
+            "support attachments require authentication",
+        ));
+    }
+    let is_image = crate::utils::is_image_path(req_path);
     let mut resp = next.run(req).await;
     let status = resp.status();
     let headers = resp.headers_mut();

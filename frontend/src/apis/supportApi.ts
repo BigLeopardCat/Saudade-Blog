@@ -19,6 +19,8 @@ export interface Ticket {
     rating?: number | null;
     ratingComment?: string | null;
     ratedAt?: string | null;
+    escalationMode?: string | null;
+    supportsApproval?: boolean;
 }
 export interface Entry {
     id: number;

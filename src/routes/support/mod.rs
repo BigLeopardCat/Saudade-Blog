@@ -52,13 +52,41 @@ impl From<DbErr> for Failure {
 }
 type Result<T> = std::result::Result<T, Failure>;
 
-fn limit_write(uid: i32) -> Result<()> {
+pub(crate) fn limit_write(uid: i32) -> Result<()> {
     use crate::rate_limiter::LoginRateLimiter;
     use std::sync::LazyLock;
     static WRITES: LazyLock<LoginRateLimiter> = LazyLock::new(|| LoginRateLimiter::new(30, 60, 60));
     WRITES
         .hit("support", &uid.to_string())
         .map_err(|_| Failure(StatusCode::TOO_MANY_REQUESTS, "操作过于频繁，请稍后再试"))
+}
+
+pub(crate) fn limit_open(uid: i32) -> Result<()> {
+    use crate::rate_limiter::LoginRateLimiter;
+    use std::sync::LazyLock;
+    static OPENS: LazyLock<LoginRateLimiter> = LazyLock::new(|| LoginRateLimiter::new(5, 60, 60));
+    OPENS
+        .hit("support-open", &uid.to_string())
+        .map_err(|_| Failure(StatusCode::TOO_MANY_REQUESTS, "提交工单过于频繁，请稍后再试"))
+}
+
+/// Verify the caller is not muted and return whether they have staff console privileges.
+pub(crate) async fn ensure_not_muted(
+    db: &sea_orm::DatabaseConnection,
+    uid: i32,
+) -> Result<bool> {
+    use sea_orm::EntityTrait;
+    let Some(u) = crate::entity::user::Entity::find_by_id(uid).one(db).await? else {
+        return Err(Failure(StatusCode::UNAUTHORIZED, "账号不存在，请重新登录"));
+    };
+    let is_staff = crate::authz::can_access_console(&u.role);
+    if !is_staff && crate::authz::is_muted(u.muted_until, chrono::Local::now().naive_local()) {
+        return Err(Failure(
+            StatusCode::FORBIDDEN,
+            "当前账号处于禁言状态，暂不可提交工单或上传附件",
+        ));
+    }
+    Ok(is_staff)
 }
 
 fn missing() -> Failure {
@@ -254,11 +282,17 @@ pub(crate) const TOPICS: &[Topic] = &[
         keywords: &["登录", "账号", "注册", "收藏", "通知", "login", "account"],
     },
 ];
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct TopicItem {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
+    #[serde(default = "default_true")]
+    pub approvable: bool,
     pub question: String,
     pub answer: String,
     #[serde(default)]
@@ -273,6 +307,7 @@ fn builtin_topics() -> Vec<TopicItem> {
         .map(|t| TopicItem {
             id: t.id.to_owned(),
             category: None,
+            approvable: false,
             question: t.question.to_owned(),
             answer: t.answer.to_owned(),
             href: t.href.to_owned(),
@@ -330,6 +365,7 @@ fn parse_extension_topics(raw: &str, seen_ids: &mut std::collections::HashSet<St
             .collect();
         out.push(TopicItem {
             id,
+            approvable: category.is_some() && item.approvable,
             category,
             question,
             answer,
@@ -400,6 +436,33 @@ pub(crate) async fn load_topics() -> Vec<TopicItem> {
     merged
 }
 
+pub(crate) async fn approvable_categories() -> std::collections::HashSet<String> {
+    load_topics()
+        .await
+        .into_iter()
+        .filter(|t| t.approvable)
+        .filter_map(|t| t.category)
+        .collect()
+}
+
+pub(crate) fn case_supports_approval(
+    case: &Case,
+    approvable_cats: &std::collections::HashSet<String>,
+) -> bool {
+    case.escalation_mode == "async_chat"
+        || case
+            .category
+            .as_deref()
+            .is_some_and(|cat| approvable_cats.contains(cat))
+}
+
+pub(crate) fn annotate_case(
+    case: &mut Case,
+    approvable_cats: &std::collections::HashSet<String>,
+) {
+    case.supports_approval = case_supports_approval(case, approvable_cats);
+}
+
 async fn topics() -> Json<ApiResponse<Vec<TopicItem>>> {
     Json(ApiResponse::success(load_topics().await))
 }
@@ -417,9 +480,12 @@ async fn list(
     {
         return Err(bad("客服状态无效"));
     }
-    Ok(Json(ApiResponse::success(
-        store::list(&s.db, uid, desk, w).await?,
-    )))
+    let mut page = store::list(&s.db, uid, desk, w).await?;
+    let cats = approvable_categories().await;
+    for item in &mut page.items {
+        annotate_case(item, &cats);
+    }
+    Ok(Json(ApiResponse::success(page)))
 }
 
 async fn detail(
@@ -430,9 +496,10 @@ async fn detail(
     Query(w): Query<Window>,
 ) -> Result<Json<ApiResponse<Details>>> {
     let uid = user(&s, &h).await?;
-    Ok(Json(ApiResponse::success(
-        store::detail(&s.db, uid, desk, id, w.before).await?,
-    )))
+    let mut details = store::detail(&s.db, uid, desk, id, w.before).await?;
+    let cats = approvable_categories().await;
+    annotate_case(&mut details.case, &cats);
+    Ok(Json(ApiResponse::success(details)))
 }
 
 async fn open(
@@ -441,7 +508,11 @@ async fn open(
     Json(mut p): Json<Opening>,
 ) -> Result<Json<ApiResponse<Case>>> {
     let uid = user(&s, &h).await?;
+    let is_staff = ensure_not_muted(&s.db, uid).await?;
     limit_write(uid)?;
+    if !is_staff {
+        limit_open(uid)?;
+    }
     if !matches!(p.kind.as_str(), "question" | "ticket") {
         return Err(bad("请选择咨询或工单"));
     }
@@ -449,9 +520,10 @@ async fn open(
     p.body = bounded(&p.body, 4000, "问题描述须为 1 至 4000 字")?;
     p.category = normalize_category(p.category.as_deref())?;
     p.request_id = key(&p.request_id)?;
-    Ok(Json(ApiResponse::success(
-        store::open(&s.db, uid, p).await?,
-    )))
+    let mut case = store::open(&s.db, uid, p, !is_staff).await?;
+    let cats = approvable_categories().await;
+    annotate_case(&mut case, &cats);
+    Ok(Json(ApiResponse::success(case)))
 }
 
 async fn change(
@@ -494,6 +566,11 @@ async fn change(
             }
         }
         "approve" | "reject" if desk.staff() && p.rating.is_none() => {
+            let current = store::detail(&s.db, uid, desk, id, None).await?;
+            let cats = approvable_categories().await;
+            if !case_supports_approval(&current.case, &cats) {
+                return Err(bad("普通工单无需审核，请直接回复或标记已解决"));
+            }
             let trimmed = p.body.trim();
             if trimmed.chars().count() > 3900 || trimmed.contains('\0') {
                 return Err(bad("审核备注须在 3900 字以内"));
@@ -528,7 +605,9 @@ async fn change(
         }
         _ => return Err(bad("客服操作无效")),
     }
-    let updated = store::change(&s.db, uid, desk, id, p).await?;
+    let mut updated = store::change(&s.db, uid, desk, id, p).await?;
+    let cats = approvable_categories().await;
+    annotate_case(&mut updated, &cats);
     if desk.staff() {
         if let Some(ev_type) = outbox_event {
             crate::routes::v1::domain_events::record(

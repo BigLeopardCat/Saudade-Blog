@@ -1,9 +1,10 @@
 //! Unified `/api/v1/{public,me,admin}/support/*` endpoints for chat-native support tickets & 5-star ratings.
 
 use axum::{
+    body::Body,
     extract::{DefaultBodyLimit, Multipart, Path, Query, State},
-    http::{HeaderMap, StatusCode},
-    response::Response,
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
     Json,
 };
 use governor::{Quota, RateLimiter};
@@ -83,7 +84,7 @@ pub struct SupportActionBody {
 }
 
 const SUPPORT_ATTACHMENT_MAX_BYTES: usize = 3 * 1024 * 1024;
-const SUPPORT_ATTACHMENT_URL_PREFIX: &str = "/api/protect/download/support-feedback/";
+const SUPPORT_ATTACHMENT_URL_PREFIX: &str = "/api/v1/me/support/attachments/";
 
 #[derive(Serialize)]
 pub struct SupportAttachmentDto {
@@ -94,6 +95,126 @@ pub struct SupportAttachmentDto {
 
 pub fn attachment_body_limit() -> DefaultBodyLimit {
     DefaultBodyLimit::max(4 * 1024 * 1024)
+}
+
+fn limit_attachment_upload(uid: i32, is_staff: bool) -> Result<(), Response> {
+    use crate::rate_limiter::LoginRateLimiter;
+    if is_staff {
+        return Ok(());
+    }
+    static BURST: LazyLock<LoginRateLimiter> =
+        LazyLock::new(|| LoginRateLimiter::new(5, 60, 60));
+    static DAILY: LazyLock<LoginRateLimiter> =
+        LazyLock::new(|| LoginRateLimiter::new(20, 86_400, 3_600));
+    let key = uid.to_string();
+    if BURST.hit("support-att-burst", &key).is_err() {
+        return Err(envelope::err(
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate_limited",
+            "截图上传过于频繁，请稍后再试",
+        ));
+    }
+    if DAILY.hit("support-att-day", &key).is_err() {
+        return Err(envelope::err(
+            StatusCode::TOO_MANY_REQUESTS,
+            "attachment_daily_limit",
+            "24 小时内截图上传次数已达上限（20 张），请稍后再试",
+        ));
+    }
+    Ok(())
+}
+
+/// Strictly parse `<owner_uid>_<32-hex>.<allowed_ext>` with zero path traversal surface.
+fn parse_attachment_filename(name: &str) -> Option<(i32, &'static str)> {
+    if name.is_empty()
+        || name.len() > 64
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains("..")
+    {
+        return None;
+    }
+    let (stem, raw_ext) = name.rsplit_once('.')?;
+    let ext = match raw_ext.to_ascii_lowercase().as_str() {
+        "png" => "png",
+        "jpg" => "jpg",
+        "jpeg" => "jpeg",
+        "webp" => "webp",
+        "gif" => "gif",
+        _ => return None,
+    };
+    if !image_ext_allowed(ext) {
+        return None;
+    }
+    let (uid_str, uuid_hex) = stem.split_once('_')?;
+    if uid_str.is_empty() || uid_str.len() > 10 || !uid_str.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let owner_uid: i32 = uid_str.parse().ok().filter(|&id| id > 0)?;
+    if uuid_hex.len() != 32 || !uuid_hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some((owner_uid, ext))
+}
+
+fn attachment_content_type(ext: &str) -> &'static str {
+    match ext {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        _ => "application/octet-stream",
+    }
+}
+
+/// `GET /api/v1/me/support/attachments/{name}`
+///
+/// Authenticated download for private support screenshots (uploader or staff only).
+pub async fn get_my_attachment(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    let Some((owner_uid, ext)) = parse_attachment_filename(&name) else {
+        return envelope::err(StatusCode::NOT_FOUND, "attachment_not_found", "截图不存在");
+    };
+    if actor.id != owner_uid && !crate::authz::can_access_console(&actor.role) {
+        return envelope::err(StatusCode::FORBIDDEN, "forbidden", "无权查看该工单截图");
+    }
+    let path = upload_dir().join("support-feedback").join(&name);
+    let bytes = match tokio::fs::read(&path).await {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return envelope::err(StatusCode::NOT_FOUND, "attachment_not_found", "截图不存在");
+        }
+        Err(e) => {
+            tracing::warn!("[support.attachment] read disk failed name={}: {}", name, e);
+            return envelope::err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "storage_unavailable",
+                "读取截图失败，请稍后重试",
+            );
+        }
+    };
+    let mut resp = Response::new(Body::from(bytes));
+    let hdrs = resp.headers_mut();
+    hdrs.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static(attachment_content_type(ext)),
+    );
+    hdrs.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, max-age=86400"),
+    );
+    hdrs.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    resp.into_response()
 }
 
 /// `POST /api/v1/me/support/attachments`
@@ -110,6 +231,13 @@ pub async fn upload_my_attachment(
         Ok(a) => a,
         Err(resp) => return *resp,
     };
+    let is_staff = match support::ensure_not_muted(&state.db, actor.id).await {
+        Ok(s) => s,
+        Err(err) => return map_failure(err),
+    };
+    if let Err(resp) = limit_attachment_upload(actor.id, is_staff) {
+        return resp;
+    }
     let Ok(Some(field)) = multipart.next_field().await else {
         return envelope::err(StatusCode::BAD_REQUEST, "missing_file", "没有收到截图文件");
     };
@@ -274,7 +402,13 @@ async fn list_cases_for(
     )
     .await
     {
-        Ok(page) => envelope::ok(page),
+        Ok(mut page) => {
+            let cats = support::approvable_categories().await;
+            for item in &mut page.items {
+                support::annotate_case(item, &cats);
+            }
+            envelope::ok(page)
+        }
         Err(err) => map_failure(err),
     }
 }
@@ -294,7 +428,11 @@ pub async fn get_my_case(
         return envelope::err(StatusCode::BAD_REQUEST, "invalid_case_id", "工单编号无效");
     }
     match store::detail(&state.db, actor.id, Desk::Customer, id, query.before).await {
-        Ok(details) => envelope::ok(details),
+        Ok(mut details) => {
+            let cats = support::approvable_categories().await;
+            support::annotate_case(&mut details.case, &cats);
+            envelope::ok(details)
+        }
         Err(err) => map_failure(err),
     }
 }
@@ -314,7 +452,11 @@ pub async fn get_admin_case(
         return envelope::err(StatusCode::BAD_REQUEST, "invalid_case_id", "工单编号无效");
     }
     match store::detail(&state.db, actor.id, Desk::Staff, id, query.before).await {
-        Ok(details) => envelope::ok(details),
+        Ok(mut details) => {
+            let cats = support::approvable_categories().await;
+            support::annotate_case(&mut details.case, &cats);
+            envelope::ok(details)
+        }
         Err(err) => map_failure(err),
     }
 }
@@ -329,6 +471,15 @@ pub async fn open_my_case(
         Ok(a) => a,
         Err(resp) => return *resp,
     };
+    let is_staff = match support::ensure_not_muted(&state.db, actor.id).await {
+        Ok(s) => s,
+        Err(err) => return map_failure(err),
+    };
+    if !is_staff {
+        if let Err(err) = support::limit_open(actor.id) {
+            return map_failure(err);
+        }
+    }
     let key = match parse_key(&headers) {
         Ok(k) => k,
         Err(resp) => return *resp,
@@ -356,7 +507,7 @@ pub async fn open_my_case(
         if body.resolved.unwrap_or(false) || rating.is_some() {
             let trace_hint = extract_trace_id_from_text(&content);
             let score_comment = rating_comment.clone().unwrap_or_else(|| subject.clone());
-            let case = store::open_resolved(
+            let mut case = store::open_resolved(
                 &state_op.db,
                 actor.id,
                 category,
@@ -368,6 +519,8 @@ pub async fn open_my_case(
             )
             .await
             .map_err(map_failure)?;
+            let cats = support::approvable_categories().await;
+            support::annotate_case(&mut case, &cats);
             if let (Some(tid), Some(score)) = (trace_hint, rating) {
                 emit_observability_score(
                     tid,
@@ -395,7 +548,7 @@ pub async fn open_my_case(
         }
         let trace_hint = extract_trace_id_from_text(&content);
         let feedback_subject = subject.clone();
-        let case = store::open(
+        let mut case = store::open(
             &state_op.db,
             actor.id,
             Opening {
@@ -405,9 +558,12 @@ pub async fn open_my_case(
                 body: content,
                 request_id,
             },
+            !is_staff,
         )
         .await
         .map_err(map_failure)?;
+        let cats = support::approvable_categories().await;
+        support::annotate_case(&mut case, &cats);
         if let Some(tid) = trace_hint {
             emit_observability_score(tid, "error_feedback", 0.0, feedback_subject, "support_ticket");
         }
@@ -440,6 +596,12 @@ pub async fn my_case_action(
         Ok(a) => a,
         Err(resp) => return *resp,
     };
+    if let Err(err) = support::ensure_not_muted(&state.db, actor.id).await {
+        return map_failure(err);
+    }
+    if let Err(err) = support::limit_write(actor.id) {
+        return map_failure(err);
+    }
     if id <= 0 {
         return envelope::err(StatusCode::BAD_REQUEST, "invalid_case_id", "工单编号无效");
     }
@@ -592,7 +754,17 @@ async fn apply_case_action(
     let current = store::detail(&state.db, uid, desk, id, None)
         .await
         .map_err(map_failure)?;
-    let updated = store::change(
+    let approvable_cats = support::approvable_categories().await;
+    if matches!(action.as_str(), "approve" | "reject")
+        && !support::case_supports_approval(&current.case, &approvable_cats)
+    {
+        return Err(envelope::err(
+            StatusCode::BAD_REQUEST,
+            "approval_not_supported",
+            "普通工单无需审核，请直接回复或标记已解决",
+        ));
+    }
+    let mut updated = store::change(
         &state.db,
         uid,
         desk,
@@ -608,6 +780,7 @@ async fn apply_case_action(
     )
     .await
     .map_err(map_failure)?;
+    support::annotate_case(&mut updated, &approvable_cats);
 
     if !desk.staff() {
         if let Some(score) = rating {
@@ -844,6 +1017,9 @@ pub async fn create_my_escalation(
             "escalation_forbidden",
             "当前账号权限不支持发起实时运营协作申请",
         );
+    }
+    if let Err(err) = support::ensure_not_muted(&state.db, actor.id).await {
+        return map_failure(err);
     }
     if body.conversation_id <= 0 {
         return envelope::err(
@@ -1133,5 +1309,47 @@ mod tests {
         assert!(limiter.check().is_ok());
         assert!(limiter.check().is_ok());
         assert!(limiter.check().is_err());
+    }
+
+    #[test]
+    fn parses_support_attachment_filenames_strictly() {
+        let valid = "42_0123456789abcdef0123456789abcdef.png";
+        assert_eq!(parse_attachment_filename(valid), Some((42, "png")));
+        assert_eq!(
+            parse_attachment_filename("7_abcdef0123456789abcdef0123456789.WEBP"),
+            Some((7, "webp"))
+        );
+        assert_eq!(parse_attachment_filename("../42_0123456789abcdef0123456789abcdef.png"), None);
+        assert_eq!(parse_attachment_filename("42_short.png"), None);
+        assert_eq!(parse_attachment_filename("0_0123456789abcdef0123456789abcdef.png"), None);
+        assert_eq!(parse_attachment_filename("42_0123456789abcdef0123456789abcdef.svg"), None);
+    }
+
+    #[test]
+    fn approval_support_applies_only_to_business_apps_or_async_escalations() {
+        let ext = std::collections::HashSet::from(["remote_access".to_owned()]);
+        let make = |category: Option<&str>, mode: &str| store::Case {
+            id: 1,
+            owner_id: 2,
+            kind: "ticket".to_owned(),
+            category: category.map(str::to_owned),
+            subject: "test".to_owned(),
+            status: "waiting_staff".to_owned(),
+            version: 1,
+            updated_at: chrono::Utc::now(),
+            rating: None,
+            rating_comment: None,
+            rated_at: None,
+            conversation_id: None,
+            source_trace_id: None,
+            escalation_mode: mode.to_owned(),
+            expires_at: None,
+            context_injected_at: None,
+            supports_approval: false,
+        };
+        assert!(!support::case_supports_approval(&make(None, "manual"), &ext));
+        assert!(!support::case_supports_approval(&make(Some("bug_report"), "manual"), &ext));
+        assert!(support::case_supports_approval(&make(Some("remote_access"), "manual"), &ext));
+        assert!(support::case_supports_approval(&make(Some("bug_report"), "async_chat"), &ext));
     }
 }

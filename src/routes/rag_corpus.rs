@@ -3,8 +3,8 @@
 use super::{notes::public_condition, AppState};
 use crate::{entity::note, utils::ApiResponse};
 use axum::{
-    extract::{Query, State},
-    http::StatusCode,
+    extract::{ConnectInfo, Extension, Query, State},
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
@@ -198,8 +198,23 @@ async fn page(
 }
 pub async fn export(
     State(state): State<Arc<AppState>>,
+    peer: Option<Extension<ConnectInfo<std::net::SocketAddr>>>,
+    headers: HeaderMap,
     Query(query): Query<CorpusQuery>,
 ) -> Response {
+    static CORPUS_LIMITER: std::sync::OnceLock<crate::rate_limiter::LoginRateLimiter> =
+        std::sync::OnceLock::new();
+    let ip = crate::routes::auth::client_ip_from_connect(
+        peer.map(|Extension(ConnectInfo(addr))| addr),
+        &headers,
+    );
+    if CORPUS_LIMITER
+        .get_or_init(|| crate::rate_limiter::LoginRateLimiter::new(30, 60, 60))
+        .hit("rag-corpus", &ip)
+        .is_err()
+    {
+        return error(StatusCode::TOO_MANY_REQUESTS, "语料导出请求过于频繁，请稍后再试");
+    }
     let after = query.after.unwrap_or(0);
     let limit = query.limit.unwrap_or(50);
     let valid_revision = query
@@ -258,6 +273,8 @@ mod tests {
         let db = MockDatabase::new(DatabaseBackend::Postgres).into_connection();
         let response = export(
             State(state(db)),
+            None,
+            HeaderMap::new(),
             Query(CorpusQuery {
                 after: Some(1),
                 ..Default::default()
@@ -271,7 +288,13 @@ mod tests {
         let db = MockDatabase::new(DatabaseBackend::Postgres)
             .append_query_errors([DbErr::Custom("unavailable fixture".into())])
             .into_connection();
-        let response = export(State(state(db)), Query(CorpusQuery::default())).await;
+        let response = export(
+            State(state(db)),
+            None,
+            HeaderMap::new(),
+            Query(CorpusQuery::default()),
+        )
+        .await;
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
     #[test]
