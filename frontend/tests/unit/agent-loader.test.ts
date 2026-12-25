@@ -7,9 +7,12 @@ describe('agent script loading', () => {
         const first = loadAgent();
         expect(loadAgent()).toBe(first);
         expect(document.head.querySelectorAll('script')).toHaveLength(1);
-        const entry = new URL(document.head.querySelector('script')!.src);
+        const scriptEl = document.head.querySelector('script')!;
+        const entry = new URL(scriptEl.src);
         expect(entry.pathname).toBe('/live2d-widgets/boot.js');
         expect(entry.searchParams.get('v')).toBe(widgetLock.sha);
+        expect(scriptEl.integrity).toBe(widgetLock.bootIntegrity);
+        expect(scriptEl.crossOrigin).toBe('anonymous');
         expect((window as Window & {__agentChatInjected?: boolean}).__agentChatInjected).toBeUndefined();
         document.head.querySelector('script')!.dispatchEvent(new Event('load'));
         await first;

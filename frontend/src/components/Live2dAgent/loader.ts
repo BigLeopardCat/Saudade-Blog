@@ -13,6 +13,10 @@ export function loadAgent(): Promise<void> {
                 await new Promise<void>((resolve, reject) => {
                     const script = document.createElement('script');
                     script.src = `/live2d-widgets/boot.js?v=${widgetLock.sha}`;
+                    if (widgetLock.bootIntegrity) {
+                        script.integrity = widgetLock.bootIntegrity;
+                        script.crossOrigin = 'anonymous';
+                    }
                     script.async = true;
                     const fail = () => {
                         window.clearTimeout(timer);

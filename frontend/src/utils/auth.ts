@@ -41,8 +41,9 @@ export function getUidFromToken(token?: string | null): number | null {
 
 /** 前端后台入口判断；真实权限由服务端当前账号状态核对。 */
 export function isAdminToken(token?: string | null): boolean {
-    const role = getRoleFromToken(token)
-    return role === 'admin' || role === 'superadmin'
+    const claims = getTokenClaims(token)
+    if (!claims || (claims.role !== 'admin' && claims.role !== 'superadmin')) return false
+    return typeof claims.exp === 'number' && Number.isFinite(claims.exp) && claims.exp * 1000 > Date.now()
 }
 
 /** 角色显示名，与服务端 KNOWN_ROLES 的取值一致。 */

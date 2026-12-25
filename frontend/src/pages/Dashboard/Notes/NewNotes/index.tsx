@@ -3,6 +3,7 @@ import ArticleCollaboration from '../../../../components/ArticleCollaboration';
 import './index.sass'
 import {
     Alert, Button,
+    Image,
     Input,
     Form,
     Modal,
@@ -384,6 +385,9 @@ const NewNotes = () => {
         }
     };
 
+    const [previewOpen, setPreviewOpen] = useState(false);
+    const [previewImage, setPreviewImage] = useState('');
+
     const handlePreview = async (file: UploadFile) => {
         let src = file.url as string;
         if (!src) {
@@ -393,10 +397,8 @@ const NewNotes = () => {
                 reader.onload = () => resolve(reader.result as string);
             });
         }
-        const image = new Image();
-        image.src = src;
-        const imgWindow = window.open(src);
-        imgWindow?.document.body?.appendChild(image.cloneNode() as HTMLImageElement);
+        setPreviewImage(src);
+        setPreviewOpen(true);
     };
     const handleCancel = () => {
         setOpen(false);
@@ -731,6 +733,15 @@ const NewNotes = () => {
                     setCropDirty(d => ({carousel: d.carousel || r.dirty.carousel, card: d.card || r.dirty.card}));
                     setCropOpen(false);
                 }}
+            />
+            <Image
+                wrapperStyle={{ display: 'none' }}
+                preview={{
+                    visible: previewOpen,
+                    onVisibleChange: (visible) => setPreviewOpen(visible),
+                    afterOpenChange: (visible) => { if (!visible) setPreviewImage(''); },
+                }}
+                src={previewImage || undefined}
             />
         </div>
     </>

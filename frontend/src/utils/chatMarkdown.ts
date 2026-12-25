@@ -13,10 +13,9 @@
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkRehype from 'remark-rehype'
-import rehypeRaw from 'rehype-raw'
 import rehypeSanitize from 'rehype-sanitize'
 import rehypeStringify from 'rehype-stringify'
-import { defaultSchema } from 'hast-util-sanitize'
+import { defaultSchema, type Schema } from 'hast-util-sanitize'
 import gfm from 'remark-gfm'
 import breaks from 'remark-breaks'
 import gemoji from 'remark-gemoji'
@@ -26,13 +25,32 @@ import { remarkStickers } from './stickers'
 import { remarkMathElements } from './remarkMathElements'
 import { remarkAutolinkBoundary } from './remarkAutolinkBoundary'
 
-// 与 bytemd Viewer 相同：克隆默认 schema 并允许 className（供高亮等插件使用）
-const schema = JSON.parse(JSON.stringify(defaultSchema)) as { attributes: Record<string, string[]> }
-schema.attributes['*'].push('className')
+// 仅按元素白名单放行必要的 code/math/sticker 类名，不开放全局 className 通配符
+const schema: Schema = {
+  ...defaultSchema,
+  attributes: {
+    ...defaultSchema.attributes,
+    code: [
+      ...(defaultSchema.attributes?.code ?? []),
+      ['className', /^language-[\w+#.-]+$/],
+    ],
+    div: [
+      ...(defaultSchema.attributes?.div ?? []),
+      ['className', 'math', 'math-display'],
+    ],
+    span: [
+      ...(defaultSchema.attributes?.span ?? []),
+      ['className', 'math', 'math-inline'],
+    ],
+    img: [
+      ...(defaultSchema.attributes?.img ?? []),
+      ['className', 'sticker'],
+    ],
+  },
+}
 
-// 渲染管线（gfm 删除线/表格/任务列表、breaks 硬换行、gemoji 表情、内置表情包 :名字:、math 公式、raw HTML 白名单过滤）
-// 直接使用 unified 11 的插件，避免把 Bytemd 自有的旧 Processor/VFile 类型跨代拼接。
-// 文章编辑器仍由 Bytemd 管理依赖；两条管线通过渲染行为测试核对，而非强制覆盖传递依赖。
+// 渲染管线（gfm 删除线/表格/任务列表、breaks 硬换行、gemoji 表情、内置表情包 :名字:、math 公式）
+// 评论与对话场景关闭 allowDangerousHtml，避免解析原始 HTML。
 const processor = unified()
   .use(remarkParse)
   // 中文范围 “30~50”“10~15” 不应被单波浪线识别为删除线。
@@ -43,8 +61,7 @@ const processor = unified()
   .use(math)
   .use(remarkMathElements)
   .use(remarkStickers)
-  .use(remarkRehype, { allowDangerousHtml: true })
-  .use(rehypeRaw)
+  .use(remarkRehype, { allowDangerousHtml: false })
   .use(rehypeSanitize, schema)
   .use(rehypeStringify)
 

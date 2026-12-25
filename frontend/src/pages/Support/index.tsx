@@ -1,5 +1,6 @@
 import {Fragment, useEffect, useState, type FormEvent, type ReactNode} from 'react';
 import {Link} from 'react-router-dom';
+import SeoHelmet from '../../components/SeoHelmet';
 import {t, useLocale} from '../../i18n';
 import {useAuthToken} from '../../utils/useAuthToken';
 import {useRead, useWrite, type Action, type CaseKind, type Detail, type Entry, type Page, type Status, type Ticket, type Topic} from './api';
@@ -547,6 +548,13 @@ export default function Support({staff = false}: {staff?: boolean}) {
     const [draftPreset, setDraftPreset] = useState<DraftPreset | null>(null);
     return (
         <main className={'support-center' + (staff ? ' support-admin' : '')}>
+            <SeoHelmet
+                title={t(staff ? '帮助与支持 · 后台工单工作台' : '帮助与支持')}
+                description={t(staff
+                    ? '集中处理访客咨询、扩展业务审批与服务满意度跟进。'
+                    : '常见问题自助指南、常用工具下载与私有工单协助中心。')}
+                noindex={staff}
+            />
             <header className="support-hero">
                 <h1>{t(staff ? '帮助与支持 · 后台工单工作台' : '帮助与支持')}</h1>
                 <p className="support-hero-desc">

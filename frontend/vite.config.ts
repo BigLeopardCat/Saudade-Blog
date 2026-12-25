@@ -64,7 +64,6 @@ const siteIdentity = (): Plugin => ({
 
 export default defineConfig(() => ({
     base: '/',
-    mode: 'production',
     plugins: [
         react(),
         siteIdentity(),

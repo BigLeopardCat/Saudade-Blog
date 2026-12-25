@@ -1,5 +1,6 @@
 /** Shared palette and native diagram sizing for article and chat rendering. */
 export const MERMAID_CONFIG = {
+  securityLevel: 'strict',
   // `base` 是"所有取值都从 themeVariables 来"的那套主题；`default` 只把它当补丁，
   // 缺键会悄悄落回上面那张表里的古早值。
   theme: 'base',

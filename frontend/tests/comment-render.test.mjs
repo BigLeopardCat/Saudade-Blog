@@ -113,22 +113,11 @@ console.log('渲染管线 —— 危险输入被剥掉：');
     ok(!/<img/.test(s), '清单外的 :名字: 不转换', s);
 }
 
-console.log('\n回退路径 —— 渲染失败时降级成纯文本：');
+console.log('\n深层原始 HTML 与回退转义：');
 {
     const deep = '<div>'.repeat(6000) + '<img src=x onerror="alert(1)">' + '</div>'.repeat(6000);
-    let threw = false;
-    const origError = console.error;
-    console.error = (...a) => { if (String(a[0]).includes('render failed')) threw = true; };
     const s = renderBlogMarkdown(deep);
-    console.error = origError;
-    ok(threw, '该输入确实让管线抛异常（这条不绿 ⇒ 下面两条测的不是回退路径）',
-        { len: deep.length });
-    // 判据是"一个 `<` 都没有"，**不是**"不含 onerror 这个字符串"：回退产物是纯文本，
-    // 里面那些字母（onerror=…）原样躺着是正确的——它们只是字，不是属性。转义函数
-    // 把每个 `<` 都变成 `&lt;`，所以产物里只要还剩一个 `<` 就说明这段文本会被当标签解析
-    ok(!s.includes('<'), '回退产物里一个 `<` 都没有（标签全变成了 &lt;）', s.slice(0, 70));
-    ok(s.includes('&lt;div&gt;'), '原文还在，只是被转义（降级成纯文本，不是丢内容）',
-        s.slice(0, 70));
+    ok(!s.includes('<') && !/onerror/i.test(s), '关闭 allowDangerousHtml 后深层原始 HTML 安全剔除且不触发异常', s.slice(0, 70));
 }
 {
     // 回退路径的转义函数本身：五个字符都得转（`'` 与 `"` 少一个，落进属性语境就漏）
