@@ -6,6 +6,7 @@ import {loadAgent} from './loader';
 import {installWeatherContext, warmWeather} from './weather';
 import SupportMode from './SupportMode';
 import FishingGame from './FishingGame';
+import GuidedTour from './GuidedTour';
 
 const Live2dAgent: React.FC = () => {
   useReaderLayout();
@@ -18,6 +19,7 @@ const Live2dAgent: React.FC = () => {
     <>
       <SupportMode/>
       <FishingGame/>
+      <GuidedTour/>
     </>
   );
 };

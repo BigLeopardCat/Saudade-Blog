@@ -618,13 +618,28 @@ export default function Support({staff = false}: {staff?: boolean}) {
                     : '常见问题自助指南、常用工具下载与私有工单协助中心。')}
                 noindex={staff}
             />
-            <header className="support-hero">
+            <header className="support-hero" data-tour="support-hero">
                 <h1>{t(staff ? '帮助与支持 · 后台工单工作台' : '帮助与支持')}</h1>
                 <p className="support-hero-desc">
                     {t(staff
                         ? '集中处理访客咨询、扩展业务审批与服务满意度跟进。'
                         : '常见问题自助指南、常用工具下载与私有工单协助中心。')}
                 </p>
+                <div className="support-actions" style={{marginTop: 10}}>
+                    <button
+                        type="button"
+                        className="support-primary"
+                        onClick={() =>
+                            window.dispatchEvent(
+                                new CustomEvent('saudade-tour-start', {
+                                    detail: {tourId: staff ? 'onboarding-admin' : 'auto'},
+                                }),
+                            )
+                        }
+                    >
+                        {t(staff ? '启动后台互动导览' : '让泠月喵带我逛一遍')}
+                    </button>
+                </div>
             </header>
             {!staff && (
                 <Knowledge

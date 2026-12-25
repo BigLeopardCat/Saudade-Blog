@@ -220,7 +220,7 @@ const Dashboard = () => {
                             onMouseEnter={handleSidebarEnter}
                             onMouseLeave={handleSidebarLeave}
                         >
-                            <nav className={`shell ${!isExpanded ? 'close' : ''} ${hovered && !pinnedExpanded ? 'hover-expanded' : ''} ${isDarkMode ? 'dark' : '' } shell-nav`}>
+                            <nav data-tour="dashboard-sidebar" className={`shell ${!isExpanded ? 'close' : ''} ${hovered && !pinnedExpanded ? 'hover-expanded' : ''} ${isDarkMode ? 'dark' : '' } shell-nav`}>
                                 <header>
                                     <div className="image-text">
                         <span className="image">
@@ -265,6 +265,7 @@ const Dashboard = () => {
                                                 const fillSvg = NAV_FILL_SVG[item.icon];
                                                 return (
                                                 <li className={`nav-links ${activeIndex === item.index ? 'nav_select' : ''}`}
+                                                    data-tour={item.to ? `dashboard-nav-${item.to}` : 'dashboard-nav-home'}
                                                     onMouseEnter={() => prefetchDashboardRoute(item.to)}
                                                     onFocus={() => prefetchDashboardRoute(item.to)}
                                                     onClick={() => {

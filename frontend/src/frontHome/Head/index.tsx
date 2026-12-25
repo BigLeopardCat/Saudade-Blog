@@ -270,7 +270,7 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
                 <div className="webTitle" onClick={()=>navigate('/')}>
                     <h2><span className="firstTitle">{blogTitle}</span>Blog</h2>
                 </div>
-                <div className="headBar">
+                <div className="headBar" data-tour="nav-links">
                     <ul>
                         <li onClick={() => navigate('/')}><SceneIcon name="home"/>{tr("首页")}</li>
                         <li onClick={() => navigate('times')}><SceneIcon name="archive"/>{tr("归档")}</li>
@@ -292,16 +292,16 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
                         <li onClick={()=>navigate('talk')}><SceneIcon name="message"/>{tr("说说")}</li>
                         <li onClick={()=>navigate('guestbook')}><SceneIcon name="book"/>{tr("留言板")}</li>
                         <li onClick={()=>navigate('about')}><SceneIcon name="leaf"/>{tr("关于我")}</li>
-                        <li onClick={()=>navigate('/support')}><SceneIcon name="help"/>{tr("帮助与支持")}</li>
+                        <li data-tour="nav-support" onClick={()=>navigate('/support')}><SceneIcon name="help"/>{tr("帮助与支持")}</li>
                     </ul>
                 </div>
 
                 <div className="homeRight">
                     <LanguageSwitcher />
-                    <button type="button" className="sceneTool" aria-label={tr("搜索")} title={tr("搜索")} onClick={showModal}><SceneIcon name="search"/></button>
+                    <button type="button" className="sceneTool" data-tour="nav-search" aria-label={tr("搜索")} title={tr("搜索")} onClick={showModal}><SceneIcon name="search"/></button>
                     <ScenePicker dark={isDark} onOpenChange={setSceneOpen}/>
-                    <button type="button" className="sceneTool homeSwitch" aria-label={isDark ? tr("切换日间模式") : tr("切换夜间模式")} title={isDark ? tr("切换日间模式") : tr("切换夜间模式")} aria-pressed={isDark} onClick={handleModeSwitch}><SceneIcon name={isDark ? "sun" : "moon"}/></button>
-                    <div className={`homeLogo ${isHovered&&'BigAvatar'}`} onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}
+                    <button type="button" className="sceneTool homeSwitch" data-tour="nav-theme" aria-label={isDark ? tr("切换日间模式") : tr("切换夜间模式")} title={isDark ? tr("切换日间模式") : tr("切换夜间模式")} aria-pressed={isDark} onClick={handleModeSwitch}><SceneIcon name={isDark ? "sun" : "moon"}/></button>
+                    <div className={`homeLogo ${isHovered&&'BigAvatar'}`} data-tour="nav-avatar" onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}
                         onDoubleClick={admin ? openDashboard : undefined}>
                         {avatarWithDot(<Avatar src={viewerAvatar} size={40} />, 40)}
                         <div className="loginCard" style={{

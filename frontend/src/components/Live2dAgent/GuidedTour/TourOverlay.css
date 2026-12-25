@@ -1,0 +1,391 @@
+/* Interactive Spotlight Guided Tour & Unobtrusive What's-New Pill */
+.saudade-tour-root {
+    position: fixed;
+    inset: 0;
+    z-index: 1060;
+    pointer-events: auto;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+.saudade-tour-backdrop {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    display: block;
+}
+
+.saudade-tour-ring {
+    position: fixed;
+    border-radius: 14px;
+    border: 2.5px solid #f472b6;
+    box-shadow: 0 0 0 4px rgba(244, 114, 182, 0.25), 0 0 28px rgba(244, 114, 182, 0.45);
+    pointer-events: none;
+    transition: left 0.26s ease, top 0.26s ease, width 0.26s ease, height 0.26s ease;
+    animation: saudade-tour-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes saudade-tour-pulse {
+    0%, 100% { box-shadow: 0 0 0 4px rgba(244, 114, 182, 0.25), 0 0 24px rgba(244, 114, 182, 0.42); }
+    50% { box-shadow: 0 0 0 8px rgba(244, 114, 182, 0.12), 0 0 34px rgba(244, 114, 182, 0.62); }
+}
+
+.saudade-tour-card {
+    position: fixed;
+    width: min(352px, calc(100vw - 24px));
+    padding: 14px 16px 15px;
+    box-sizing: border-box;
+    border-radius: 18px;
+    background: rgba(255, 251, 253, 0.97);
+    border: 1.5px solid rgba(196, 112, 152, 0.36);
+    box-shadow: 0 18px 46px rgba(34, 18, 38, 0.32);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: #422b3e;
+    transition: left 0.24s ease, top 0.24s ease;
+    animation: saudade-tour-card-in 0.22s cubic-bezier(0.22, 1.28, 0.36, 1);
+}
+
+.saudade-tour-card.is-center {
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+}
+
+.saudade-tour-card.is-mobile {
+    left: 50%;
+    bottom: 16px;
+    transform: translateX(-50%);
+    width: calc(100vw - 24px);
+}
+
+.saudade-tour-root.is-dark .saudade-tour-card {
+    background: rgba(28, 24, 42, 0.97);
+    border-color: rgba(232, 168, 204, 0.38);
+    color: #f6eaf4;
+    box-shadow: 0 20px 52px rgba(0, 0, 0, 0.56);
+}
+
+@keyframes saudade-tour-card-in {
+    from { opacity: 0; transform: translateY(8px) scale(0.96); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.saudade-tour-card.is-center {
+    animation: none;
+}
+
+.saudade-tour-card.is-mobile {
+    animation: none;
+}
+
+.saudade-tour-switcher {
+    display: flex;
+    gap: 5px;
+    margin-bottom: 11px;
+    flex-wrap: wrap;
+}
+
+.saudade-tour-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 25px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(166, 78, 112, 0.24);
+    background: rgba(255, 255, 255, 0.72);
+    color: #6b4e66;
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.saudade-tour-tab.is-active {
+    background: linear-gradient(135deg, #c2557d, #9a4570);
+    border-color: transparent;
+    color: #fff;
+}
+
+.saudade-tour-root.is-dark .saudade-tour-tab:not(.is-active) {
+    background: rgba(46, 40, 66, 0.8);
+    border-color: rgba(226, 175, 206, 0.25);
+    color: #d6c2d6;
+}
+
+.saudade-tour-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 9px;
+}
+
+.saudade-tour-avatar-wrap {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    overflow: hidden;
+    flex-shrink: 0;
+    border: 2px solid rgba(224, 108, 152, 0.55);
+    background: linear-gradient(135deg, #fff0f6, #f3e8ff);
+}
+
+.saudade-tour-avatar {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 10%;
+    transform: scale(1.22);
+}
+
+.saudade-tour-title-col {
+    flex: 1;
+    min-width: 0;
+}
+
+.saudade-tour-step-tag {
+    display: block;
+    font-size: 11px;
+    font-weight: 700;
+    color: #b44b74;
+    margin-bottom: 2px;
+}
+
+.saudade-tour-root.is-dark .saudade-tour-step-tag {
+    color: #f9a8d4;
+}
+
+.saudade-tour-title {
+    margin: 0;
+    font-size: 15.5px;
+    font-weight: 800;
+    line-height: 1.3;
+    color: inherit;
+}
+
+.saudade-tour-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 0;
+    background: rgba(166, 78, 112, 0.1);
+    color: inherit;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.saudade-tour-close:hover {
+    background: rgba(166, 78, 112, 0.2);
+}
+
+.saudade-tour-body {
+    margin: 0 0 12px;
+    font-size: 13.2px;
+    line-height: 1.62;
+    color: #5b4358;
+}
+
+.saudade-tour-root.is-dark .saudade-tour-body {
+    color: #d7c7d8;
+}
+
+.saudade-tour-cta-row {
+    margin-bottom: 12px;
+}
+
+.saudade-tour-cta-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 32px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 0;
+    background: linear-gradient(135deg, #ec4899, #a855f7);
+    color: #fff;
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    box-shadow: 0 6px 16px rgba(236, 72, 153, 0.28);
+}
+
+.saudade-tour-cta-btn:hover {
+    filter: brightness(1.06);
+}
+
+.saudade-tour-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.saudade-tour-dots {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.saudade-tour-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(166, 78, 112, 0.22);
+    transition: width 0.18s ease, background 0.18s ease;
+}
+
+.saudade-tour-dot.is-done {
+    background: rgba(194, 85, 125, 0.55);
+}
+
+.saudade-tour-dot.is-current {
+    width: 18px;
+    background: #c2557d;
+}
+
+.saudade-tour-root.is-dark .saudade-tour-dot {
+    background: rgba(255, 255, 255, 0.2);
+}
+
+.saudade-tour-root.is-dark .saudade-tour-dot.is-current {
+    background: #f472b6;
+}
+
+.saudade-tour-actions {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.saudade-tour-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 32px;
+    padding: 0 13px;
+    border-radius: 999px;
+    border: 1px solid rgba(166, 78, 112, 0.28);
+    background: rgba(255, 255, 255, 0.8);
+    color: #5b3b54;
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.saudade-tour-btn.is-ghost {
+    border-color: transparent;
+    background: transparent;
+    color: #84697f;
+}
+
+.saudade-tour-btn.is-primary {
+    border-color: transparent;
+    background: linear-gradient(135deg, #c2557d, #9a4570);
+    color: #fff;
+}
+
+.saudade-tour-root.is-dark .saudade-tour-btn:not(.is-primary):not(.is-ghost) {
+    background: rgba(46, 40, 66, 0.85);
+    border-color: rgba(226, 175, 206, 0.3);
+    color: #f2e4f0;
+}
+
+.saudade-tour-root.is-dark .saudade-tour-btn.is-ghost {
+    color: #b5a0b8;
+}
+
+/* Unobtrusive First-Visit / What's-New Floating Pill */
+.saudade-tour-nudge {
+    position: fixed;
+    right: 20px;
+    bottom: 24px;
+    z-index: 980;
+    max-width: min(344px, calc(100vw - 24px));
+    padding: 11px 13px;
+    box-sizing: border-box;
+    border-radius: 16px;
+    background: rgba(255, 251, 253, 0.96);
+    border: 1.5px solid rgba(196, 112, 152, 0.34);
+    box-shadow: 0 12px 32px rgba(46, 22, 42, 0.18);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    color: #462d42;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    animation: saudade-tour-card-in 0.28s cubic-bezier(0.22, 1.28, 0.36, 1);
+}
+
+.saudade-tour-nudge.is-dark {
+    background: rgba(28, 24, 42, 0.96);
+    border-color: rgba(232, 168, 204, 0.36);
+    color: #f5e8f3;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
+}
+
+.saudade-tour-nudge-top {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+
+.saudade-tour-nudge-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.saudade-tour-nudge-title {
+    font-size: 13px;
+    font-weight: 800;
+    line-height: 1.35;
+}
+
+.saudade-tour-nudge-sub {
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: #796075;
+    margin-top: 2px;
+}
+
+.saudade-tour-nudge.is-dark .saudade-tour-nudge-sub {
+    color: #c2aec4;
+}
+
+.saudade-tour-nudge-btns {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+body.saudade-fishing-active .saudade-tour-nudge {
+    display: none !important;
+}
+
+@media (max-width: 640px) {
+    .saudade-tour-nudge {
+        right: 12px;
+        left: 12px;
+        bottom: 14px;
+        max-width: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .saudade-tour-ring,
+    .saudade-tour-card,
+    .saudade-tour-nudge {
+        animation: none !important;
+        transition: none !important;
+    }
+}
