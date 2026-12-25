@@ -1,5 +1,5 @@
 import './index.sass'
-import { Button, Dropdown, Input, message, Modal, Radio, Tabs, Tag, Tooltip } from 'antd';
+import { Button, Dropdown, Input, message, Modal, Tabs, Tag, Tooltip } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import type { TabsProps } from 'antd';
 import { useMemo, useRef, useState } from 'react';
@@ -10,64 +10,22 @@ import QuotaManage from '../QuotaManage';
 import http from "../../../apis/axios.tsx";
 import { useLiveRefresh } from "../../../utils/liveRefresh.ts";
 import { invalidateTempUsers, refreshTempUsers, useTempUsers, type TempUser } from "./tempUsers.ts";
-import { quotaChipText, quotaLevel, type QuotaLevel } from "../../../utils/quota.ts";
-import { ROLE_LABEL, roleLabel, getRoleFromToken, getUidFromToken, canManageCredentials } from "../../../utils/auth.ts";
+import { ROLE_LABEL, getRoleFromToken, getUidFromToken, canManageCredentials } from "../../../utils/auth.ts";
 import {useAuthToken, getLiveAuthToken} from "../../../utils/useAuthToken";
 import { RoleBadge } from "../../../components/RoleBadge";
+import {
+    ACC_FILTERS,
+    ADMIN_ROLE_TIERS,
+    ASSIGNABLE_ROLES,
+    NO_USERS,
+    isFrozen,
+    isMuted,
+    muteUntilText,
+    quotaChip,
+} from './helpers.ts';
+import { UserModals } from './UserModals.tsx';
 
 // The initial tab accepts review/comment/quota deep links; account filters stay above the scroll area.
-
-/** 非零 status 显示为冻结；缺失字段显示为正常，实际授权仍由后端检查。 */
-const isFrozen = (u: any) => Number(u.status ?? 0) !== 0
-
-const isMuted = (u: any) => !!u.muted
-
-const MUTE_FOREVER = '9999-12-31 23:59:59'
-const muteUntilText = (v?: string | null) => {
-    if (!v) return ''
-    if (v >= MUTE_FOREVER) return '永久'
-    return v.slice(0, 16) // 去掉秒：列表里到分钟足够
-}
-
-/** 禁言时长选项（小时）。**`0` = 永久**（后端认 `null` / `<=0` 为永久，
- *  见 `SetMuteReq`）——列表里放一个"永久"选项比让管理员自己算小时数清楚得多。
- *  默认选 24 小时：最常见的处置是"先关一天看看"，而最不该成为默认的是永久。 */
-const MUTE_DURATIONS: { hours: number; label: string }[] = [
-    { hours: 1, label: '1 小时' },
-    { hours: 24, label: '24 小时' },
-    { hours: 24 * 7, label: '7 天' },
-    { hours: 0, label: '永久' },
-]
-
-const ACC_FILTERS: { key: string; label: string; match: (u: any) => boolean }[] = [
-    { key: 'all', label: '全部', match: () => true },
-    { key: 'admin', label: '管理员账号', match: (u) => u.role === 'admin' },
-    { key: 'user', label: '普通用户账号', match: (u) => u.role !== 'admin' },
-    { key: 'frozen', label: '冻结账号', match: (u) => isFrozen(u) },
-]
-
-const ASSIGNABLE_ROLES: { role: string; rank: number }[] = [
-    { role: 'zako', rank: -2 },
-    { role: 'user', rank: 0 },
-    { role: 'admin', rank: 2 },
-]
-const roleRank = (role?: string | null) =>
-    ASSIGNABLE_ROLES.find((r) => r.role === role)?.rank ?? -1
-
-const ADMIN_ROLE_TIERS: string[] = ['user', 'zako']
-
-const quotaChip = (u: any): { text: string; level: QuotaLevel | null } => {
-    const lim = u?.chatQuotaLimit
-    const used = u?.chatQuotaUsed
-    if (typeof lim !== 'number' || typeof used !== 'number') {
-        return { text: '额度 —', level: null }
-    }
-    return { text: quotaChipText(used, lim), level: quotaLevel(lim - used, lim) }
-}
-
-/** 缓存还没到手时的占位**空数组常量**。必须是模块级同一个引用：写成 `?? []`
- *  会在每次渲染造一个新数组，把下面 `filteredUsers` 的 memo 每次都打穿。 */
-const NO_USERS: TempUser[] = []
 
 const Users = () => {
     const [searchParams] = useSearchParams()
@@ -84,10 +42,10 @@ const Users = () => {
     const [tempUsername, setTempUsername] = useState('')
     const [tempPassword, setTempPassword] = useState('')
     const [pwModalOpen, setPwModalOpen] = useState(false)
-    const [pwTarget, setPwTarget] = useState<any>(null)
+    const [pwTarget, setPwTarget] = useState<TempUser | null>(null)
     const [pwNewPassword, setPwNewPassword] = useState('')
     const [recoveryModalOpen, setRecoveryModalOpen] = useState(false)
-    const [recoveryTarget, setRecoveryTarget] = useState<any>(null)
+    const [recoveryTarget, setRecoveryTarget] = useState<TempUser | null>(null)
     const [recoveryCode, setRecoveryCode] = useState('')
     const [accFilter, setAccFilter] = useState('all')
     const [accQuery, setAccQuery] = useState('')
@@ -125,8 +83,8 @@ const Users = () => {
         } catch { message.error('请求失败') }
     }
 
-    const [delTarget, setDelTarget] = useState<any>(null)
-    const askDeleteTempUser = (user: any) => setDelTarget(user)
+    const [delTarget, setDelTarget] = useState<TempUser | null>(null)
+    const askDeleteTempUser = (user: TempUser) => setDelTarget(user)
     const confirmDeleteTempUser = async () => {
         const t = delTarget
         setDelTarget(null)      // 先关窗再发请求（同 confirmSetStatus）
@@ -144,7 +102,7 @@ const Users = () => {
         } catch { message.error('请求失败') }
     }
 
-    const handleSetStatus = async (user: any, frozen: boolean) => {
+    const handleSetStatus = async (user: TempUser, frozen: boolean) => {
         try {
             // 传**目标状态**而不是"切换一下"：服务端不猜意图，重试/双击都安全
             const res = await http.post('/api/temp-users/' + user.id + '/status', { frozen })
@@ -160,9 +118,9 @@ const Users = () => {
      *  true 冻结 / false 解冻。用**目标状态**而不是 `isFrozen(statusTarget)` 现算——
      *  弹窗开着的这段时间里列表可能被重新拉过（看板娘刚改过 / 切回可见 / 20 秒轮询，
      *  见下面 `useLiveRefresh` 那段），现算会让"我点的是冻结、确定下去却解冻了"。 */
-    const [statusTarget, setStatusTarget] = useState<any>(null)
+    const [statusTarget, setStatusTarget] = useState<TempUser | null>(null)
     const [statusNext, setStatusNext] = useState(false)
-    const askSetStatus = (user: any, frozen: boolean) => {
+    const askSetStatus = (user: TempUser, frozen: boolean) => {
         setStatusTarget(user)
         setStatusNext(frozen)
     }
@@ -173,7 +131,7 @@ const Users = () => {
         if (t) await handleSetStatus(t, frozen)
     }
 
-    const handleSetMute = async (user: any, muted: boolean, hours: number) => {
+    const handleSetMute = async (user: TempUser, muted: boolean, hours: number) => {
         try {
             const res = await http.post('/api/temp-users/' + user.id + '/mute',
                 { muted, hours: muted ? hours : null })
@@ -190,9 +148,9 @@ const Users = () => {
     /** 禁言确认弹窗。`muteTarget` + `muteHours` 都是**开窗那一刻的快照**——同
      *  `statusTarget`/`statusNext` 那条注：窗口开着的这段时间列表可能被重拉，
      *  现算会让"我选的 24 小时、确定下去变成永久了"。 */
-    const [muteTarget, setMuteTarget] = useState<any>(null)
+    const [muteTarget, setMuteTarget] = useState<TempUser | null>(null)
     const [muteHours, setMuteHours] = useState(24)
-    const askSetMute = (user: any) => {
+    const askSetMute = (user: TempUser) => {
         setMuteTarget(user)
         setMuteHours(24)    // 每次开窗回到默认档，不沿用上一次的选择
     }
@@ -204,7 +162,7 @@ const Users = () => {
     }
     /** 解禁确认：**单独一个窗口**，不与禁言共用一个（禁言要选时长、解禁没有这一维，
      *  硬塞进同一个弹窗就得让半个窗口在两种方向下长得不一样）。 */
-    const [unmuteTarget, setUnmuteTarget] = useState<any>(null)
+    const [unmuteTarget, setUnmuteTarget] = useState<TempUser | null>(null)
     const confirmUnmute = async () => {
         const t = unmuteTarget
         setUnmuteTarget(null)
@@ -221,9 +179,9 @@ const Users = () => {
     const [credentialPending, setCredentialPending] = useState(false)
     const canManage = (user: TempUser) => canManageCredentials(getLiveAuthToken(), user)
 
-    const [roleTarget, setRoleTarget] = useState<any>(null)
+    const [roleTarget, setRoleTarget] = useState<TempUser | null>(null)
     const [roleNext, setRoleNext] = useState('')
-    const askSetRole = (user: any, role: string) => {
+    const askSetRole = (user: TempUser, role: string) => {
         setRoleTarget(user)
         setRoleNext(role)
     }
@@ -246,11 +204,11 @@ const Users = () => {
         } catch { message.error('请求失败') }
     }
 
-    const [notifyTarget, setNotifyTarget] = useState<any>(null)
+    const [notifyTarget, setNotifyTarget] = useState<TempUser | null>(null)
     const [notifyTitle, setNotifyTitle] = useState('')
     const [notifyContent, setNotifyContent] = useState('')
 
-    const openNotifyModal = (user: any) => {
+    const openNotifyModal = (user: TempUser) => {
         setNotifyTarget(user)
         setNotifyTitle('')
         setNotifyContent('')
@@ -274,7 +232,7 @@ const Users = () => {
         } catch { message.error('请求失败') }
     }
 
-    const [quotaTarget, setQuotaTarget] = useState<any>(null)
+    const [quotaTarget, setQuotaTarget] = useState<TempUser | null>(null)
     const confirmResetQuota = async () => {
         const t = quotaTarget
         setQuotaTarget(null)
@@ -417,7 +375,7 @@ const Users = () => {
                                 </div>
                             ) : (
                                 <div className="tu-list">
-                                    {filteredUsers.map((u: any) => {
+                                    {filteredUsers.map((u: TempUser) => {
                                       /** 按钮禁用仅反映界面策略；服务端仍核对本人操作和管理员层级。 */
                                       const freezeBlocked =
                                           (myUid !== null && u.id === myUid) ? '不能冻结自己的账号'
@@ -563,192 +521,44 @@ const Users = () => {
                         </div>
                     </Modal>
 
-                    <Modal
-                        title={statusNext ? '冻结账号' : '解冻账号'}
-                        open={!!statusTarget}
-                        onOk={confirmSetStatus}
-                        onCancel={() => setStatusTarget(null)}
-                        okText={statusNext ? '冻结' : '解冻'}
-                        cancelText="取消"
-                        okButtonProps={{ danger: statusNext, className: 'tu-status-ok' }}
-                        cancelButtonProps={{ className: 'tu-status-cancel' }}
-                        width={420}
-                    >
-                        <div style={{ marginTop: 12, lineHeight: 1.7 }}>
-                            <div>
-                                确定要{statusNext ? '冻结' : '解冻'}
-                                <strong>{statusTarget?.username}</strong> 吗？
-                            </div>
-                            <div style={{ marginTop: 8, color: 'var(--washi-ink-2, #7c6584)' }}>
-                                {statusNext
-                                    ? '冻结后：该账号无法再登录，已登录的网页会话立即失效；解冻后需要重新登录，冻结前的登录状态不会恢复。'
-                                    : '解冻后：该账号可以重新登录；它冻结前的登录状态不会恢复。'}
-                            </div>
-                        </div>
-                    </Modal>
-
-                    <Modal
-                        title={'禁言账号 - ' + (muteTarget?.username || '')}
-                        open={!!muteTarget}
-                        onOk={confirmSetMute}
-                        onCancel={() => setMuteTarget(null)}
-                        okText="禁言"
-                        cancelText="取消"
-                        okButtonProps={{ className: 'tu-mute-ok' }}
-                        cancelButtonProps={{ className: 'tu-mute-cancel' }}
-                        width={440}
-                    >
-                        <div style={{ marginTop: 12, lineHeight: 1.7 }}>
-                            <div>
-                                确定要禁言 <strong>{muteTarget?.username}</strong> 吗？
-                            </div>
-                            <div style={{ marginTop: 8 }}>
-                                <Radio.Group
-                                    className="tu-mute-duration"
-                                    value={muteHours}
-                                    onChange={(e) => setMuteHours(e.target.value)}
-                                >
-                                    {MUTE_DURATIONS.map((d) => (
-                                        <Radio key={d.hours} value={d.hours}>{d.label}</Radio>
-                                    ))}
-                                </Radio.Group>
-                            </div>
-                            <div style={{ marginTop: 8, color: 'var(--washi-ink-2, #7c6584)' }}>
-                                禁言期间：该账号不能发布文章评论与留言，这两处提交会被直接拒绝。
-                                其余一切照常——仍可登录、浏览文章、与泠月喵对话，点赞也不受影响。
-                            </div>
-                        </div>
-                    </Modal>
-
-                    <Modal
-                        title={'解除禁言 - ' + (unmuteTarget?.username || '')}
-                        open={!!unmuteTarget}
-                        onOk={confirmUnmute}
-                        onCancel={() => setUnmuteTarget(null)}
-                        okText="解除禁言"
-                        cancelText="取消"
-                        okButtonProps={{ className: 'tu-unmute-ok' }}
-                        cancelButtonProps={{ className: 'tu-unmute-cancel' }}
-                        width={420}
-                    >
-                        <div style={{ marginTop: 12, lineHeight: 1.7 }}>
-                            <div>
-                                确定要解除 <strong>{unmuteTarget?.username}</strong> 的禁言吗？
-                            </div>
-                            <div style={{ marginTop: 8, color: 'var(--washi-ink-2, #7c6584)' }}>
-                                解禁后该账号可以立即发布评论与留言。这与冻结无关：期间它的登录
-                                状态一直有效，不受本次操作影响。
-                            </div>
-                        </div>
-                    </Modal>
-
-                    <Modal
-                        title={'变更身份 - ' + (roleTarget?.username || '')}
-                        open={!!roleTarget}
-                        onOk={confirmSetRole}
-                        onCancel={() => setRoleTarget(null)}
-                        okText={'改成' + (ROLE_LABEL[roleNext] || roleNext)}
-                        cancelText="取消"
-                        okButtonProps={{
-                            danger: roleRank(roleNext) < roleRank(roleTarget?.role),
-                            className: 'tu-role-ok',
-                        }}
-                        cancelButtonProps={{ className: 'tu-role-cancel' }}
-                        width={420}
-                    >
-                        <div style={{ marginTop: 12, lineHeight: 1.7 }}>
-                            <div>
-                                把 <strong>{roleTarget?.username}</strong> 的身份从
-                                「{roleLabel(roleTarget?.role)}」改为
-                                「{ROLE_LABEL[roleNext] || roleNext}」
-                            </div>
-                            <div style={{ marginTop: 8, color: 'var(--washi-ink-2, #7c6584)' }}>
-                                {roleRank(roleNext) < roleRank(roleTarget?.role)
-                                    ? '这是收窄权限：改完他就没有现在这些能力了。'
-                                    : '这是放宽权限：改完他能做的事比现在多。'}
-                                该账号的登录状态会立即失效，需要重新登录。
-                            </div>
-                        </div>
-                    </Modal>
-
-                    <Modal
-                        title={'修改密码 - ' + (pwTarget?.username || '')}
-                        open={pwModalOpen && credentialOwner === authToken && !!pwTarget && canManageCredentials(authToken, pwTarget)}
-                        confirmLoading={credentialPending}
-                        onOk={handleChangePassword}
-                        onCancel={() => setPwModalOpen(false)}
-                        okText="确认修改"
-                        cancelText="取消"
-                        forceRender
-                    >
-                        <div style={{ marginTop: 16 }}>
-                            {pwModalOpen && (
-                                <Input.Password
-                                    name="change-account-password"
-                                    autoComplete="new-password"
-                                    placeholder="输入新密码（至少 8 位）"
-                                    value={pwNewPassword}
-                                    onChange={e => setPwNewPassword(e.target.value)}
-                                    maxLength={128}
-                                />
-                            )}
-                        </div>
-                    </Modal>
-
-                    <Modal
-                        title={'发通知 - ' + (notifyTarget?.username || '')}
-                        open={!!notifyTarget}
-                        onOk={handleSendNotice}
-                        onCancel={() => setNotifyTarget(null)}
-                        okText="发送"
-                        cancelText="取消"
-                        okButtonProps={{
-                            disabled: !notifyContent.trim(),
-                            className: 'tu-notify-ok',
-                        }}
-                        cancelButtonProps={{ className: 'tu-notify-cancel' }}
-                        width={520}
-                        forceRender
-                    >
-                        {notifyTarget && (
-                            <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                                <div style={{ color: 'var(--washi-ink-2, #7c6584)' }}>
-                                    这条通知会出现在 <strong>{notifyTarget.username}</strong> 的个人中心，
-                                    发出后无法撤回。标题留空则显示为「站内通知」。
-                                </div>
-                                <Input
-                                    className="tu-notify-title"
-                                    name="notice-title"
-                                    autoComplete="off"
-                                    placeholder="标题（可留空）"
-                                    maxLength={128}
-                                    value={notifyTitle}
-                                    onChange={e => setNotifyTitle(e.target.value)}
-                                />
-                                <Input.TextArea
-                                    className="tu-notify-body counter-room"
-                                    name="notice-content"
-                                    autoComplete="off"
-                                    placeholder="通知内容（必填）"
-                                    rows={5}
-                                    maxLength={1000}
-                                    showCount
-                                    value={notifyContent}
-                                    onChange={e => setNotifyContent(e.target.value)}
-                                />
-                            </div>
-                        )}
-                    </Modal>
-
-                    <Modal
-                        title={'一次性恢复码 - ' + (recoveryTarget?.username || '')}
-                        open={recoveryModalOpen && credentialOwner === authToken && !!recoveryTarget && canManageCredentials(authToken, recoveryTarget)}
-                        footer={null}
-                        onCancel={() => setRecoveryModalOpen(false)}
-                    >
-                        <p>请通过安全渠道把下面恢复码交给用户。恢复码 15 分钟内有效，生成新码会立即使旧码失效。</p>
-                        <Input value={recoveryCode} readOnly />
-                    </Modal>
+                    <UserModals
+                        authToken={authToken}
+                        credentialOwner={credentialOwner}
+                        credentialPending={credentialPending}
+                        statusTarget={statusTarget}
+                        statusNext={statusNext}
+                        onConfirmStatus={confirmSetStatus}
+                        onCloseStatus={() => setStatusTarget(null)}
+                        muteTarget={muteTarget}
+                        muteHours={muteHours}
+                        onMuteHoursChange={setMuteHours}
+                        onConfirmMute={confirmSetMute}
+                        onCloseMute={() => setMuteTarget(null)}
+                        unmuteTarget={unmuteTarget}
+                        onConfirmUnmute={confirmUnmute}
+                        onCloseUnmute={() => setUnmuteTarget(null)}
+                        roleTarget={roleTarget}
+                        roleNext={roleNext}
+                        onConfirmRole={confirmSetRole}
+                        onCloseRole={() => setRoleTarget(null)}
+                        pwModalOpen={pwModalOpen}
+                        pwTarget={pwTarget}
+                        pwNewPassword={pwNewPassword}
+                        onPwChange={setPwNewPassword}
+                        onConfirmPw={handleChangePassword}
+                        onClosePw={() => setPwModalOpen(false)}
+                        notifyTarget={notifyTarget}
+                        notifyTitle={notifyTitle}
+                        notifyContent={notifyContent}
+                        onNotifyTitleChange={setNotifyTitle}
+                        onNotifyContentChange={setNotifyContent}
+                        onConfirmNotify={handleSendNotice}
+                        onCloseNotify={() => setNotifyTarget(null)}
+                        recoveryModalOpen={recoveryModalOpen}
+                        recoveryTarget={recoveryTarget}
+                        recoveryCode={recoveryCode}
+                        onCloseRecovery={() => setRecoveryModalOpen(false)}
+                    />
                 </>
             ),
         },

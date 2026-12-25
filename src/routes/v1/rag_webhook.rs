@@ -179,16 +179,14 @@ pub fn notify_article_change(event: RagEventKind, article_id: i32, updated_at: N
     let url = format!("{base}/internal/v1/rag/events");
 
     tokio::spawn(async move {
-        let client = match reqwest::Client::builder()
-            .timeout(Duration::from_secs(3))
-            .build()
-        {
-            Ok(c) => c,
-            Err(error) => {
-                tracing::warn!(error = %error, "failed to build RAG webhook HTTP client");
-                return;
-            }
-        };
+        static WEBHOOK_HTTP: std::sync::LazyLock<reqwest::Client> =
+            std::sync::LazyLock::new(|| {
+                reqwest::Client::builder()
+                    .timeout(Duration::from_secs(3))
+                    .build()
+                    .unwrap_or_else(|_| reqwest::Client::new())
+            });
+        let client = &*WEBHOOK_HTTP;
         let backoffs_ms = [0u64, 500, 1500];
         for (attempt, delay_ms) in backoffs_ms.iter().enumerate() {
             if *delay_ms > 0 {

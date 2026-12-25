@@ -21,11 +21,11 @@ export interface Envelope<T> {
 }
 
 /** 是否成功（code 口径，不是 HTTP 状态码——见文件头） */
-export const ok = (res: { status: number; data: Envelope<any> }): boolean =>
+export const ok = (res: { status: number; data: Envelope<unknown> }): boolean =>
     res.status === 200 && res.data?.code === 200;
 
 /** 失败原因（后端的中文 message；拿不到就给一句兜底，绝不编具体原因） */
-export const errMsg = (res: { data?: Envelope<any> }, fallback = "操作失败，请稍后再试"): string =>
+export const errMsg = (res: { data?: Envelope<unknown> }, fallback = "操作失败，请稍后再试"): string =>
     (res?.data?.message || "").trim() || fallback;
 
 // 用户设置

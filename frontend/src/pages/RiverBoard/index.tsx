@@ -12,98 +12,23 @@ import "./cinematic.scss";
 import { useDialogFocus } from "./useDialogFocus";
 import { useLiveRefresh } from "../../utils/liveRefresh";
 import { useNavigate } from "react-router-dom";
+import {
+    CATS,
+    CAT_INFO,
+    DEMO_MESSAGES,
+    LAMP_NAMES,
+    USER_LANTERN_BASE,
+    catOf,
+    shortTime,
+    type AlbumItem,
+    type LanternMeta,
+    type Wish,
+} from "./constants";
+import { AlbumModal, LoginNoticeModal, WishDetailModal } from "./RiverModals";
 const Live2dAgent = lazy(() => import("../../components/Live2dAgent"));
 
 /* 业务状态、Canvas 场景与一次性灯体贴图分别维护。
    场景预算和生命周期见 sceneBudget.ts / useRiverScene.ts。 */
-
-/* 心愿文案 */
-
-const DEMO_MESSAGES = [
-    "愿所有等待，终将迎来相逢。",
-    "把今晚的月色，寄给远方的你。",
-    "愿你走过的路，都开成了花。",
-    "祝我爱的人和爱我的人，平安喜乐。",
-    "愿你历尽千帆，归来仍是少年。",
-    "想攒够温柔，洒给明天的自己。",
-    "月亮不睡我不睡，把烦恼都丢进河里。",
-    "愿世间美好，都与你我不期而遇。",
-    "此时莺飞草长，爱的人正在路上。",
-    "愿你三冬暖，愿你春不寒。",
-    "别再熬夜赶工了，早点睡吧。",
-    "希望某一天的灯下，见到想见的人。",
-    "河灯会飘向远方，心事请留在这里。",
-    "愿今年的愿望，明年还能在河里捞得到。",
-    "把难过留在此刻的河面上，天亮就出发。",
-    "愿你所求皆如愿，所行化坦途。",
-];
-
-/* 心愿分类：愿 / 寄 / 忆 / 诉（留言用户自选类型） */
-const CATS = ["愿", "寄", "忆", "诉"];
-const catOf = (s: string) => {
-    let h = 5381;
-    for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
-    return CATS[h % CATS.length];
-};
-/* 四枚印章的介绍：愿 · 心灯祈愿 / 寄 · 尺素传情 / 忆 · 旧梦拾光 / 诉 · 临灯自语 */
-const CAT_INFO: Record<string, { name: string; desc: string }> = {
-    愿: { name: "心灯祈愿", desc: "长愿灯花照此身，人间万事俱成真。" },
-    寄: { name: "尺素传情", desc: "欲寄彩笺兼尺素，灯影长流知我意。" },
-    忆: { name: "旧梦拾光", desc: "故人往事随波去，一盏河灯一梦回。" },
-    诉: { name: "临灯自语", desc: "此心幽处无人解，且付清波与灯听。" },
-};
-/* 三种灯型名称（与精灵 v 对应） */
-const LAMP_NAMES = ["莲花灯", "八角灯", "圆笼灯"];
-const USER_LANTERN_BASE = 10000;
-/* 河灯上的简短时刻（月-日 时:分），与灯影集完整时间区分 */
-const shortTime = (d: Date) => {
-    const p = (n: number) => String(n).padStart(2, "0");
-    return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-};
-
-/* 灯影集条目 */
-type AlbumItem = {
-    id: number;
-    v: number;
-    cat: string;
-    author: string;
-    msg: string;
-    time: string;
-    mine: boolean;
-    approved: number; // 1=通过 / 0=待审 / 2=未通过（仅"我的河灯"接口返回非 1）
-    reason?: string | null;
-};
-
-type Wish = {
-    id: number;
-    v: number;
-    msg: string;
-    cat: string;
-    author?: string;
-    time?: string;
-    talkKey?: number;
-    mine?: boolean;
-    approved?: number;
-    reason?: string | null;
-};
-
-interface LanternMeta {
-    id: number;
-    v: number;
-    u: number;
-    d: number; // 世界景深 0..1：0=远山方向，1=眼前
-    w: number;
-    sway: number;
-
-    oX: number; // 碰撞位移（屏幕像素，随时间衰减）
-    oY: number;
-
-    _dq?: number; // 景深档位缓存（性能：filter/zIndex 换档才重写，不逐帧写）
-    _pe?: string; // pointerEvents 缓存（性能：只在实际变化时写，不逐帧写）
-
-}
-
-/* 组件 */
 
 export default function RiverBoard() {
     useLocale();
@@ -165,7 +90,7 @@ export default function RiverBoard() {
         // 灯型（v）同步进 meta：圆笼灯（v=2）的涟漪偏移以 meta.v 为准
         const meta = metaRef.current.find((m) => m.id === id);
         if (meta && it.v >= 0) meta.v = it.v;
-    }, []);
+    }, [setLanterns]);
 
     /* 灯影集：收录全部留言的古籍卷册 */
     const [albumOpen, setAlbumOpen] = useState(false);
@@ -1158,177 +1083,55 @@ export default function RiverBoard() {
                     </div>
                 </div>
             )}
-            {noticeOpen && (
-                <div className="rz-modal rz-notice-modal" onClick={() => setNoticeOpen(false)} role="dialog" aria-modal="true" aria-label={tr("请先登录")}>
-                    <div className="rz-modal-box rz-notice-box" onClick={(e) => e.stopPropagation()}>
-                        <span className="rz-paper-heading" aria-hidden>{tr("渡口小笺")}</span>
-                        <h3 className="rz-notice-title">{tr("请先登录")}</h3>
-                        <div className="rz-notice-body">
-                            <p>{tr("请先登录后再发布留言。")}</p>
-                        </div>
-                        <div className="rz-notice-foot">
-                            <button type="button" className="rz-wish-primary" onClick={() => setNoticeOpen(false)}>
-                                {tr("暂不登录")}</button>
-                            <button type="button" className="rz-wish-primary" onClick={() => navigate("/login")}>
-                                {tr("去登录")}</button>
-                        </div>
-                    </div>
-                </div>
-            )}
-            {albumOpen && (
-                <div className="rz-modal rz-album-modal" onClick={() => setAlbumOpen(false)} role="dialog" aria-modal="true" aria-label={tr("灯影集")}>
-                    <div className="rz-album-box" onClick={(e) => e.stopPropagation()}>
-                        <button type="button" className="rz-fold" aria-label={tr("关闭灯影集")} onClick={() => setAlbumOpen(false)}>{tr("合卷")}</button>
-                        <button
-                            className={"rz-album-find" + (albumSearch ? " on" : "")}
-                            type="button"
-                            onClick={() => setAlbumSearch((s) => !s)}
-                        >
-                            {tr("寻灯")}</button>
-                        <h3 className="rz-album-title">{tr("灯影集")}</h3>
-                        {albumSearch && (
-                            <div className="rz-album-search">
-                                <input
-                                    value={albumQuery}
-                                    onChange={(e) => setAlbumQuery(e.target.value)}
-                                    placeholder={tr("循心愿、留名或心印寻灯…")}
-                                    aria-label={tr("在灯影集中寻灯")}
-                                />
-                            </div>
-                        )}
-                        <div className="rz-album-tabs">
-                            <button
-                                type="button"
-                                className={albumTabs === "time" ? "sel" : ""}
-                                onClick={() => {
-                                    if (albumTabs === "time") setAlbumTimeAsc((a) => !a); // 再点切换正/倒序
-                                    else {
-                                        setAlbumTabs("time");
-                                        setAlbumTimeAsc(false); // 切回时序默认倒序（新近在前）
-                                    }
-                                }}
-                            >
-                                {tr("时序")}{albumTabs === "time" && (albumTimeAsc ? "↑" : "↓")}
-                            </button>
-                            <button
-                                type="button"
-                                className={albumTabs === "mine" ? "sel" : ""}
-                                onClick={() => {
-                                    setAlbumTabs("mine");
-                                    // 「我的河灯」按需拉取：只在真的切到这个页签时请求
-                                    //（不要一开灯影集就无条件拉 /api/protect/board/mine）
-                                    if (!albumMineLoadedRef.current) {
-                                        albumMineLoadedRef.current = true;
-                                        fetchMyAlbum();
-                                    }
-                                }}
-                            >
-                                {tr("我的河灯")}</button>
-                            <button type="button" className={albumTabs === "cat" ? "sel" : ""} onClick={() => setAlbumTabs("cat")}>
-                                {tr("类型")}</button>
-                        </div>
-                        {albumTabs === "cat" && (
-                            <div className="rz-album-catf">
-                                {CATS.map((c) => (
-                                    <button
-                                        key={c}
-                                        type="button"
-                                        className={"rz-seal rz-album-catf-seal" + (albumCatFilter.includes(c) ? " sel" : "")}
-                                        onClick={() =>
-                                            setAlbumCatFilter((prev) =>
-                                                prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c]
-                                            )
-                                        }
-                                    >
-                                        {c}
-                                    </button>
-                                ))}
-                            </div>
-                        )}
-                        <div className="rz-album-list" ref={albumListRef}>
-                            {albumSorted.map((it) => (
-                                <button key={it.id} type="button" className="rz-album-item" onClick={() => lightFromAlbum(it)}>
-                                    <span className="rz-seal rz-album-seal">{it.cat}</span>
-                                    <span className="rz-album-msg">{it.msg}</span>
-                                    <span className="rz-album-meta">
-                                        {it.author || tr("无名")} · {it.time}
-                                        {albumTabs === "mine" && it.approved === 0 && (
-                                            <i className="rz-minetag rz-wait" title={tr("等待审核，通过后才在河面公开点亮")}>{tr("待审")}</i>
-                                        )}
-                                        {albumTabs === "mine" && it.approved === 2 && (
-                                            <i className="rz-minetag rz-no" title={tr("审核未通过，仅在「我的河灯」可见")}>{tr("未通过")}</i>
-                                        )}
-                                    </span>
-                                    {albumTabs === "mine" && it.approved === 2 && (
-                                        <span className="rz-album-reason">
-                                            {tr("驳回理由：")}{it.reason || tr("未填写")}
-                                        </span>
-                                    )}
-                                </button>
-                            ))}
-                            {albumSorted.length === 0 && (
-                                <p className="rz-album-empty">
-                                    {albumTabs === "mine" && !localStorage.getItem("tokenKey")
-                                        ? tr("登录后可在「我的河灯」查看与收回所放河灯")
-                                        : tr("卷中暂无留言")}
-                                </p>
-                            )}
-                        </div>
-                    </div>
-                </div>
-            )}
+            <LoginNoticeModal
+                open={noticeOpen}
+                onClose={() => setNoticeOpen(false)}
+                onLogin={() => navigate("/login")}
+            />
+            <AlbumModal
+                open={albumOpen}
+                onClose={() => setAlbumOpen(false)}
+                albumSearch={albumSearch}
+                onToggleSearch={() => setAlbumSearch((s) => !s)}
+                albumQuery={albumQuery}
+                onQueryChange={setAlbumQuery}
+                albumTabs={albumTabs}
+                albumTimeAsc={albumTimeAsc}
+                onSelectTimeTab={() => {
+                    if (albumTabs === "time") setAlbumTimeAsc((a) => !a);
+                    else {
+                        setAlbumTabs("time");
+                        setAlbumTimeAsc(false);
+                    }
+                }}
+                onSelectMineTab={() => {
+                    setAlbumTabs("mine");
+                    if (!albumMineLoadedRef.current) {
+                        albumMineLoadedRef.current = true;
+                        fetchMyAlbum();
+                    }
+                }}
+                onSelectCatTab={() => setAlbumTabs("cat")}
+                albumCatFilter={albumCatFilter}
+                onToggleCat={(c) =>
+                    setAlbumCatFilter((prev) =>
+                        prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c]
+                    )
+                }
+                albumListRef={albumListRef}
+                albumSorted={albumSorted}
+                onLightFromAlbum={lightFromAlbum}
+            />
             <div className="rz-veg" />
-            {modal && (
-                <div className="rz-modal" onClick={dismissModal} role="dialog" aria-modal="true" aria-label={tr("心愿细读")}>
-                    <div className="rz-modal-box" onClick={(e) => e.stopPropagation()}>
-                        <div className="rz-scroll">
-                            <div className="rz-msg">{modal.msg}</div>
-                            {(modal.author || modal.time) && (
-                                <div className="rz-who">
-                                    {modal.author || tr("无名")} · {modal.time || ""}
-                                </div>
-                            )}
-                            {modal.approved === 2 && (
-                                <div className="rz-reject">
-                                    <span className="rz-reject-label">{tr("驳回理由")}</span>
-                                    {modal.reason || tr("未填写")}
-                                </div>
-                            )}
-                            {modal.mine && modal.talkKey && (
-                                <div className="rz-mine-row">
-                                    {modal.approved === 0 && (
-                                        <span className="rz-minetag rz-wait">{tr("待审")}</span>
-                                    )}
-                                    {modal.approved === 2 && (
-                                        <span className="rz-minetag rz-no">{tr("未通过")}</span>
-                                    )}
-                                    {modal.approved !== 0 && modal.approved !== 2 && (
-                                        <span className="rz-minetag rz-ok">{tr("已点亮")}</span>
-                                    )}
-                                    <button
-                                        type="button"
-                                        className={"rz-reclaim" + (reclaimArm ? " armed" : "")}
-                                        disabled={reclaimBusy}
-                                        onClick={reclaimLantern}
-                                        title={
-                                            reclaimArm
-                                                ? tr("再点一次确认：河灯将从灯影集与河面移去，不可恢复")
-                                                : tr("收回这盏河灯（删除这条留言）")
-                                        }
-                                    >
-                                        {reclaimBusy ? tr("收回中…") : reclaimArm ? tr("确认收回？") : tr("收回河灯")}
-                                    </button>
-                                    {reclaimErr && <span className="rz-reclaim-err">{reclaimErr}</span>}
-                                </div>
-                            )}
-                            <button className="rz-modal-close" type="button" onClick={closeModal}>
-                                <span>{tr("关闭")}</span>
-                            </button>
-                        </div>
-                        <span className="rz-seal">{modal.cat}</span>
-                    </div>
-                </div>
-            )}
+            <WishDetailModal
+                modal={modal}
+                reclaimArm={reclaimArm}
+                reclaimBusy={reclaimBusy}
+                reclaimErr={reclaimErr}
+                onDismiss={dismissModal}
+                onClose={closeModal}
+                onReclaim={reclaimLantern}
+            />
             {!ready && <div className="rz-boot">
                 <div className="rz-boot-glow" />
                 <p>{tr("河灯将明 · 稍候")}</p>

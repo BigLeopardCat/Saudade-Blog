@@ -48,10 +48,13 @@ async fn call(
     version: i32,
     body: Option<Value>,
 ) -> Result<Value, Response> {
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .build()
-        .map_err(|_| failure(StatusCode::BAD_GATEWAY, "agent_unavailable"))?;
+    static AGENT_HTTP: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(|| {
+        reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    });
+    let client = &*AGENT_HTTP;
     let url = format!("{}/{}", crate::ai_services::agent_base_url(), path);
     let req = if let Some(body) = body {
         client.post(url).json(&body)
@@ -87,16 +90,19 @@ async fn call(
 }
 
 pub async fn service_status() -> Response {
-    let ready = match reqwest::Client::builder().no_proxy().build() {
-        Ok(client) => match client
-            .get(format!("{}/ready", crate::ai_services::agent_base_url()))
-            .timeout(Duration::from_secs(3))
-            .send()
-            .await
-        {
-            Ok(response) => response.status().is_success(),
-            Err(_) => false,
-        },
+    static STATUS_HTTP: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(|| {
+        reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    });
+    let ready = match STATUS_HTTP
+        .get(format!("{}/ready", crate::ai_services::agent_base_url()))
+        .timeout(Duration::from_secs(3))
+        .send()
+        .await
+    {
+        Ok(response) => response.status().is_success(),
         Err(_) => false,
     };
     (

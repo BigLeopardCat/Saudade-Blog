@@ -66,7 +66,7 @@ interface AdvancedSearchFormProps {
 const AdvancedSearchForm = ({search, query, onSearch, onReset}: AdvancedSearchFormProps) => {
     const { token } = theme.useToken();
     const [form] = Form.useForm();
-    const categories = useSelector((state: {categories: any}) => state.categories.categories);
+    const categories = useSelector((state: {categories: {categories: Array<{ categoryKey: number; key?: React.Key; categoryTitle: string; color?: string; icon?: string }>}}) => state.categories.categories);
 
     useEffect(() => {
         form.setFieldsValue({
@@ -77,7 +77,7 @@ const AdvancedSearchForm = ({search, query, onSearch, onReset}: AdvancedSearchFo
         });
     }, [search, form]);
 
-    const onFinish = (values: any) => {
+    const onFinish = (values: { title?: string; categories?: string; top?: number | string | null; tagsLab?: string | number[] }) => {
         onSearch({
             title: typeof values.title === 'string' ? values.title.trim() : '',
             cat: values.categories ?? '',
@@ -145,8 +145,8 @@ const AllNotes = () => {
     const [, setSearchParams] = useSearchParams()
     const dispatch = useDispatch()
     const [form] = Form.useForm();
-    const tagList = useSelector((state: {tags: any}) => state.tags.tag)
-    const categories = useSelector((state: {categories: any}) => state.categories.categories);
+    const tagList = useSelector((state: {tags: {tag: unknown[]}}) => state.tags.tag)
+    const categories = useSelector((state: {categories: {categories: Array<{ categoryKey: number; key?: React.Key; categoryTitle: string; color?: string; icon?: string }>}}) => state.categories.categories);
 
     const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
     const [editRow, setEditRow] = useState<NoteType | null>(null);
@@ -224,7 +224,7 @@ const AllNotes = () => {
     const onOk = async () => {
         const target = editRow;
         if (!target) return;
-        let values: any;
+        let values: { top?: string | number; status: string; noteTags?: string | number[] };
         try {
             values = await form.validateFields();
         } catch {
@@ -309,7 +309,7 @@ const AllNotes = () => {
                 <>
                     {categories
                         .filter((category: { categoryTitle: string;categoryKey:number }) => category.categoryKey === item)
-                        .map((category: { color: string | undefined; categoryKey?: React.Key; key?: React.Key; icon: any; categoryTitle: string | number | boolean | React.ReactElement<any, string | React.JSXElementConstructor<any>> | Iterable<React.ReactNode> | React.ReactPortal | null | undefined; }) => (
+                        .map((category) => (
                             <div className="note-category-cell" key={category.categoryKey ?? category.key}>
                                 <Tag color={category.color}>
                                     <Space align={'center'} size={3}>

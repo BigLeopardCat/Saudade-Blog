@@ -67,12 +67,13 @@ pub async fn cancel_handler(
         .ok()
         .flatten()
         .map(|u| u.role);
-    let client = match reqwest::Client::builder().no_proxy().build() {
-        Ok(client) => client,
-        Err(_) => {
-            return (StatusCode::BAD_GATEWAY, Json(json!({"cancelled": false}))).into_response()
-        }
-    };
+    static AGENT_HTTP: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(|| {
+        reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    });
+    let client = &*AGENT_HTTP;
     let sent = client
         .post(format!(
             "{}/confirmation/cancel",

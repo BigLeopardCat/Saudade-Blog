@@ -9,7 +9,7 @@ interface status{
 
 interface updateNote{
     expectedVersion?: string;
-    noteTitle: any;
+    noteTitle?: string;
     noteContent: string;
     cover: string;
     coverFocusX?: number | null;
@@ -21,15 +21,15 @@ interface updateNote{
     carouselZoom?: number | null;
     carouselFit?: 'cover' | 'contain' | null;
     description: string;
-    noteCategory: any;
+    noteCategory?: string | number;
     noteTags: string;
     isTop: number;
-    status: any;
+    status?: string;
     updateTime: string;
 }
 
 interface newNote{
-    noteTitle: any;
+    noteTitle?: string;
     noteContent: string;
     cover: string;
     coverFocusX?: number | null;
@@ -41,10 +41,10 @@ interface newNote{
     carouselZoom?: number | null;
     carouselFit?: 'cover' | 'contain' | null;
     description: string;
-    noteCategory: any;
+    noteCategory?: string | number;
     noteTags: string;
     isTop: number;
-    status: any;
+    status?: string;
     createTime: string;
     updateTime: string;
 }
@@ -123,7 +123,7 @@ function createNote(data: newNote){
     })
 }
 
-function searchNotes(data:any, signal?: AbortSignal){
+function searchNotes(data: Record<string, unknown>, signal?: AbortSignal){
     return http({
         url: '/api/public/notes/search',
         signal,

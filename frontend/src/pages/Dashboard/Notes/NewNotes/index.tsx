@@ -25,6 +25,7 @@ import {assetDisplayName} from '../../../../utils/assetName';
 import { resolveApiAssetUrl, runtimeBaseURL } from '../../../../utils/runtimeApi';
 import {useGalleryPager} from "../../../../utils/galleryPager.ts";
 import type {NoteType} from '../../../../interface/NoteType';
+import type {RootState} from '../../../../store';
 import CoverCropModal from '../../../../components/CoverCropModal';
 import NoteTagSelect from '../../../../components/NoteTagSelect/index.tsx';
 import {adminNotesApi} from "../../../../apis/adminNotesApi";
@@ -216,8 +217,8 @@ const NewNotes = () => {
         };
     }, []);
 
-    const previewTags = useSelector((state: {tags: {tag: any[]}}) => state.tags.tag);
-    const categories = useSelector((state: {categories: any}) => state.categories.categories);
+    const previewTags = useSelector((state: RootState) => state.tags.tag);
+    const categories = useSelector((state: RootState) => state.categories.categories);
 
     const [galleryOpen, setGalleryOpen] = useState(false);
     const { images: galleryImages, loading: galleryLoading, loadingMore: galleryLoadingMore,
@@ -419,7 +420,7 @@ const NewNotes = () => {
         openCropper(true);
     };
 
-    const onFinish = async (formValues: any) => {
+    const onFinish = async (formValues: { noteTitle?: string; noteCategory?: string | number; noteTags?: string | number[]; isTop?: boolean; status?: string }) => {
         if (conflictedRef.current) {
             message.error('草稿存在版本冲突，请保留当前内容并重新打开文章后合并');
             return;

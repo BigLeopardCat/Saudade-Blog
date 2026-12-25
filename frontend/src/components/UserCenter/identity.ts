@@ -22,13 +22,14 @@ export interface RememberedUser {
 }
 
 /** 从任意来源（localStorage 解析结果）抠出规范形状；坏值一律按空字符串处理。 */
-function toRememberedUser(v: any): RememberedUser | null {
+function toRememberedUser(v: unknown): RememberedUser | null {
     if (!v || typeof v !== 'object') return null
+    const rec = v as Record<string, unknown>
     return {
-        username: typeof v.username === 'string' ? v.username : '',
-        nickname: typeof v.nickname === 'string' ? v.nickname : '',
-        avatar: typeof v.avatar === 'string' ? v.avatar : '',
-        at: typeof v.at === 'string' ? v.at : '',
+        username: typeof rec.username === 'string' ? rec.username : '',
+        nickname: typeof rec.nickname === 'string' ? rec.nickname : '',
+        avatar: typeof rec.avatar === 'string' ? rec.avatar : '',
+        at: typeof rec.at === 'string' ? rec.at : '',
     }
 }
 

@@ -12,7 +12,7 @@ regex = "=1.13.1"
 axum = { version = "0.8", features = ["macros", "multipart"] }
 tokio = { version = "1", features = ["full"] }
 tokio-util = { version = "=0.7.20", features = ["rt"] }
-sea-orm = { version = "1.1", features = [ "sqlx-postgres", "runtime-tokio-rustls", "macros", "mock" ] }
+sea-orm = { version = "1.1", features = [ "sqlx-postgres", "runtime-tokio-rustls", "macros" ] }
 sqlx = { version = "0.8", features = ["postgres", "runtime-tokio-rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -38,9 +38,11 @@ futures = "0.3"
 async-stream = "0.3"
 jieba-rs = { version = "=0.10.4", default-features = false, features = ["default-dict"] }
 unicode-normalization = "=0.1.26"
+governor = "0.10"
 sysinfo = { version = "=0.37.2", default-features = false, features = ["system", "disk"] }
 
 [dev-dependencies]
+sea-orm = { version = "1.1", features = ["mock"] }
 tokio = { version = "1", features = ["test-util"] }
 # Test HTTP clients use the production TLS and response decoding features.
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "stream", "charset"] }

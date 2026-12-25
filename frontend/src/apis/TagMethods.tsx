@@ -107,7 +107,15 @@ function delTag(level: 'one' | 'two', ids: React.Key[]) {
     })
 }
 
-function flattenTagOptions(tagList: any): TagOption[] {
+interface RawTagNode {
+    tagKey?: number | string;
+    key?: number | string;
+    title?: string;
+    color?: string;
+    children?: RawTagNode[];
+}
+
+function flattenTagOptions(tagList: unknown): TagOption[] {
     const out: TagOption[] = [];
     const seen = new Set<number>();
     const dup: number[] = [];
@@ -118,10 +126,10 @@ function flattenTagOptions(tagList: any): TagOption[] {
         seen.add(id);
         out.push({ value: id, label, keywords, color, level });
     };
-    (Array.isArray(tagList) ? tagList : []).forEach((one: any) => {
+    (Array.isArray(tagList) ? (tagList as RawTagNode[]) : []).forEach((one) => {
         const oneId = Number(one?.tagKey ?? one?.key);
         push(oneId, String(one?.title ?? ''), one?.color, 1);
-        (Array.isArray(one?.children) ? one.children : []).forEach((two: any) => {
+        (Array.isArray(one?.children) ? one.children : []).forEach((two) => {
             const twoId = Number(two?.tagKey ?? two?.key);
             push(twoId, String(two?.title ?? ''), two?.color, 2, `${one?.title} ${two?.title}`);
         });
@@ -133,14 +141,14 @@ function flattenTagOptions(tagList: any): TagOption[] {
 }
 
 /** id → 标签（一级优先），渲染用 */
-function tagLabelMap(tagList: any): Map<number, TagOption> {
+function tagLabelMap(tagList: unknown): Map<number, TagOption> {
     const map = new Map<number, TagOption>();
     flattenTagOptions(tagList).forEach(opt => map.set(opt.value, opt));
     return map;
 }
 
 /** Prefer level/id identities supplied by the article API; older rows use the catalog. */
-function noteTagOptions(noteTags: number[], tagList: any, refs?: NoteTagRef[]) {
+function noteTagOptions(noteTags: number[], tagList: unknown, refs?: NoteTagRef[]) {
     if (Array.isArray(refs)) {
         const seen = new Set<string>();
         return refs.flatMap(ref => {
@@ -158,13 +166,13 @@ function noteTagOptions(noteTags: number[], tagList: any, refs?: NoteTagRef[]) {
     });
 }
 
-function renderNoteTags(noteTags: number[], tagList: any, refs?: NoteTagRef[]) {
+function renderNoteTags(noteTags: number[], tagList: unknown, refs?: NoteTagRef[]) {
     return noteTagOptions(noteTags, tagList, refs).map(opt =>
         <Tag color={opt.color} key={opt.key}>{opt.label}</Tag>);
 }
 
 /** Keep article lists compact while preserving the complete ordered tag list. */
-function renderNoteTagsCollapsed(noteTags: number[], tagList: any, max: number = 3, refs?: NoteTagRef[]) {
+function renderNoteTagsCollapsed(noteTags: number[], tagList: unknown, max: number = 3, refs?: NoteTagRef[]) {
     const options = noteTagOptions(noteTags, tagList, refs);
     if (options.length === 0) return <span style={{opacity: .45}}>—</span>;
     const shown = options.slice(0, max);

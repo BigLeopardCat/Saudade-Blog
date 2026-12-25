@@ -130,18 +130,18 @@ describe('Frontend caching & deduplication', () => {
         const store = configureStore({ reducer: { user: userReducer } });
         const ttl = { ttlMs: 5 * 60 * 1000 };
         await Promise.all([
-            store.dispatch<any>(fetchUserInfo(ttl)),
-            store.dispatch<any>(fetchUserInfo(ttl)),
-            store.dispatch<any>(fetchSocial(ttl)),
-            store.dispatch<any>(fetchSocial(ttl)),
+            store.dispatch(fetchUserInfo(ttl)),
+            store.dispatch(fetchUserInfo(ttl)),
+            store.dispatch(fetchSocial(ttl)),
+            store.dispatch(fetchSocial(ttl)),
         ]);
         // Subsequent mounts within TTL hit cache instead of network.
-        await store.dispatch<any>(fetchUserInfo(ttl));
-        await store.dispatch<any>(fetchSocial(ttl));
+        await store.dispatch(fetchUserInfo(ttl));
+        await store.dispatch(fetchSocial(ttl));
 
         expect(httpMock).toHaveBeenCalledTimes(2);
         // Calling without ttlMs forces a fresh network read.
-        await store.dispatch<any>(fetchUserInfo());
+        await store.dispatch(fetchUserInfo());
         expect(httpMock).toHaveBeenCalledTimes(3);
     });
 });

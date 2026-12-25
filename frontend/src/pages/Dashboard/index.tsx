@@ -7,6 +7,7 @@ import MainContext from "../../components/conText.tsx";
 import Switch from "../../components/Switch";
 import SettingButton from "../../components/Buttons/SettingButton";
 import {useDispatch, useSelector} from "react-redux";
+import type {AppDispatch} from "../../store";
 import {fetchUserInfo, fetchSocial} from "../../store/components/user.tsx";
 import UserState from "../../interface/UserState";
 import {fetchCategories} from "../../store/components/categories.tsx";
@@ -78,14 +79,14 @@ const Dashboard = () => {
     const [loading, setLoading] = useState(false);
     const [searchVal, setSearchVal] = useState('');
     const [navOpen, setNavOpen] = useState(false);
-    const dispatch = useDispatch();
+    const dispatch = useDispatch<AppDispatch>();
     const siteName = useSelector((state: { user: UserState }) => state.user.name);
     const viewer = useViewerProfile();
     useEffect(() => {
-        dispatch<any>(fetchUserInfo({ ttlMs: 5 * 60 * 1000 }))
-        dispatch<any>(fetchSocial({ ttlMs: 5 * 60 * 1000 }))
-        dispatch<any>(fetchCategories())
-        dispatch<any>(fetchTags())
+        dispatch(fetchUserInfo({ ttlMs: 5 * 60 * 1000 }))
+        dispatch(fetchSocial({ ttlMs: 5 * 60 * 1000 }))
+        dispatch(fetchCategories())
+        dispatch(fetchTags())
         setLoading(true);
         setDarkMode(readDarkMode());
         const onDarkModeChange = (e: Event) => setDarkMode(!!(e as CustomEvent).detail);

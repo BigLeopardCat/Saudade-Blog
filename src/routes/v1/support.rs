@@ -189,7 +189,7 @@ pub async fn upload_my_attachment(
 
 /// `GET /api/v1/public/support/topics`
 pub async fn public_topics() -> Response {
-    envelope::ok(support::load_topics())
+    envelope::ok(support::load_topics().await)
 }
 
 /// `GET /api/v1/me/support/cases`

@@ -45,9 +45,16 @@ const STICKER_RE = /:([^:\s]{1,12}):/g
  * 返回约定与原地 splice 组合会破坏其迭代）；
  * 跳过代码块/行内代码（代码里的 :xx: 不应转表情）。
  */
+interface MdastLikeNode {
+  type?: string
+  value?: unknown
+  url?: unknown
+  children?: MdastLikeNode[]
+}
+
 export function remarkStickers(this: unknown) {
   return (tree: Root) => {
-    const transform = (node: any) => {
+    const transform = (node: MdastLikeNode) => {
       if (!node || typeof node !== 'object') return
       const children = node.children
       if (!children || !Array.isArray(children)) return
@@ -56,17 +63,17 @@ export function remarkStickers(this: unknown) {
         if (child && child.type === 'text' && typeof child.value === 'string' && child.value.includes(':')) {
           const pieces = splitStickerText(child.value)
           // A single sticker replaces one text node too; unmatched text stays unchanged.
-          if (pieces.length !== 1 || pieces[0] !== child.value) children.splice(i, 1, ...pieces)
+          if (pieces.length !== 1 || pieces[0] !== child.value) children.splice(i, 1, ...(pieces as MdastLikeNode[]))
         } else if (child?.type === 'image' && typeof child.url === 'string'
                    && /^:[^:\s]{1,12}:$/.test(child.url)) {
           const pieces = splitStickerText(child.url)
-          if (pieces[0] !== child.url) children.splice(i, 1, ...pieces)
+          if (pieces[0] !== child.url) children.splice(i, 1, ...(pieces as MdastLikeNode[]))
         }
         // 非文本节点继续下钻（inlineCode/code 是叶子，无 children 自动跳过）
         transform(child)
       }
     }
-    transform(tree)
+    transform(tree as unknown as MdastLikeNode)
   }
 }
 
@@ -84,7 +91,7 @@ function matchStickers(value: string): RegExpExecArray[] {
 }
 
 /** 把一段文本拆成 text/image 交替节点；无命中时原样返回 [原文] */
-function splitStickerText(value: string): any[] {
+function splitStickerText(value: string): Array<string | Record<string, unknown>> {
   const pieces = splitStickers(value)
   if (!pieces.some(piece => piece.kind === 'sticker')) return [value]
   return pieces.map(piece => piece.kind === 'text' ? { type: 'text', value: piece.text } : ({
@@ -123,5 +130,5 @@ export function splitStickers(value: string): StickerPiece[] {
 
 /** bytemd 插件形式（文章 Viewer / 后台 Editor 用） */
 export const bytemdStickers = {
-  remark: (processor: any) => processor.use(remarkStickers),
+  remark: <T extends { use: (plugin: typeof remarkStickers) => T }>(processor: T): T => processor.use(remarkStickers),
 }

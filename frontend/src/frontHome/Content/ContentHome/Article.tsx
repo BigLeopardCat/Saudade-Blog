@@ -7,10 +7,11 @@ import type {CategoriesType} from '../../../interface/CategoriesType'
 
 interface tag
 {
-    tagKey: number;
-    color: string;
+    tagKey?: number;
+    key?: number;
+    color?: string;
     title: string;
-    children: any[]
+    children?: unknown[]
 }
 export interface ArticleOption {
     item: NoteType

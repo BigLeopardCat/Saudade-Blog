@@ -1,6 +1,7 @@
 import React, {useMemo, useRef, useState} from "react";
 import {Button, Divider, Input, Select, Space, Tag, message} from "antd";
 import {useDispatch, useSelector} from "react-redux";
+import type {AppDispatch} from "../../store";
 import {addTagOne, flattenTagOptions} from "../../apis/TagMethods.tsx";
 import {fetchTags} from "../../store/components/tags.tsx";
 import {catalogApi} from "../../store/catalogApi";
@@ -35,8 +36,8 @@ const NoteTagSelect: React.FC<NoteTagSelectProps> = ({
     style,
     disabled,
 }) => {
-    const dispatch = useDispatch();
-    const tagList = useSelector((state: {tags: any}) => state.tags.tag);
+    const dispatch = useDispatch<AppDispatch>();
+    const tagList = useSelector((state: {tags: {tag: unknown[]}}) => state.tags.tag);
     const [newTagName, setNewTagName] = useState('');
     const [creating, setCreating] = useState(false);
 
@@ -70,9 +71,9 @@ const NoteTagSelect: React.FC<NoteTagSelectProps> = ({
             try {
                 // A pre-write read must finish before requesting the dictionary
                 // that contains the newly created ID (forceRefetch still dedupes).
-                const pending = dispatch<any>(catalogApi.util.getRunningQueryThunk('tags', undefined));
+                const pending = dispatch(catalogApi.util.getRunningQueryThunk('tags', undefined));
                 if (pending) await pending;
-                await dispatch<any>(fetchTags(true)).unwrap();
+                await dispatch(fetchTags(true)).unwrap();
             } catch {
                 // The write is already confirmed. Never offer to repeat it just
                 // because the following read failed.

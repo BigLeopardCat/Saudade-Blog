@@ -11,6 +11,7 @@ import LanguageSwitcher from '../../components/LanguageSwitcher';
 import TopMao from "../../components/TopMao";
 import {fetchCategories} from "../../store/components/categories.tsx";
 import {useDispatch, useSelector} from "react-redux";
+import type {AppDispatch, RootState} from "../../store";
 import {fetchTags} from "../../store/components/tags.tsx";
 import {fetchSocial, fetchUserInfo} from "../../store/components/user.tsx";
 import AggregateSearch from '../../components/AggregateSearch';
@@ -40,7 +41,7 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
     const [centerOpen, setCenterOpen] = useState(false)
     const { counts: unreadCounts } = useUnread(isLogin === 1)
     const [showMobileCategory, setShowMobileCategory] = useState(false);
-    const dispatch = useDispatch()
+    const dispatch = useDispatch<AppDispatch>()
     const navigate = useNavigate();
     const location = useLocation();
     const overDarkBanner = location.pathname.startsWith('/article/');
@@ -51,15 +52,15 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
         const timer = setTimeout(() => setAnimation(''), 1100);
         return () => clearTimeout(timer);
     }, [animation]);
-    const categoryList = useSelector((state: any) => state.categories.categories)
+    const categoryList = useSelector((state: RootState) => state.categories.categories)
     const viewerAvatar = useViewerAvatar()
     const blogTitle = useSelector((state:{user:{blogTitle: string}}) => state.user.blogTitle)
 
     useEffect(() => {
-        dispatch<any>(fetchCategories())
-        dispatch<any>(fetchTags())
-        dispatch<any>(fetchUserInfo({ ttlMs: 5 * 60 * 1000 }))
-        dispatch<any>(fetchSocial({ ttlMs: 5 * 60 * 1000 }))
+        dispatch(fetchCategories())
+        dispatch(fetchTags())
+        dispatch(fetchUserInfo({ ttlMs: 5 * 60 * 1000 }))
+        dispatch(fetchSocial({ ttlMs: 5 * 60 * 1000 }))
         const status = localStorage.getItem('tokenKey')
         if (status !== null) {
             setLogin(1)
@@ -250,7 +251,7 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
                                 <div style={{height: 30}}><SceneIcon name="category"/>{tr("分类")}</div>
                             </li>
                             {showMobileCategory && <ul className='twoBar'>
-                                {categoryList.map((item: { categoryKey: Key | null | undefined; pathName: any; icon: any; categoryTitle: string | number | boolean | ReactElement | Iterable<ReactNode> | ReactPortal | null | undefined; }) => (
+                                {categoryList.map((item: { categoryKey: Key | null | undefined; pathName: string; icon: string; categoryTitle: string | number | boolean | ReactElement | Iterable<ReactNode> | ReactPortal | null | undefined; }) => (
                                     <li key={item.categoryKey} onClick={() => { closePhoneBar(); navigate(`category/${item.pathName}`); }} style={{fontSize: 15}}><i className={`fa ${item.icon}`} aria-hidden="true" style={{verticalAlign: 'middle'}}></i>{item.categoryTitle}</li>
                                 ))}
                             </ul>}
@@ -282,7 +283,7 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
                                     color: 'rgba(0, 0, 0, 0.83)'
                                 }}></i>
                                 <ul>
-                                    {categoryList.map((item: { categoryKey: Key | null | undefined; pathName: any; icon: any; categoryTitle: string | number | boolean | ReactElement | Iterable<ReactNode> | ReactPortal | null | undefined; }) => (
+                                    {categoryList.map((item: { categoryKey: Key | null | undefined; pathName: string; icon: string; categoryTitle: string | number | boolean | ReactElement | Iterable<ReactNode> | ReactPortal | null | undefined; }) => (
                                         <li key={item.categoryKey} onClick={() => navigate(`category/${item.pathName}`)}><i className={`iconfont ${item.icon}`} style={{fontSize: 20}}></i>{item.categoryTitle}</li>
                                     ))}
                                 </ul>

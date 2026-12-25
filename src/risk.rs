@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
 use chrono::{Duration, NaiveDateTime};
 use sea_orm::{
@@ -266,10 +265,10 @@ async fn count_recent(state: &AppState, uid: i32, since: NaiveDateTime) -> i64 {
     comments + talks
 }
 
-/// 按用户记录放行的发送尝试；后续校验或写入失败仍占用最小间隔。
+/// 按用户记录放行的发送尝试；后续校验或写入失败仍占用最小间隔（底层由 `governor` 驱动）。
 #[derive(Clone)]
 pub struct PostRateLimiter {
-    last: Arc<Mutex<HashMap<i32, Instant>>>,
+    limiters: Arc<Mutex<HashMap<u64, Arc<governor::DefaultKeyedRateLimiter<i32>>>>>,
 }
 
 impl Default for PostRateLimiter {
@@ -280,7 +279,9 @@ impl Default for PostRateLimiter {
 
 impl PostRateLimiter {
     pub fn new() -> Self {
-        Self { last: Arc::new(Mutex::new(HashMap::new())) }
+        Self {
+            limiters: Arc::new(Mutex::new(HashMap::new())),
+        }
     }
 
     /// 放行时记录时间；拒绝时返回剩余秒数。gap_secs <= 0 关闭间隔限制。
@@ -288,25 +289,37 @@ impl PostRateLimiter {
         if gap_secs <= 0 {
             return Ok(());
         }
-        let now = Instant::now();
-        let gap = std::time::Duration::from_secs(gap_secs as u64);
-        let mut map = match self.last.lock() {
-            Ok(m) => m,
-            // 互斥锁中毒（别的线程 panic 过）：宁可放行，也不要因为一把锁让全站发不出内容
-            Err(_) => return Ok(()),
+        let secs = gap_secs as u64;
+        let limiter = {
+            let mut map = match self.limiters.lock() {
+                Ok(m) => m,
+                Err(_) => return Ok(()),
+            };
+            map.entry(secs)
+                .or_insert_with(|| {
+                    let quota = governor::Quota::with_period(std::time::Duration::from_secs(secs))
+                        .unwrap_or_else(|| {
+                            governor::Quota::per_second(std::num::NonZeroU32::MIN)
+                        })
+                        .allow_burst(std::num::NonZeroU32::MIN);
+                    Arc::new(governor::RateLimiter::keyed(quota))
+                })
+                .clone()
         };
-        // 惰性清理：条目只在窗口内有用，攒到一定量时把过期的丢掉
-        if map.len() > 4096 {
-            map.retain(|_, t| now.duration_since(*t) < gap * 8);
+        if limiter.len() > 4096 {
+            limiter.retain_recent();
         }
-        if let Some(prev) = map.get(&uid) {
-            let elapsed = now.duration_since(*prev);
-            if elapsed < gap {
-                return Err((gap - elapsed).as_secs().max(1) as i64);
+        match limiter.check_key(&uid) {
+            Ok(()) => Ok(()),
+            Err(not_until) => {
+                use governor::clock::Clock;
+                let wait = not_until
+                    .wait_time_from(governor::clock::DefaultClock::default().now())
+                    .as_secs()
+                    .max(1);
+                Err(wait as i64)
             }
         }
-        map.insert(uid, now);
-        Ok(())
     }
 }
 

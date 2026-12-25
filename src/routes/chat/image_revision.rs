@@ -73,10 +73,13 @@ pub async fn handler(
     ) {
         return failure(StatusCode::NOT_FOUND, "会话不存在");
     }
-    let client = match reqwest::Client::builder().no_proxy().build() {
-        Ok(client) => client,
-        Err(_) => return failure(StatusCode::BAD_GATEWAY, "Agent 暂不可用"),
-    };
+    static AGENT_HTTP: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(|| {
+        reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    });
+    let client = &*AGENT_HTTP;
     let response=match client.post(format!("{}/confirmation/image-revision",crate::ai_services::agent_base_url()))
         .header("X-Agent-Assertion",assertion)
         .json(&json!({"user_id":uid,"conversation_id":req.conversation_id,"token":req.token,"draft":req.draft}))

@@ -142,10 +142,13 @@ async fn control(
         payload["input_id"] = json!(req.input_id);
         payload["text"] = json!(req.text.as_deref().unwrap_or("").trim());
     }
-    let client = match reqwest::Client::builder().no_proxy().build() {
-        Ok(value) => value,
-        Err(_) => return failure(StatusCode::BAD_GATEWAY, "agent_unavailable"),
-    };
+    static AGENT_HTTP: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(|| {
+        reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    });
+    let client = &*AGENT_HTTP;
     let response = match client
         .post(format!(
             "{}/{endpoint}",

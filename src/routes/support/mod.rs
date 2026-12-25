@@ -338,12 +338,12 @@ fn parse_extension_topics(raw: &str, seen_ids: &mut std::collections::HashSet<St
     out
 }
 
-pub(crate) fn load_topics_from_path(path: Option<&std::path::Path>) -> Vec<TopicItem> {
+pub(crate) async fn load_topics_from_path(path: Option<&std::path::Path>) -> Vec<TopicItem> {
     let mut items = builtin_topics();
     let Some(file_path) = path else {
         return items;
     };
-    let raw = match std::fs::read_to_string(file_path) {
+    let raw = match tokio::fs::read_to_string(file_path).await {
         Ok(content) => content,
         Err(err) => {
             tracing::warn!(path = %file_path.display(), error = %err, "unable to read SUPPORT_EXTENSIONS_FILE");
@@ -362,7 +362,7 @@ struct CachedTopics {
 }
 
 /// Load built-in support topics merged with optional `SUPPORT_EXTENSIONS_FILE` (cached by mtime).
-pub(crate) fn load_topics() -> Vec<TopicItem> {
+pub(crate) async fn load_topics() -> Vec<TopicItem> {
     use std::sync::{LazyLock, RwLock};
     static CACHE: LazyLock<RwLock<Option<CachedTopics>>> = LazyLock::new(|| RwLock::new(None));
 
@@ -374,7 +374,8 @@ pub(crate) fn load_topics() -> Vec<TopicItem> {
     let Some(file_path) = path else {
         return builtin_topics();
     };
-    let mtime = std::fs::metadata(&file_path)
+    let mtime = tokio::fs::metadata(&file_path)
+        .await
         .ok()
         .and_then(|meta| meta.modified().ok());
 
@@ -386,7 +387,7 @@ pub(crate) fn load_topics() -> Vec<TopicItem> {
         }
     }
 
-    let merged = load_topics_from_path(Some(&file_path));
+    let merged = load_topics_from_path(Some(&file_path)).await;
     if let Ok(mut guard) = CACHE.write() {
         *guard = Some(CachedTopics {
             path: file_path,
@@ -398,7 +399,7 @@ pub(crate) fn load_topics() -> Vec<TopicItem> {
 }
 
 async fn topics() -> Json<ApiResponse<Vec<TopicItem>>> {
-    Json(ApiResponse::success(load_topics()))
+    Json(ApiResponse::success(load_topics().await))
 }
 
 async fn list(
@@ -631,10 +632,10 @@ mod tests {
         assert_eq!(parsed[0].href, "/support");
     }
 
-    #[test]
-    fn missing_extension_file_falls_back_to_builtin_topics() {
+    #[tokio::test]
+    async fn missing_extension_file_falls_back_to_builtin_topics() {
         let missing_path = std::path::Path::new("/tmp/nonexistent-saudade-ext-file.json");
-        let items = load_topics_from_path(Some(missing_path));
+        let items = load_topics_from_path(Some(missing_path)).await;
         assert_eq!(items.len(), TOPICS.len());
     }
 }

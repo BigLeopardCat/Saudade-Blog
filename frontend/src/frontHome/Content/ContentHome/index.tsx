@@ -14,6 +14,7 @@ import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {hasArticleInvalidation} from "../../../components/UserCenter/agentTurn.ts";
 import {useLiveRefresh} from "../../../utils/liveRefresh.ts";
 import {useSelector} from "react-redux";
+import type {RootState} from "../../../store";
 import UserState from "../../../interface/UserState";
 import {formatNote, NoteType} from "../../../interface/NoteType";
 import {categoryList} from "../../../store/components/categories.tsx";
@@ -143,7 +144,7 @@ const ContentHome = () => {
     }, [feed]);
     const [enterAnimation] = useState(() => !(isCachedOther && cachedOtherArticles.length > 0))
     const Categories = useSelector((state: { categories: categoryList }) => state.categories.categories);
-    const tagList = useSelector((state: {tags: any}) => state.tags.tag)
+    const tagList = useSelector((state: RootState) => state.tags.tag)
     const social = useSelector((state:{user:{social: SocialType}}) => state.user.social)
 
     useEffect(() => {

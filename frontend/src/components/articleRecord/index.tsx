@@ -28,7 +28,7 @@ interface ArticleRecordProps {
 const ArticleRecord = ({isDark}: ArticleRecordProps) => {
     const navigate = useNavigate();
     const [newNotes,setNewNotes] = useState<NoteType[]>([]);
-    const tagList = useSelector((state: {tags: any}) => state.tags.tag)
+    const tagList = useSelector((state: {tags: {tag: unknown[]}}) => state.tags.tag)
     const socialGithub = useSelector((state: {user: {social: SocialType}}) => state.user.social?.socialGithub)
     const githubUser = githubUserOf(socialGithub)
 

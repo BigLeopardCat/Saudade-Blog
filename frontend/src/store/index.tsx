@@ -13,6 +13,7 @@ import {
 import { catalogApi } from './catalogApi';
 import {galleryApi} from '../apis/galleryApi';
 import {privateApi, FAVORITES_CHANGED_EVENT, UNREAD_CHANGED_EVENT} from '../apis/privateApi';
+import {supportApi} from '../apis/supportApi';
 
 const store = configureStore({
     reducer: {
@@ -23,8 +24,9 @@ const store = configureStore({
         [catalogApi.reducerPath]: catalogApi.reducer,
         [galleryApi.reducerPath]: galleryApi.reducer,
         [privateApi.reducerPath]: privateApi.reducer,
+        [supportApi.reducerPath]: supportApi.reducer,
     },
-    middleware: getDefaultMiddleware => getDefaultMiddleware().concat(catalogApi.middleware, galleryApi.middleware, privateApi.middleware),
+    middleware: getDefaultMiddleware => getDefaultMiddleware().concat(catalogApi.middleware, galleryApi.middleware, privateApi.middleware, supportApi.middleware),
 })
 
 setupListeners(store.dispatch);
@@ -33,9 +35,11 @@ window.addEventListener(AGENT_TURN_DONE_EVENT, event => {
     // Always refresh unread badge after any Agent turn (Tier 1 writes & async fulfillers
     // may create notifications without a confirmation card).
     store.dispatch(privateApi.util.invalidateTags(['Unread']));
+    store.dispatch(supportApi.util.invalidateTags(['Support']));
     if (delayedUnreadTimer) clearTimeout(delayedUnreadTimer);
     delayedUnreadTimer = setTimeout(() => {
         store.dispatch(privateApi.util.invalidateTags(['Unread']));
+    store.dispatch(supportApi.util.invalidateTags(['Support']));
     }, 3500);
     if (hasCatalogMutation(event)) {
         store.dispatch(catalogApi.util.invalidateTags(['Search']));
@@ -60,8 +64,10 @@ function resetPrivateQueries() {
     }
     for (const query of store.dispatch(privateApi.util.getRunningQueriesThunk())) query.abort();
     for (const query of store.dispatch(galleryApi.util.getRunningQueriesThunk())) query.abort();
+    for (const query of store.dispatch(supportApi.util.getRunningQueriesThunk())) query.abort();
     store.dispatch(privateApi.util.resetApiState());
     store.dispatch(galleryApi.util.resetApiState());
+    store.dispatch(supportApi.util.resetApiState());
 }
 window.addEventListener('auth-change', resetPrivateQueries);
 window.addEventListener('storage', event => {
