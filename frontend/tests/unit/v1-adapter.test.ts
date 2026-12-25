@@ -1,0 +1,173 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+
+const mockRequest = vi.fn();
+
+vi.mock('../../src/apis/axios.tsx', () => ({
+    default: {
+        request: (...args: unknown[]) => mockRequest(...args),
+    },
+}));
+
+import { v1Request } from '../../src/apis/v1Adapter';
+import {
+    addFavorite,
+    applyQuotaReset,
+    errMsg,
+    getMyQuota,
+    getQuotaRequests,
+    ok,
+    removeFavorite,
+    reviewQuotaRequest,
+} from '../../src/apis/ProfileMethods';
+import { getTodos } from '../../src/apis/DashboardMethods';
+import { createTalk, delTalkById, updateTalkById } from '../../src/apis/TalkMethods';
+import { createAnnouncement, deleteAnnouncement } from '../../src/apis/AnnouncementMethods';
+
+describe('v1Adapter and Batch 1 /api/v1/* frontend migrations', () => {
+    beforeEach(() => {
+        mockRequest.mockReset();
+    });
+
+    it('adapts 201 success, attaches Idempotency-Key on mutations, and maps 409 error cleanly', async () => {
+        mockRequest.mockResolvedValueOnce({
+            status: 201,
+            data: { data: { id: 12 } },
+        });
+        const okRes = await applyQuotaReset('need more turns');
+        expect(ok(okRes)).toBe(true);
+        const callCfg = mockRequest.mock.calls[0][0];
+        expect(callCfg.url).toBe('/api/v1/me/quota/apply');
+        expect(callCfg.method).toBe('POST');
+        expect(callCfg.headers['Idempotency-Key']).toBeTruthy();
+
+        mockRequest.mockResolvedValueOnce({
+            status: 409,
+            data: { error: { code: 'duplicate', message: '你已经有一份待处理的申请了' } },
+        });
+        const errRes = await applyQuotaReset('dup');
+        expect(ok(errRes)).toBe(false);
+        expect(errRes.status).toBe(409);
+        expect(errMsg(errRes)).toBe('你已经有一份待处理的申请了');
+    });
+
+    it('maps /api/v1/me/quota and /api/v1/admin/quota-requests snake_case payloads', async () => {
+        mockRequest.mockResolvedValueOnce({
+            status: 200,
+            data: {
+                data: {
+                    used: 15,
+                    limit: 20,
+                    remaining: 5,
+                    unlimited: false,
+                    pending_request: {
+                        id: 9,
+                        reason: 'review',
+                        created_at: '2026-12-25T10:00:00',
+                    },
+                },
+            },
+        });
+        const quota = await getMyQuota();
+        expect(ok(quota)).toBe(true);
+        expect(quota.data.data.pendingRequest).toEqual({
+            id: 9,
+            reason: 'review',
+            createdAt: '2026-12-25T10:00:00',
+        });
+
+        mockRequest.mockResolvedValueOnce({
+            status: 200,
+            data: {
+                data: [
+                    {
+                        id: 9,
+                        user_id: 7,
+                        username: 'alice',
+                        nickname: 'Alice',
+                        used: 20,
+                        limit: 20,
+                        reason: 'more',
+                        status: 0,
+                        note: null,
+                        created_at: '2026-12-25T10:00:00',
+                        handled_at: null,
+                    },
+                ],
+            },
+        });
+        const list = await getQuotaRequests('pending');
+        expect(ok(list)).toBe(true);
+        expect(list.data.data[0].userId).toBe(7);
+        expect(list.data.data[0].createdAt).toBe('2026-12-25T10:00:00');
+    });
+
+    const lastCall = () => mockRequest.mock.calls[mockRequest.mock.calls.length - 1]?.[0];
+
+    it('routes favorites, quota review, todos, announcements, and talks through /api/v1/*', async () => {
+        mockRequest.mockResolvedValue({ status: 200, data: { data: [] } });
+
+        await addFavorite(42);
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/me/favorites/42',
+            method: 'POST',
+        });
+
+        await removeFavorite(42);
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/me/favorites/42',
+            method: 'DELETE',
+        });
+
+        await reviewQuotaRequest(9, true, '');
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/admin/quota-requests/9/review',
+            method: 'POST',
+            data: { approved: true, reason: '' },
+        });
+
+        mockRequest.mockResolvedValueOnce({
+            status: 200,
+            data: { data: [{ id: 1, text: 'Ship v1', done: false, due_date: '2026-12-30' }] },
+        });
+        const todos = await getTodos();
+        expect(todos.data.data).toEqual([{ text: 'Ship v1', done: false, date: '2026-12-30' }]);
+
+        await createAnnouncement({ title: 'Notice', content: 'Body' });
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/admin/announcements',
+            method: 'POST',
+        });
+
+        await deleteAnnouncement([3, 4]);
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/admin/announcements',
+            method: 'DELETE',
+            data: { ids: [3, 4] },
+        });
+
+        await createTalk({ talkKey: 0, talkTitle: 'Hi', content: 'World', createTime: new Date(), updateTime: new Date() });
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/admin/talks',
+            method: 'POST',
+            data: { title: 'Hi', content: 'World' },
+        });
+
+        await updateTalkById({ talkTitle: 'Hi2', content: 'World2', updateTime: '' }, 8);
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/admin/talks/8',
+            method: 'PATCH',
+            data: { title: 'Hi2', content: 'World2' },
+        });
+
+        await delTalkById(8);
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/admin/talks',
+            method: 'DELETE',
+            data: { ids: [8] },
+        });
+
+        // GET requests do not attach Idempotency-Key
+        await v1Request({ url: '/api/v1/me/quota', method: 'GET' });
+        expect(lastCall().headers['Idempotency-Key']).toBeUndefined();
+    });
+});

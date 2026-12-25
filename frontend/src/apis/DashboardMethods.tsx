@@ -1,14 +1,29 @@
 import http from "./axios.tsx";
 import {errMsg, ok, type Envelope} from "./ProfileMethods.tsx";
+import {v1Request} from "./v1Adapter";
 import type {DashboardTodo} from "../interface/DashboardType";
 
 export {errMsg, ok};
 
-/** GET /api/protected/todos：我的整份待办（按位次，服务端已排好） */
+interface V1TodoDto {
+    id: number;
+    text: string;
+    done: boolean;
+    due_date?: string | null;
+}
+
+/** GET /api/v1/admin/todos：我的整份待办（按位次，服务端已排好） */
 export function getTodos() {
-    return http<Envelope<DashboardTodo[]>>({
-        url: "/api/protected/todos",
+    return v1Request<V1TodoDto[], DashboardTodo[]>({
+        url: "/api/v1/admin/todos",
         method: "GET",
+        params: {include_done: true, limit: 100},
+        map: (rows) =>
+            (Array.isArray(rows) ? rows : []).map((row) => ({
+                text: row.text,
+                done: row.done,
+                date: row.due_date ?? null,
+            })),
     });
 }
 

@@ -1,4 +1,5 @@
 import http from "./axios.tsx";
+import { v1Request } from "./v1Adapter";
 
 function getAnnouncements() {
     return http({
@@ -8,10 +9,10 @@ function getAnnouncements() {
 }
 
 function createAnnouncement(data: { title: string; content: string }) {
-    return http({
-        url: '/api/protected/announcements',
+    return v1Request({
+        url: '/api/v1/admin/announcements',
         method: 'POST',
-        data: data
+        data,
     })
 }
 
@@ -24,10 +25,10 @@ function updateAnnouncement(id: number, data: { title: string; content: string }
 }
 
 function deleteAnnouncement(ids: number[]) {
-    return http({
-        url: '/api/protected/announcements',
+    return v1Request({
+        url: '/api/v1/admin/announcements',
         method: 'DELETE',
-        data: ids
+        data: { ids },
     })
 }
 

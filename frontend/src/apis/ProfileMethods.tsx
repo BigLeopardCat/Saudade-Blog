@@ -1,4 +1,5 @@
 import http from "./axios.tsx";
+import { v1Request } from "./v1Adapter";
 import type {
     FavoriteItem,
     Mailbox,
@@ -85,18 +86,34 @@ function getFavoriteState(noteId: number, signal?: AbortSignal) {
 
 export type FavoriteMutation = { ownerUserId: number; noteId: number; isFavorite: boolean; changed: boolean }
 
+interface V1FavoriteMutation {
+    article_id: number;
+    favorited: boolean;
+}
+
 function addFavorite(noteId: number) {
-    return http<Envelope<FavoriteMutation>>({
-        url: "/api/protected/favorites",
+    return v1Request<V1FavoriteMutation, FavoriteMutation>({
+        url: `/api/v1/me/favorites/${noteId}`,
         method: "POST",
-        data: { noteId },
+        map: (raw) => ({
+            ownerUserId: 0,
+            noteId: raw?.article_id ?? noteId,
+            isFavorite: raw?.favorited ?? true,
+            changed: true,
+        }),
     });
 }
 
 function removeFavorite(noteId: number) {
-    return http<Envelope<FavoriteMutation>>({
-        url: `/api/protected/favorites/${noteId}`,
+    return v1Request<V1FavoriteMutation, FavoriteMutation>({
+        url: `/api/v1/me/favorites/${noteId}`,
         method: "DELETE",
+        map: (raw) => ({
+            ownerUserId: 0,
+            noteId: raw?.article_id ?? noteId,
+            isFavorite: raw?.favorited ?? false,
+            changed: true,
+        }),
     });
 }
 
@@ -223,42 +240,93 @@ function getMyTalks() {
 }
 
 
-/** 我的额度现状（个人中心「对话额度」页签）。`used/limit/remaining` 与 `/chat` body 里的
- *  `chat_quota` 同源；`pendingRequest` 是我最新一份待处理申请（null = 没有）。 */
+interface V1MyQuotaResponse {
+    used: number;
+    limit: number;
+    remaining: number;
+    unlimited: boolean;
+    pending_request?: {
+        id: number;
+        reason?: string | null;
+        created_at: string;
+    } | null;
+}
+
+interface V1AdminQuotaRequestDto {
+    id: number;
+    user_id: number;
+    username: string;
+    nickname: string;
+    used: number;
+    limit: number;
+    reason?: string | null;
+    status: number;
+    note?: string | null;
+    created_at: string;
+    handled_at?: string | null;
+}
+
+/** 我的额度现状（个人中心「对话额度」页签），走 `/api/v1/me/quota` 统一契约。 */
 function getMyQuota() {
-    return http<Envelope<QuotaInfo>>({
-        url: "/api/protected/quota",
+    return v1Request<V1MyQuotaResponse, QuotaInfo>({
+        url: "/api/v1/me/quota",
         method: "GET",
+        map: (raw) => ({
+            used: raw.used,
+            limit: raw.limit,
+            remaining: raw.remaining,
+            unlimited: raw.unlimited,
+            pendingRequest: raw.pending_request
+                ? {
+                      id: raw.pending_request.id,
+                      reason: raw.pending_request.reason ?? null,
+                      createdAt: raw.pending_request.created_at,
+                  }
+                : null,
+        }),
     });
 }
 
-/** 提交一份额度重置申请。`reason` 可空（空串按"没填"处理，后端存 NULL）；
- *  已有待处理申请时后端回 `你已经有一份待处理的申请了`（code=500，走 errMsg）。 */
+/** 提交一份额度重置申请，走 `/api/v1/me/quota/apply`（自动附带 Idempotency-Key）。 */
 function applyQuotaReset(reason: string) {
-    return http<Envelope<string>>({
-        url: "/api/protected/quota/apply",
+    return v1Request<unknown, string>({
+        url: "/api/v1/me/quota/apply",
         method: "POST",
         data: { reason },
+        map: () => "ok",
     });
 }
 
-/** 申请队列（后台「额度管理」页签 + agent 的 list_quota_requests 工具共用这一条接口）。
- *  `status` 传 `'pending'` 只看待处理，其余（含不传）看全部。 */
+/** 申请队列（后台「额度管理」页签），走 `/api/v1/admin/quota-requests`。 */
 function getQuotaRequests(status?: 'pending' | 'all') {
-    return http<Envelope<QuotaRequestRow[]>>({
-        url: "/api/protected/quota/requests",
+    return v1Request<V1AdminQuotaRequestDto[], QuotaRequestRow[]>({
+        url: "/api/v1/admin/quota-requests",
         method: "GET",
-        params: status ? { status } : undefined,
+        params: { status: status ?? "all", limit: 50 },
+        map: (rows) =>
+            (Array.isArray(rows) ? rows : []).map((row) => ({
+                id: row.id,
+                userId: row.user_id,
+                username: row.username,
+                nickname: row.nickname,
+                used: row.used,
+                limit: row.limit,
+                reason: row.reason ?? null,
+                status: row.status,
+                note: row.note ?? null,
+                createdAt: row.created_at,
+                handledAt: row.handled_at ?? null,
+            })),
     });
 }
 
-/** 批准 / 驳回一份申请。`reason` 只在驳回时有意义（批准时后端恒把 note 落 NULL）。
- *  **批准会清零对方的计数器**，且界面上撤不回来。 */
+/** 批准 / 驳回一份申请，走 `/api/v1/admin/quota-requests/{id}/review`（幂等保护）。 */
 function reviewQuotaRequest(id: number, approved: boolean, reason?: string) {
-    return http<Envelope<string>>({
-        url: `/api/protected/quota/requests/${id}/review`,
+    return v1Request<unknown, string>({
+        url: `/api/v1/admin/quota-requests/${id}/review`,
         method: "POST",
         data: { approved, reason: reason ?? "" },
+        map: () => "ok",
     });
 }
 

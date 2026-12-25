@@ -1,4 +1,5 @@
 import http from "./axios.tsx";
+import {v1Request} from "./v1Adapter";
 import {Talk, updateTalk} from "../interface/TalkType";
 
 function getTalkList(){
@@ -9,25 +10,26 @@ function getTalkList(){
 }
 
 function updateTalkById(data:updateTalk,isEdit: number){
-    return http({
-        url: `/api/protect/talk/${isEdit}`,
-        method: "PUT",
-        data: data
+    return v1Request({
+        url: `/api/v1/admin/talks/${isEdit}`,
+        method: "PATCH",
+        data: { title: data.talkTitle, content: data.content }
     })
 }
 
 function delTalkById(id: number){
-    return http({
-        url: `/api/protect/talk/${id}`,
-        method: "DELETE"
+    return v1Request({
+        url: '/api/v1/admin/talks',
+        method: "DELETE",
+        data: { ids: [id] }
     })
 }
 
 function createTalk(data:Talk){
-    return http({
-        url: '/api/protect/talk',
+    return v1Request({
+        url: '/api/v1/admin/talks',
         method: "POST",
-        data: data
+        data: { title: data.talkTitle, content: data.content }
     })
 }
 
