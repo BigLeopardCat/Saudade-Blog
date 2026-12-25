@@ -109,6 +109,7 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f # v2.0.0
         with:
           toolchain: 1.100.1
+          components: clippy
           rustflags: "-D warnings"
           cache: false
 
@@ -193,12 +194,18 @@ jobs:
           mkdir -p "$UPLOAD_DIR"
           python3 scripts/verify_uploads.py
 
+      - name: Rust clippy（strict -D warnings）
+        run: cargo clippy --lib --bins -- -D warnings
+
       - name: Rust tests（MockDatabase + 真 PG 两层）
         env:
           TEST_PG_URL: postgres://postgres:ci-root-pw@127.0.0.1:5432/saudade_blog
           JWT_SECRET: isolated-ci-consistency-test-secret
           AGENT_ASSERTION_SECRET: isolated-ci-assertion-key-at-least-32-bytes
           BLOG_DELEGATION_SECRET: isolated-ci-delegation-key-at-least-32-bytes
+          RAG_WEBHOOK_SECRET: isolated-ci-rag-webhook-key-32-bytes!
+          MCP_MINT_SECRET: isolated-ci-mcp-mint-key-at-least-32b!
+          INTERNAL_MESSAGE_SECRET: isolated-ci-internal-msg-key-32bytes!
         run: cargo test
 
       - name: Operations regression tests
@@ -263,7 +270,7 @@ jobs:
         env:
           SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          cargo build --release
+          cargo build --release --locked
           mkdir backend-candidate
           cp target/release/saudade_blog_bin backend-candidate/
           python3 - <<'PY'
@@ -345,12 +352,12 @@ jobs:
         env:
           PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT: 45000
         run: npx --no-install playwright install chromium
-      - name: Checkout pinned v2 Agent contract fixture
+      - name: Checkout pinned Agent contract fixture
         if: needs.check.outputs.backend_candidate == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: BigLeopardCat/saudade-blog-agent
-          ref: aa5a885f0e4abb7ab989757f7b5af8ec7b4ca009
+          ref: 3023e72ab8a51b6e17caf7d67c6547239449a93d
           path: _agent-stack
           persist-credentials: false
       - name: Setup stack Python
@@ -359,7 +366,7 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: _agent-stack/uv.lock
-      - name: Prepare isolated v2 stack dependencies and candidate
+      - name: Prepare isolated stack dependencies and candidate
         if: needs.check.outputs.backend_candidate == 'true'
         timeout-minutes: 6
         working-directory: ${{ github.workspace }}
@@ -373,7 +380,7 @@ jobs:
             -D '${{ runner.temp }}/chat-stack-bin'
           chmod +x '${{ runner.temp }}/chat-stack-bin/saudade_blog_bin'
           uv sync --locked --no-dev --project _agent-stack
-      - name: Real v2 cross-repo E2E contract drill
+      - name: Real cross-repo E2E contract drill
         if: needs.check.outputs.backend_candidate == 'true'
         timeout-minutes: 4
         working-directory: _agent-stack
@@ -427,10 +434,17 @@ jobs:
         with:
           toolchain: 1.100.1
           rustflags: "-D warnings"
+          cache: false
+
+      - name: Cache cargo (release profile)
+        if: needs.check-changes.outputs.deploy == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: cargo-release
 
       - name: Build Backend
         if: needs.check-changes.outputs.deploy == 'true'
-        run: cargo build --release
+        run: cargo build --release --locked
 
       - name: Setup Node.js
         if: needs.check-changes.outputs.deploy == 'true'
@@ -438,6 +452,8 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Build Frontend
         if: needs.check-changes.outputs.deploy == 'true'
