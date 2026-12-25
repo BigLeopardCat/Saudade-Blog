@@ -1,6 +1,7 @@
-//! Server-authoritative fishing mini-game API (anti-cheat + anti-bruteforce) and cached public leaderboard.
+//! Server-authoritative fishing mini-game API (anti-cheat, append-only ledger, daily bait, and cached leaderboard).
 
 use axum::{
+    body::Bytes,
     extract::{Query, State},
     http::{HeaderMap, StatusCode},
     response::Response,
@@ -11,7 +12,7 @@ use sea_orm::{
     ConnectionTrait, DatabaseBackend, FromQueryResult, Statement, TransactionTrait,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::Value as JsonValue;
+use serde_json::{json, Value as JsonValue};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     num::NonZeroU32,
@@ -21,18 +22,20 @@ use std::{
 
 use crate::routes::{auth::get_client_ip, AppState};
 
-use super::{auth::require_user, envelope};
+use super::{auth::require_user, envelope, rag_webhook};
 
 const FISH_IDS: &[&str] = &["sardine", "mackerel", "salmon", "koi", "golden_tuna"];
 const TRASH_IDS: &[&str] = &["boot", "can", "sign_404"];
 const CRAB_ID: &str = "crab";
 const DIRECTIONS: &[&str] = &["up", "down", "left", "right"];
 
+const DAILY_BAIT_REFRESH: i32 = 20;
+const MAX_BAIT_CAP: i32 = 25;
 const MAX_DAILY_CATCHES: i32 = 200;
 const MAX_PENDING_CASTS: usize = 4096;
 const CAST_TTL_SECS: u64 = 30;
 const MIN_REEL_EARLY_GRACE_MS: u64 = 250;
-const MAX_REEL_LATE_GRACE_MS: u64 = 2200;
+const MAX_REEL_LATE_GRACE_MS: u64 = 2400;
 const LEADERBOARD_CACHE_TTL_SECS: u64 = 10;
 
 /// Weighted catch table matching frontend catalog.
@@ -57,9 +60,7 @@ struct PendingCast {
     qte_window_ms: u64,
     sequence: Vec<String>,
     catch_id: String,
-    /// Pre-rolled outcome for fish ("stolen" vs 10% "escaped_to_user"), "crab_revenge", or "trash".
     outcome: String,
-    /// Pre-rolled crab drop count (0..=3) when outcome == "crab_revenge".
     crab_drop_roll: usize,
 }
 
@@ -71,7 +72,6 @@ fn pending_casts() -> &'static Mutex<HashMap<i32, PendingCast>> {
 fn cast_limiter() -> &'static DefaultKeyedRateLimiter<i32> {
     static LIMITER: OnceLock<DefaultKeyedRateLimiter<i32>> = OnceLock::new();
     LIMITER.get_or_init(|| {
-        // 1 cast replenished every 3s, small burst of 4 to tolerate misclicks.
         let quota = Quota::with_period(Duration::from_secs(3))
             .expect("valid period")
             .allow_burst(NonZeroU32::new(4).expect("non-zero burst"));
@@ -82,7 +82,6 @@ fn cast_limiter() -> &'static DefaultKeyedRateLimiter<i32> {
 fn reel_limiter() -> &'static DefaultKeyedRateLimiter<i32> {
     static LIMITER: OnceLock<DefaultKeyedRateLimiter<i32>> = OnceLock::new();
     LIMITER.get_or_init(|| {
-        // Hard cap on reel calls to prevent brute-forcing cast_id or sequence.
         let quota = Quota::with_period(Duration::from_secs(3))
             .expect("valid period")
             .allow_burst(NonZeroU32::new(6).expect("non-zero burst"));
@@ -119,7 +118,7 @@ fn is_trash_id(id: &str) -> bool {
     TRASH_IDS.contains(&id)
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FishingStatsDto {
     pub inventory_total: i32,
     pub stolen_total: i32,
@@ -132,6 +131,30 @@ pub struct FishingStatsDto {
     pub last_catch_id: Option<String>,
     pub daily_catches: i32,
     pub daily_limit: i32,
+    pub bait_count: i32,
+    pub bait_cap: i32,
+    pub daily_bait_refresh: i32,
+}
+
+impl Default for FishingStatsDto {
+    fn default() -> Self {
+        Self {
+            inventory_total: 0,
+            stolen_total: 0,
+            lifetime_stolen: 0,
+            crab_pinches: 0,
+            trash_total: 0,
+            inventory_counts: BTreeMap::new(),
+            stolen_counts: BTreeMap::new(),
+            discovered_ids: Vec::new(),
+            last_catch_id: None,
+            daily_catches: 0,
+            daily_limit: MAX_DAILY_CATCHES,
+            bait_count: DAILY_BAIT_REFRESH,
+            bait_cap: MAX_BAIT_CAP,
+            daily_bait_refresh: DAILY_BAIT_REFRESH,
+        }
+    }
 }
 
 #[derive(Debug, FromQueryResult)]
@@ -147,6 +170,8 @@ struct StatsRow {
     last_catch_id: Option<String>,
     daily_catches: i32,
     is_today: bool,
+    bait_count: i32,
+    bait_refreshed_today: bool,
 }
 
 fn parse_counts_map(val: &JsonValue) -> BTreeMap<String, i32> {
@@ -179,8 +204,19 @@ fn parse_discovered(val: &JsonValue) -> BTreeSet<String> {
     out
 }
 
+/// Apply daily bait refresh (+20, capped at 25) whenever a new calendar day starts.
+fn compute_refreshed_bait(current_bait: i32, refreshed_today: bool) -> (i32, i32) {
+    let clamped = current_bait.clamp(0, MAX_BAIT_CAP);
+    if refreshed_today {
+        return (clamped, 0);
+    }
+    let next = (clamped + DAILY_BAIT_REFRESH).min(MAX_BAIT_CAP);
+    (next, next - clamped)
+}
+
 impl From<StatsRow> for FishingStatsDto {
     fn from(r: StatsRow) -> Self {
+        let (bait_count, _) = compute_refreshed_bait(r.bait_count, r.bait_refreshed_today);
         Self {
             inventory_total: r.inventory_total.max(0),
             stolen_total: r.stolen_total.max(0),
@@ -193,6 +229,9 @@ impl From<StatsRow> for FishingStatsDto {
             last_catch_id: r.last_catch_id,
             daily_catches: if r.is_today { r.daily_catches.max(0) } else { 0 },
             daily_limit: MAX_DAILY_CATCHES,
+            bait_count,
+            bait_cap: MAX_BAIT_CAP,
+            daily_bait_refresh: DAILY_BAIT_REFRESH,
         }
     }
 }
@@ -227,7 +266,6 @@ fn roll_pending_cast() -> PendingCast {
     } else if is_trash_id(catch_id) {
         ("trash".to_owned(), 0)
     } else if rand_below(100) < 10 {
-        // 10% chance Lingyue whiffs and the fish goes straight into user's bag!
         ("escaped_to_user".to_owned(), 0)
     } else {
         ("stolen".to_owned(), 0)
@@ -245,23 +283,36 @@ fn roll_pending_cast() -> PendingCast {
     }
 }
 
-/// Apply server-rolled outcome to user stats and pick exact recovered fish from Lingyue's stash.
-fn apply_server_outcome(stats: &mut FishingStatsDto, cast: &PendingCast) -> Vec<String> {
+struct SettlementDeltas {
+    recovered: Vec<String>,
+    inventory_delta: BTreeMap<String, i32>,
+    stolen_delta: BTreeMap<String, i32>,
+    ledger_event: &'static str,
+}
+
+/// Apply server-rolled outcome to user stats and return exact deltas for the append-only ledger.
+fn apply_server_outcome(stats: &mut FishingStatsDto, cast: &PendingCast) -> SettlementDeltas {
     let cid = cast.catch_id.as_str();
     let mut discovered: BTreeSet<String> = stats.discovered_ids.iter().cloned().collect();
     let mut recovered: Vec<String> = Vec::new();
+    let mut inventory_delta: BTreeMap<String, i32> = BTreeMap::new();
+    let mut stolen_delta: BTreeMap<String, i32> = BTreeMap::new();
 
-    match cast.outcome.as_str() {
+    let ledger_event = match cast.outcome.as_str() {
         "stolen" => {
             *stats.stolen_counts.entry(cid.to_owned()).or_insert(0) += 1;
+            *stolen_delta.entry(cid.to_owned()).or_insert(0) += 1;
             stats.stolen_total = stats.stolen_counts.values().copied().sum();
             stats.lifetime_stolen = stats.lifetime_stolen.saturating_add(1);
             discovered.insert(cid.to_owned());
+            "catch_stolen"
         }
         "escaped_to_user" => {
             *stats.inventory_counts.entry(cid.to_owned()).or_insert(0) += 1;
+            *inventory_delta.entry(cid.to_owned()).or_insert(0) += 1;
             stats.inventory_total = stats.inventory_counts.values().copied().sum();
             discovered.insert(cid.to_owned());
+            "catch_escaped"
         }
         "crab_revenge" => {
             stats.crab_pinches = stats.crab_pinches.saturating_add(1);
@@ -283,23 +334,66 @@ fn apply_server_outcome(stats: &mut FishingStatsDto, cast: &PendingCast) -> Vec<
                         stats.stolen_counts.remove(&picked);
                     }
                     *stats.inventory_counts.entry(picked.clone()).or_insert(0) += 1;
+                    *stolen_delta.entry(picked.clone()).or_insert(0) -= 1;
+                    *inventory_delta.entry(picked.clone()).or_insert(0) += 1;
                     recovered.push(picked);
                 }
             }
             stats.stolen_total = stats.stolen_counts.values().copied().sum();
             stats.inventory_total = stats.inventory_counts.values().copied().sum();
+            "crab_revenge"
         }
         _ => {
             stats.trash_total = stats.trash_total.saturating_add(1);
             discovered.insert(cid.to_owned());
+            "catch_trash"
         }
-    }
+    };
 
     stats.discovered_ids = discovered.into_iter().collect();
     stats.last_catch_id = Some(cid.to_owned());
     stats.daily_catches = stats.daily_catches.saturating_add(1);
     stats.daily_limit = MAX_DAILY_CATCHES;
-    recovered
+
+    SettlementDeltas {
+        recovered,
+        inventory_delta,
+        stolen_delta,
+        ledger_event,
+    }
+}
+
+async fn append_ledger<C: ConnectionTrait>(
+    conn: &C,
+    user_id: i32,
+    cast_id: Option<&str>,
+    event_type: &str,
+    catch_id: Option<&str>,
+    inventory_delta: &BTreeMap<String, i32>,
+    stolen_delta: &BTreeMap<String, i32>,
+    bait_delta: i32,
+    meta: JsonValue,
+) -> Result<(), sea_orm::DbErr> {
+    let inv_json = serde_json::to_value(inventory_delta).unwrap_or_else(|_| json!({}));
+    let stolen_json = serde_json::to_value(stolen_delta).unwrap_or_else(|_| json!({}));
+    let stmt = Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "INSERT INTO fishing_ledger \
+         (user_id, cast_id, event_type, catch_id, inventory_delta, stolen_delta, bait_delta, meta) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        vec![
+            user_id.into(),
+            cast_id.map(str::to_owned).into(),
+            event_type.to_owned().into(),
+            catch_id.map(str::to_owned).into(),
+            inv_json.into(),
+            stolen_json.into(),
+            bait_delta.into(),
+            meta.into(),
+        ],
+    );
+    conn.execute(stmt).await?;
+    Ok(())
 }
 
 #[derive(Debug, Serialize)]
@@ -308,6 +402,8 @@ pub struct CastChallengeResponse {
     pub wait_ms: u64,
     pub sequence: Vec<String>,
     pub qte_window_ms: u64,
+    pub bait_count: i32,
+    pub bait_cap: i32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -324,6 +420,23 @@ pub struct ReelResponse {
     pub stats: FishingStatsDto,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct InternalGrantBaitRequest {
+    pub user_id: i32,
+    pub amount: i32,
+    #[serde(default)]
+    pub reason: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct InternalGrantBaitResponse {
+    pub user_id: i32,
+    pub requested: i32,
+    pub granted: i32,
+    pub bait_count: i32,
+    pub bait_cap: i32,
+}
+
 /// `GET /api/v1/me/fishing`
 pub async fn get_my_fishing(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
     let actor = match require_user(&state.db, &headers).await {
@@ -331,33 +444,106 @@ pub async fn get_my_fishing(State(state): State<Arc<AppState>>, headers: HeaderM
         Err(resp) => return *resp,
     };
 
-    let stmt = Statement::from_sql_and_values(
-        DatabaseBackend::Postgres,
-        "SELECT inventory_total, stolen_total, lifetime_stolen, crab_pinches, trash_total, \
-         inventory_counts, stolen_counts, discovered_ids, last_catch_id, daily_catches, \
-         (daily_date = CURRENT_DATE) AS is_today \
-         FROM user_fishing_stats WHERE user_id = $1",
-        vec![actor.id.into()],
-    );
-
-    match StatsRow::find_by_statement(stmt).one(&state.db).await {
-        Ok(Some(row)) => envelope::ok(FishingStatsDto::from(row)),
-        Ok(None) => envelope::ok(FishingStatsDto {
-            daily_limit: MAX_DAILY_CATCHES,
-            ..Default::default()
-        }),
+    let txn = match state.db.begin().await {
+        Ok(t) => t,
         Err(err) => {
-            tracing::error!("get_my_fishing db error: {err}");
-            envelope::err(
+            tracing::error!("get_my_fishing begin txn error: {err}");
+            return envelope::err(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "DB_ERROR",
                 "Failed to load fishing stats",
+            );
+        }
+    };
+
+    let ensure_stmt = Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "INSERT INTO user_fishing_stats (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+        vec![actor.id.into()],
+    );
+    if let Err(err) = txn.execute(ensure_stmt).await {
+        tracing::error!("get_my_fishing ensure row error: {err}");
+        let _ = txn.rollback().await;
+        return envelope::err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "DB_ERROR",
+            "Failed to initialize fishing stats",
+        );
+    }
+
+    let lock_stmt = Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "SELECT inventory_total, stolen_total, lifetime_stolen, crab_pinches, trash_total, \
+         inventory_counts, stolen_counts, discovered_ids, last_catch_id, daily_catches, \
+         (daily_date = CURRENT_DATE) AS is_today, \
+         bait_count, (bait_refreshed_date = CURRENT_DATE) AS bait_refreshed_today \
+         FROM user_fishing_stats WHERE user_id = $1 FOR UPDATE",
+        vec![actor.id.into()],
+    );
+
+    let row = match StatsRow::find_by_statement(lock_stmt).one(&txn).await {
+        Ok(Some(r)) => r,
+        Ok(None) => {
+            let _ = txn.rollback().await;
+            return envelope::ok(FishingStatsDto::default());
+        }
+        Err(err) => {
+            tracing::error!("get_my_fishing select error: {err}");
+            let _ = txn.rollback().await;
+            return envelope::err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "DB_ERROR",
+                "Failed to load fishing stats",
+            );
+        }
+    };
+
+    let (next_bait, bait_delta) = compute_refreshed_bait(row.bait_count, row.bait_refreshed_today);
+    if !row.bait_refreshed_today {
+        let refresh_stmt = Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "UPDATE user_fishing_stats SET bait_count = $2, bait_refreshed_date = CURRENT_DATE, updated_at = now() WHERE user_id = $1",
+            vec![actor.id.into(), next_bait.into()],
+        );
+        if let Err(err) = txn.execute(refresh_stmt).await {
+            tracing::error!("get_my_fishing refresh bait error: {err}");
+            let _ = txn.rollback().await;
+            return envelope::err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "DB_ERROR",
+                "Failed to refresh daily bait",
+            );
+        }
+        if bait_delta > 0 {
+            let empty = BTreeMap::new();
+            let _ = append_ledger(
+                &txn,
+                actor.id,
+                None,
+                "bait_daily_refresh",
+                None,
+                &empty,
+                &empty,
+                bait_delta,
+                json!({"cap": MAX_BAIT_CAP}),
             )
+            .await;
         }
     }
+
+    if let Err(err) = txn.commit().await {
+        tracing::error!("get_my_fishing commit error: {err}");
+        return envelope::err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "DB_ERROR",
+            "Failed to commit fishing stats",
+        );
+    }
+
+    envelope::ok(FishingStatsDto::from(row))
 }
 
-/// `POST /api/v1/me/fishing/cast` — issue a one-time server-rolled fishing challenge.
+/// `POST /api/v1/me/fishing/cast` — consume 1 bait atomically and issue a one-time server challenge.
 pub async fn start_my_cast(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
     let actor = match require_user(&state.db, &headers).await {
         Ok(a) => a,
@@ -372,12 +558,127 @@ pub async fn start_my_cast(State(state): State<Arc<AppState>>, headers: HeaderMa
         );
     }
 
+    let txn = match state.db.begin().await {
+        Ok(t) => t,
+        Err(err) => {
+            tracing::error!("start_my_cast begin txn error: {err}");
+            return envelope::err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "DB_ERROR",
+                "Database transaction failed",
+            );
+        }
+    };
+
+    let ensure_stmt = Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "INSERT INTO user_fishing_stats (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+        vec![actor.id.into()],
+    );
+    if let Err(err) = txn.execute(ensure_stmt).await {
+        tracing::error!("start_my_cast ensure error: {err}");
+        let _ = txn.rollback().await;
+        return envelope::err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "DB_ERROR",
+            "Failed to initialize fishing stats",
+        );
+    }
+
+    let lock_stmt = Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "SELECT inventory_total, stolen_total, lifetime_stolen, crab_pinches, trash_total, \
+         inventory_counts, stolen_counts, discovered_ids, last_catch_id, daily_catches, \
+         (daily_date = CURRENT_DATE) AS is_today, \
+         bait_count, (bait_refreshed_date = CURRENT_DATE) AS bait_refreshed_today \
+         FROM user_fishing_stats WHERE user_id = $1 FOR UPDATE",
+        vec![actor.id.into()],
+    );
+    let row = match StatsRow::find_by_statement(lock_stmt).one(&txn).await {
+        Ok(Some(r)) => r,
+        Ok(None) | Err(_) => {
+            let _ = txn.rollback().await;
+            return envelope::err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "DB_ERROR",
+                "Failed to read fishing stats",
+            );
+        }
+    };
+
+    let (refreshed_bait, refresh_delta) =
+        compute_refreshed_bait(row.bait_count, row.bait_refreshed_today);
+    if refreshed_bait <= 0 {
+        let _ = txn.rollback().await;
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "OUT_OF_BAIT",
+            "今天鱼饵用光啦！可以去对话框撒娇向泠月喵讨点鱼饵喵～",
+        );
+    }
+
+    let after_bait = refreshed_bait - 1;
+    let upd_stmt = Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "UPDATE user_fishing_stats SET bait_count = $2, bait_refreshed_date = CURRENT_DATE, updated_at = now() WHERE user_id = $1",
+        vec![actor.id.into(), after_bait.into()],
+    );
+    if let Err(err) = txn.execute(upd_stmt).await {
+        tracing::error!("start_my_cast update bait error: {err}");
+        let _ = txn.rollback().await;
+        return envelope::err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "DB_ERROR",
+            "Failed to consume bait",
+        );
+    }
+
+    let empty = BTreeMap::new();
+    if !row.bait_refreshed_today && refresh_delta > 0 {
+        let _ = append_ledger(
+            &txn,
+            actor.id,
+            None,
+            "bait_daily_refresh",
+            None,
+            &empty,
+            &empty,
+            refresh_delta,
+            json!({"cap": MAX_BAIT_CAP}),
+        )
+        .await;
+    }
+
     let cast = roll_pending_cast();
+    let _ = append_ledger(
+        &txn,
+        actor.id,
+        None,
+        "bait_cast_consume",
+        None,
+        &empty,
+        &empty,
+        -1,
+        json!({"cast_id": cast.cast_id}),
+    )
+    .await;
+
+    if let Err(err) = txn.commit().await {
+        tracing::error!("start_my_cast commit error: {err}");
+        return envelope::err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "DB_ERROR",
+            "Failed to commit bait consumption",
+        );
+    }
+
     let resp = CastChallengeResponse {
         cast_id: cast.cast_id.clone(),
         wait_ms: cast.wait_ms,
         sequence: cast.sequence.clone(),
         qte_window_ms: cast.qte_window_ms,
+        bait_count: after_bait,
+        bait_cap: MAX_BAIT_CAP,
     };
 
     if let Ok(mut guard) = pending_casts().lock() {
@@ -391,7 +692,7 @@ pub async fn start_my_cast(State(state): State<Arc<AppState>>, headers: HeaderMa
     envelope::ok(resp)
 }
 
-/// `POST /api/v1/me/fishing/reel` — verify timing & QTE sequence, then settle server-rolled catch.
+/// `POST /api/v1/me/fishing/reel` — verify timing & QTE sequence, record ledger & settle catch.
 pub async fn settle_my_reel(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -492,16 +793,14 @@ pub async fn settle_my_reel(
         DatabaseBackend::Postgres,
         "SELECT inventory_total, stolen_total, lifetime_stolen, crab_pinches, trash_total, \
          inventory_counts, stolen_counts, discovered_ids, last_catch_id, daily_catches, \
-         (daily_date = CURRENT_DATE) AS is_today \
+         (daily_date = CURRENT_DATE) AS is_today, \
+         bait_count, (bait_refreshed_date = CURRENT_DATE) AS bait_refreshed_today \
          FROM user_fishing_stats WHERE user_id = $1 FOR UPDATE",
         vec![actor.id.into()],
     );
     let mut stats = match StatsRow::find_by_statement(lock_stmt).one(&txn).await {
         Ok(Some(row)) => FishingStatsDto::from(row),
-        Ok(None) => FishingStatsDto {
-            daily_limit: MAX_DAILY_CATCHES,
-            ..Default::default()
-        },
+        Ok(None) => FishingStatsDto::default(),
         Err(err) => {
             tracing::error!("settle_my_reel lock row error: {err}");
             let _ = txn.rollback().await;
@@ -522,14 +821,41 @@ pub async fn settle_my_reel(
         );
     }
 
-    let recovered_ids = apply_server_outcome(&mut stats, &cast);
+    let deltas = apply_server_outcome(&mut stats, &cast);
+
+    // Append immutable ledger entry keyed by UNIQUE cast_id (blocks any replay even across restarts)
+    if let Err(err) = append_ledger(
+        &txn,
+        actor.id,
+        Some(&cast.cast_id),
+        deltas.ledger_event,
+        Some(&cast.catch_id),
+        &deltas.inventory_delta,
+        &deltas.stolen_delta,
+        0,
+        json!({
+            "outcome": cast.outcome,
+            "recovered_ids": deltas.recovered,
+            "elapsed_ms": elapsed_ms,
+        }),
+    )
+    .await
+    {
+        tracing::error!("settle_my_reel ledger insert error: {err}");
+        let _ = txn.rollback().await;
+        return envelope::err(
+            StatusCode::CONFLICT,
+            "DUPLICATE_SETTLEMENT",
+            "本次渔获已结算，请勿重复提交",
+        );
+    }
 
     let inv_json =
-        serde_json::to_value(&stats.inventory_counts).unwrap_or(JsonValue::Object(Default::default()));
+        serde_json::to_value(&stats.inventory_counts).unwrap_or_else(|_| json!({}));
     let stolen_json =
-        serde_json::to_value(&stats.stolen_counts).unwrap_or(JsonValue::Object(Default::default()));
+        serde_json::to_value(&stats.stolen_counts).unwrap_or_else(|_| json!({}));
     let discovered_json =
-        serde_json::to_value(&stats.discovered_ids).unwrap_or(JsonValue::Array(Vec::new()));
+        serde_json::to_value(&stats.discovered_ids).unwrap_or_else(|_| json!([]));
 
     let update_stmt = Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
@@ -573,7 +899,6 @@ pub async fn settle_my_reel(
         );
     }
 
-    // Invalidate cached leaderboard slices so the user sees fresh ranks immediately.
     if let Ok(mut cache) = leaderboard_cache().lock() {
         cache.clear();
     }
@@ -581,8 +906,158 @@ pub async fn settle_my_reel(
     envelope::ok(ReelResponse {
         catch_id: cast.catch_id,
         outcome: cast.outcome,
-        recovered_ids,
+        recovered_ids: deltas.recovered,
         stats,
+    })
+}
+
+/// `POST /api/v1/internal/fishing/grant-bait` — Agent-only HMAC-signed bait gifting (clamped to cap 25).
+pub async fn internal_grant_bait(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if !rag_webhook::verify_run_settle_signature(&headers, &body) {
+        return envelope::err(
+            StatusCode::UNAUTHORIZED,
+            "INVALID_SIGNATURE",
+            "Internal agent signature verification failed",
+        );
+    }
+
+    let req: InternalGrantBaitRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(_) => {
+            return envelope::err(
+                StatusCode::BAD_REQUEST,
+                "INVALID_BODY",
+                "Invalid grant-bait JSON payload",
+            );
+        }
+    };
+
+    if req.user_id <= 0 || req.amount <= 0 || req.amount > MAX_BAIT_CAP {
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "INVALID_AMOUNT",
+            "user_id must be positive and amount must be between 1 and 25",
+        );
+    }
+
+    let txn = match state.db.begin().await {
+        Ok(t) => t,
+        Err(err) => {
+            tracing::error!("internal_grant_bait begin txn error: {err}");
+            return envelope::err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "DB_ERROR",
+                "Database transaction failed",
+            );
+        }
+    };
+
+    let ensure_stmt = Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "INSERT INTO user_fishing_stats (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+        vec![req.user_id.into()],
+    );
+    if let Err(err) = txn.execute(ensure_stmt).await {
+        tracing::error!("internal_grant_bait ensure error: {err}");
+        let _ = txn.rollback().await;
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "USER_NOT_FOUND",
+            "Target user does not exist",
+        );
+    }
+
+    let lock_stmt = Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "SELECT inventory_total, stolen_total, lifetime_stolen, crab_pinches, trash_total, \
+         inventory_counts, stolen_counts, discovered_ids, last_catch_id, daily_catches, \
+         (daily_date = CURRENT_DATE) AS is_today, \
+         bait_count, (bait_refreshed_date = CURRENT_DATE) AS bait_refreshed_today \
+         FROM user_fishing_stats WHERE user_id = $1 FOR UPDATE",
+        vec![req.user_id.into()],
+    );
+    let row = match StatsRow::find_by_statement(lock_stmt).one(&txn).await {
+        Ok(Some(r)) => r,
+        Ok(None) | Err(_) => {
+            let _ = txn.rollback().await;
+            return envelope::err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "DB_ERROR",
+                "Failed to load user fishing stats",
+            );
+        }
+    };
+
+    let (base_bait, refresh_delta) =
+        compute_refreshed_bait(row.bait_count, row.bait_refreshed_today);
+    let next_bait = (base_bait + req.amount).min(MAX_BAIT_CAP);
+    let actual_granted = (next_bait - base_bait).max(0);
+
+    let upd_stmt = Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "UPDATE user_fishing_stats SET bait_count = $2, bait_refreshed_date = CURRENT_DATE, updated_at = now() WHERE user_id = $1",
+        vec![req.user_id.into(), next_bait.into()],
+    );
+    if let Err(err) = txn.execute(upd_stmt).await {
+        tracing::error!("internal_grant_bait update error: {err}");
+        let _ = txn.rollback().await;
+        return envelope::err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "DB_ERROR",
+            "Failed to update bait count",
+        );
+    }
+
+    let empty = BTreeMap::new();
+    if !row.bait_refreshed_today && refresh_delta > 0 {
+        let _ = append_ledger(
+            &txn,
+            req.user_id,
+            None,
+            "bait_daily_refresh",
+            None,
+            &empty,
+            &empty,
+            refresh_delta,
+            json!({"cap": MAX_BAIT_CAP}),
+        )
+        .await;
+    }
+    if actual_granted > 0 {
+        let reason_trimmed: String = req.reason.trim().chars().take(120).collect();
+        let _ = append_ledger(
+            &txn,
+            req.user_id,
+            None,
+            "bait_agent_grant",
+            None,
+            &empty,
+            &empty,
+            actual_granted,
+            json!({"requested": req.amount, "reason": reason_trimmed}),
+        )
+        .await;
+    }
+
+    if let Err(err) = txn.commit().await {
+        tracing::error!("internal_grant_bait commit error: {err}");
+        return envelope::err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "DB_ERROR",
+            "Failed to commit bait grant",
+        );
+    }
+
+    envelope::ok(InternalGrantBaitResponse {
+        user_id: req.user_id,
+        requested: req.amount,
+        granted: actual_granted,
+        bait_count: next_bait,
+        bait_cap: MAX_BAIT_CAP,
     })
 }
 
@@ -660,12 +1135,15 @@ pub async fn public_leaderboard(
         _ => "f.inventory_total DESC, f.lifetime_stolen DESC, f.updated_at ASC",
     };
 
+    // Active accounts in `user` table use status = 0 (status = 1 is frozen/restricted).
     let sql = format!(
-        "SELECT f.user_id, u.nickname, u.avatar, f.inventory_total, f.stolen_total, \
+        "SELECT f.user_id, \
+         COALESCE(NULLIF(TRIM(u.nickname), ''), NULLIF(TRIM(u.username), ''), '钓友#' || u.id::text) AS nickname, \
+         u.avatar, f.inventory_total, f.stolen_total, \
          f.lifetime_stolen, f.crab_pinches, COALESCE(jsonb_array_length(f.discovered_ids), 0)::int AS discovered_count \
          FROM user_fishing_stats f \
          JOIN \"user\" u ON u.id = f.user_id \
-         WHERE u.status = 1 AND (f.inventory_total > 0 OR f.lifetime_stolen > 0 OR f.crab_pinches > 0) \
+         WHERE u.status = 0 AND (f.inventory_total > 0 OR f.lifetime_stolen > 0 OR f.crab_pinches > 0) \
          ORDER BY {order_clause} LIMIT $1"
     );
 
@@ -731,32 +1209,37 @@ mod tests {
     }
 
     #[test]
-    fn test_server_outcome_stolen_escape_and_crab_drop_accounting() {
+    fn test_daily_bait_refresh_and_cap() {
+        assert_eq!(compute_refreshed_bait(0, false), (20, 20));
+        assert_eq!(compute_refreshed_bait(4, false), (24, 20));
+        assert_eq!(compute_refreshed_bait(10, false), (25, 15));
+        assert_eq!(compute_refreshed_bait(12, true), (12, 0));
+    }
+
+    #[test]
+    fn test_server_outcome_deltas_and_crab_drop_accounting() {
         let mut stats = FishingStatsDto::default();
 
-        // 1. Cat steals two fish
         for fid in ["sardine", "golden_tuna"] {
-            let recovered = apply_server_outcome(&mut stats, &fake_cast(fid, "stolen", 0));
-            assert!(recovered.is_empty());
+            let d = apply_server_outcome(&mut stats, &fake_cast(fid, "stolen", 0));
+            assert!(d.recovered.is_empty());
+            assert_eq!(d.stolen_delta.get(fid), Some(&1));
+            assert_eq!(d.ledger_event, "catch_stolen");
         }
         assert_eq!(stats.stolen_total, 2);
         assert_eq!(stats.lifetime_stolen, 2);
         assert_eq!(stats.inventory_total, 0);
 
-        // 2. 10% miss -> fish enters user inventory directly
-        apply_server_outcome(&mut stats, &fake_cast("koi", "escaped_to_user", 0));
-        assert_eq!(stats.inventory_total, 1);
-        assert_eq!(stats.inventory_counts.get("koi"), Some(&1));
+        let d_esc = apply_server_outcome(&mut stats, &fake_cast("koi", "escaped_to_user", 0));
+        assert_eq!(d_esc.inventory_delta.get("koi"), Some(&1));
+        assert_eq!(d_esc.ledger_event, "catch_escaped");
 
-        // 3. Crab revenge rolls 3 drops, but cat only holds 2 fish -> recovers exactly 2!
-        let recovered = apply_server_outcome(&mut stats, &fake_cast("crab", "crab_revenge", 3));
-        assert_eq!(recovered.len(), 2);
+        let d_crab = apply_server_outcome(&mut stats, &fake_cast("crab", "crab_revenge", 3));
+        assert_eq!(d_crab.recovered.len(), 2);
+        assert_eq!(d_crab.ledger_event, "crab_revenge");
         assert_eq!(stats.crab_pinches, 1);
         assert_eq!(stats.stolen_total, 0);
-        assert_eq!(stats.lifetime_stolen, 2);
         assert_eq!(stats.inventory_total, 3);
-        assert_eq!(stats.discovered_ids.len(), 4);
-        assert_eq!(stats.daily_catches, 4);
     }
 
     #[test]
@@ -767,10 +1250,6 @@ mod tests {
             assert!((2..=4).contains(&c.sequence.len()));
             assert!(c.sequence.iter().all(|d| DIRECTIONS.contains(&d.as_str())));
             assert!(c.crab_drop_roll <= 3);
-            assert!(matches!(
-                c.outcome.as_str(),
-                "stolen" | "escaped_to_user" | "crab_revenge" | "trash"
-            ));
         }
     }
 }

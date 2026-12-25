@@ -246,6 +246,7 @@
 /api/v1/internal/escalations/mark-injected  [src/routes/v1/mod.rs]
 /api/v1/internal/escalations/pending-injection  [src/routes/v1/mod.rs]
 /api/v1/internal/events  [src/routes/v1/mod.rs]
+/api/v1/internal/fishing/grant-bait  [src/routes/v1/mod.rs]
 /api/v1/internal/mcp/mint-delegation  [src/routes/v1/mod.rs]
 /api/v1/internal/messages  [src/routes/v1/mod.rs]
 /api/v1/internal/rag/articles  [src/routes/v1/mod.rs]

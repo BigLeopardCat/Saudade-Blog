@@ -172,4 +172,8 @@ pub fn router() -> Router<Arc<AppState>> {
             "/api/v1/internal/mcp/mint-delegation",
             post(mcp_auth::mint_delegation),
         )
+        .route(
+            "/api/v1/internal/fishing/grant-bait",
+            post(fishing::internal_grant_bait),
+        )
 }

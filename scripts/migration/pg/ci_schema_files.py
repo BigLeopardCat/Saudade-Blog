@@ -54,6 +54,7 @@ LOAD = [
     "0047_support_case_async_escalation.sql",
     "0048_quota_pending_unique.sql",
     "0049_fishing_stats.sql",
+    "0050_fishing_ledger_and_bait.sql",
 ]
 
 EXCLUDED = {

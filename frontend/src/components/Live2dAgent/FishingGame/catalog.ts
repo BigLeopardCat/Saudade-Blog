@@ -38,9 +38,14 @@ export interface FishingStateData {
     lastCatchId?: CatchId;
     dailyCatches?: number;
     dailyLimit?: number;
+    baitCount: number;
+    baitCap: number;
+    baitRefreshedDate?: string;
 }
 
 export const FISHING_DEX_STORAGE_KEY = 'saudade_fishing_dex_v2';
+export const DAILY_BAIT_REFRESH = 20;
+export const MAX_BAIT_CAP = 25;
 export const DIRECTIONS: readonly Direction[] = ['up', 'down', 'left', 'right'];
 export const FISH_IDS: readonly FishId[] = ['sardine', 'mackerel', 'salmon', 'koi', 'golden_tuna'];
 export const CAT_MISS_PROBABILITY = 0.1;
@@ -237,18 +242,25 @@ export const RARITY_META: Record<CatchRarity, {label: string; enLabel: string; c
 };
 
 export const STALK_LINES = {
-    aim: ['坐在栈桥上吹风～点一下水面抛竿喵！', '主人拿鱼竿啦！快抛进水里看看有没有大鱼～'],
+    aim: ['坐在木板凳上吹风～点击水面（栈桥底下也能钓！）抛竿喵！', '主人拿鱼竿啦！快抛进水里看看有没有大鱼～'],
     waiting: ['盯——浮漂怎么还不沉喵…', '悄悄趴在栈桥边…尾巴不许暴露…', '水面底下有影子游过去了喵！'],
     biting: ['咬钩了！！快按方向键提竿喵！！', '浮漂沉下去啦！按完指令快拉竿！'],
     miss_qte: ['慢了一拍鱼脱钩溜走啦…再抛一竿喵！', '差一点就拉上来了，再来一次！'],
 } as const;
 
 export const EN_STALK_LINES = {
-    aim: ['Chilling on the pier~ Click the water to cast, nya!', 'Rod ready! Cast out and let’s see what bites~'],
+    aim: ['Chilling on my pier bench~ Click anywhere on the water to cast!', 'Rod ready! Cast out and let’s see what bites~'],
     waiting: ['Staring from the pier… any nibbles yet?', 'Crouching low… tail stop twitching…', 'Something shiny swam past down there!'],
     biting: ['BITE!! Press the arrow sequence then reel, nya!!', 'Bobber is under! Hit the arrows and pull!'],
     miss_qte: ['It slipped off the hook! Cast again, nya~', 'So close! Give it another cast!'],
 } as const;
+
+export function todayDateString(now = new Date()): string {
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
 
 export function isFishId(id: string): id is FishId {
     return (FISH_IDS as readonly string[]).includes(id);
@@ -258,7 +270,7 @@ export function isCatchId(id: string): id is CatchId {
     return Object.prototype.hasOwnProperty.call(CATCH_BY_ID, id);
 }
 
-export function emptyFishingState(): FishingStateData {
+export function emptyFishingState(today = todayDateString()): FishingStateData {
     return {
         inventoryTotal: 0,
         stolenTotal: 0,
@@ -268,13 +280,16 @@ export function emptyFishingState(): FishingStateData {
         inventoryCounts: {},
         stolenCounts: {},
         discoveredIds: [],
+        baitCount: DAILY_BAIT_REFRESH,
+        baitCap: MAX_BAIT_CAP,
+        baitRefreshedDate: today,
     };
 }
 
-export function loadGuestFishingState(): FishingStateData {
+export function loadGuestFishingState(today = todayDateString()): FishingStateData {
     try {
         const raw = localStorage.getItem(FISHING_DEX_STORAGE_KEY);
-        if (!raw) return emptyFishingState();
+        if (!raw) return emptyFishingState(today);
         const parsed = JSON.parse(raw) as Partial<FishingStateData>;
         const inventoryCounts: Partial<Record<FishId, number>> = {};
         const stolenCounts: Partial<Record<FishId, number>> = {};
@@ -292,6 +307,13 @@ export function loadGuestFishingState(): FishingStateData {
         }
         const inventoryTotal = Object.values(inventoryCounts).reduce((a, b) => a + (b ?? 0), 0);
         const stolenTotal = Object.values(stolenCounts).reduce((a, b) => a + (b ?? 0), 0);
+        const savedBait = Number.isFinite(parsed.baitCount)
+            ? Math.max(0, Math.min(MAX_BAIT_CAP, Math.floor(Number(parsed.baitCount))))
+            : DAILY_BAIT_REFRESH;
+        const baitRefreshedDate = typeof parsed.baitRefreshedDate === 'string' ? parsed.baitRefreshedDate : '';
+        const baitCount =
+            baitRefreshedDate === today ? savedBait : Math.min(MAX_BAIT_CAP, savedBait + DAILY_BAIT_REFRESH);
+
         return {
             inventoryTotal,
             stolenTotal,
@@ -305,9 +327,12 @@ export function loadGuestFishingState(): FishingStateData {
             stolenCounts,
             discoveredIds: [...discoveredSet],
             lastCatchId: parsed.lastCatchId && isCatchId(parsed.lastCatchId) ? parsed.lastCatchId : undefined,
+            baitCount,
+            baitCap: MAX_BAIT_CAP,
+            baitRefreshedDate: today,
         };
     } catch {
-        return emptyFishingState();
+        return emptyFishingState(today);
     }
 }
 
@@ -364,7 +389,6 @@ export function settleLocalCatch(
     if (item.kind === 'crab') {
         outcome = 'crab_revenge';
         crabPinches += 1;
-        // Drop 0..=3 fish from Lingyue's current stolen stash back into user's inventory!
         const dropRolls = Math.floor(Math.max(0, Math.min(0.999999, random())) * 4);
         for (let i = 0; i < dropRolls; i++) {
             const available = FISH_IDS.filter(fid => (stolen[fid] ?? 0) > 0);
@@ -398,6 +422,7 @@ export function settleLocalCatch(
         outcome,
         recoveredIds,
         nextState: {
+            ...prev,
             inventoryTotal,
             stolenTotal,
             lifetimeStolen,

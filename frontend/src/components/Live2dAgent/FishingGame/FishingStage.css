@@ -69,6 +69,16 @@ body.saudade-fishing-active #waifu-tool {
     color: #1f6b53;
 }
 
+.saudade-fishing-pill.is-bait {
+    border-color: rgba(217, 119, 6, 0.34);
+    color: #9a5508;
+}
+
+.saudade-fishing-pill.is-bait.is-empty {
+    border-color: rgba(239, 68, 68, 0.45);
+    color: #dc2626;
+}
+
 .saudade-fishing-btn {
     cursor: pointer;
     transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
@@ -113,6 +123,16 @@ body.saudade-fishing-active #waifu-tool {
     color: #96ecd0;
 }
 
+.saudade-fishing-stage.is-dark .saudade-fishing-pill.is-bait {
+    border-color: rgba(251, 191, 36, 0.38);
+    color: #fcd34d;
+}
+
+.saudade-fishing-stage.is-dark .saudade-fishing-pill.is-bait.is-empty {
+    border-color: rgba(248, 113, 113, 0.5);
+    color: #fca5a5;
+}
+
 /* Action Hint Banner */
 .saudade-fishing-prompt {
     position: absolute;
@@ -131,6 +151,29 @@ body.saudade-fishing-active #waifu-tool {
     box-shadow: 0 8px 24px rgba(64, 38, 60, 0.14);
     backdrop-filter: blur(8px);
     white-space: nowrap;
+}
+
+.saudade-fishing-prompt.is-interactive {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.saudade-fishing-beg-btn {
+    border: 0;
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #fff;
+    background: linear-gradient(135deg, #ec4899, #a855f7);
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(236, 72, 153, 0.32);
+}
+
+.saudade-fishing-beg-btn:hover {
+    filter: brightness(1.06);
 }
 
 .saudade-fishing-stage.is-dark .saudade-fishing-prompt {
@@ -195,10 +238,12 @@ body.saudade-fishing-active #waifu-tool {
 }
 
 .saudade-fishing-qte-fill {
+    width: 100%;
     height: 100%;
     border-radius: 999px;
     background: linear-gradient(90deg, #ff6b6b, #f59e0b, #34d399);
-    transition: width 60ms linear;
+    transform-origin: left center;
+    will-change: transform;
 }
 
 .saudade-fishing-qte-keys {
@@ -330,13 +375,13 @@ body.saudade-fishing-active #waifu-tool {
     filter: drop-shadow(0 8px 14px rgba(34, 24, 48, 0.25));
 }
 
-/* Dynamic fish held in Lingyue's mouth on catch_empty.webp! */
+/* Dynamic fish clamped cleanly in Lingyue's ω mouth (calibrated to catch_empty.webp) */
 .saudade-fishing-mouth-fish {
     position: absolute;
-    left: 44%;
-    top: 32%;
-    transform: translate(-50%, -50%) rotate(-8deg);
-    filter: drop-shadow(0 3px 6px rgba(24, 18, 36, 0.28));
+    left: 35.5%;
+    top: 36.2%;
+    transform: translate(-50%, -50%) rotate(-7deg);
+    filter: drop-shadow(0 2px 5px rgba(24, 18, 36, 0.28));
     pointer-events: none;
     animation: mouth-fish-wiggle 0.34s ease-in-out infinite alternate;
 }

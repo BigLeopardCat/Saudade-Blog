@@ -1,4 +1,6 @@
 import {
+    DAILY_BAIT_REFRESH,
+    MAX_BAIT_CAP,
     type CatchId,
     type CatchOutcome,
     type Direction,
@@ -20,6 +22,8 @@ export interface ServerFishingStatsDto {
     last_catch_id?: string | null;
     daily_catches?: number;
     daily_limit?: number;
+    bait_count?: number;
+    bait_cap?: number;
 }
 
 export interface CastChallenge {
@@ -27,6 +31,8 @@ export interface CastChallenge {
     waitMs: number;
     sequence: Direction[];
     qteWindowMs: number;
+    baitCount: number;
+    baitCap: number;
 }
 
 export interface ServerReelResult {
@@ -89,13 +95,17 @@ export function mapServerStats(dto: ServerFishingStatsDto): FishingStateData {
         lastCatchId: dto.last_catch_id && isCatchId(dto.last_catch_id) ? dto.last_catch_id : undefined,
         dailyCatches: dto.daily_catches,
         dailyLimit: dto.daily_limit,
+        baitCount: Math.max(0, dto.bait_count ?? DAILY_BAIT_REFRESH),
+        baitCap: dto.bait_cap ?? MAX_BAIT_CAP,
     };
 }
 
 async function parseEnvelope<T>(resp: Response): Promise<T> {
     const json = (await resp.json()) as ApiEnvelope<T>;
     if (!resp.ok || json.data === undefined) {
-        throw new Error(json.error?.message || `HTTP ${resp.status}`);
+        const err = new Error(json.error?.message || `HTTP ${resp.status}`) as Error & {code?: string};
+        err.code = json.error?.code;
+        throw err;
     }
     return json.data;
 }
@@ -119,12 +129,16 @@ export async function startServerCast(token: string): Promise<CastChallenge> {
         wait_ms: number;
         sequence: Direction[];
         qte_window_ms: number;
+        bait_count: number;
+        bait_cap: number;
     }>(resp);
     return {
         castId: data.cast_id,
         waitMs: data.wait_ms,
         sequence: data.sequence,
         qteWindowMs: data.qte_window_ms,
+        baitCount: data.bait_count,
+        baitCap: data.bait_cap,
     };
 }
 
