@@ -182,7 +182,7 @@ pub async fn create_internal_message(
     headers: HeaderMap,
     Json(body): Json<InternalMessageBody>,
 ) -> Response {
-    if !rag_webhook::verify_internal_token(&headers) {
+    if !rag_webhook::verify_internal_message_token(&headers) {
         return envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "内部投递凭据无效");
     }
 

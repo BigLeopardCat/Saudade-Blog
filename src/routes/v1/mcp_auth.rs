@@ -45,7 +45,7 @@ pub async fn mint_delegation(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if !rag_webhook::verify_internal_signature(&headers, &body) {
+    if !rag_webhook::verify_mcp_mint_signature(&headers, &body) {
         return envelope::err(
             StatusCode::UNAUTHORIZED,
             "invalid_signature",

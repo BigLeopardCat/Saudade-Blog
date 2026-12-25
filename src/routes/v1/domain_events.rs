@@ -149,7 +149,7 @@ pub async fn list_events(
     headers: HeaderMap,
     Query(query): Query<EventsFeedQuery>,
 ) -> Response {
-    if !rag_webhook::verify_internal_token(&headers) {
+    if !rag_webhook::verify_rag_token(&headers) {
         return envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "内部同步凭据无效");
     }
     if let Err(err) = ensure_table(&state.db).await {

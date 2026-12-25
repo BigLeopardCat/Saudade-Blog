@@ -2517,6 +2517,7 @@ version = "1.0.0"
 dependencies = [
  "argon2",
  "async-stream",
+ "aws-lc-rs",
  "axum",
  "base64 0.22.1",
  "chrono",
@@ -2525,6 +2526,7 @@ dependencies = [
  "futures",
  "hex",
  "http-body-util",
+ "ipnet",
  "jieba-rs",
  "jsonwebtoken",
  "object_store",

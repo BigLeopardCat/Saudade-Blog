@@ -1,5 +1,6 @@
 //! HTTP shutdown and completion of already accepted background work.
 use axum::Router;
+use std::net::SocketAddr;
 use std::sync::LazyLock;
 use std::{future::Future, io};
 use tokio::net::TcpListener;
@@ -17,7 +18,10 @@ pub async fn serve(
     tasks: TaskTracker,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
-    let result = axum::serve(listener, app)
+    let result = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
         .with_graceful_shutdown(shutdown)
         .await;
     // HTTP handlers may register background work before their response completes.

@@ -10,9 +10,8 @@ async fn main() {
     dotenv().ok();
     saudade_blog::observability::init();
 
-    saudade_blog::auth_jwt::secret::validate(env::var("JWT_SECRET").ok().as_deref()).expect(
-        "JWT_SECRET must be a private random key of at least 32 bytes, not a template value",
-    );
+    saudade_blog::auth_jwt::secret::validate_all_enabled()
+        .expect("startup signing secret validation failed");
 
     let db_url = env::var("DATABASE_URL").expect("DATABASE_URL must be set");
     let pool = saudade_blog::database::connect(&db_url)

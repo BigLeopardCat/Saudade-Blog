@@ -1,6 +1,12 @@
-use axum::{Json, extract::State, http::HeaderMap};
+use axum::{
+    extract::{ConnectInfo, Extension, State},
+    http::HeaderMap,
+    Json,
+};
 use sea_orm::{ActiveModelTrait, EntityTrait, ColumnTrait, QueryFilter, QueryOrder, QuerySelect, Set, TransactionTrait};
 use chrono::Utc;
+use ipnet::IpNet;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use crate::entity::{password_reset_token, user};
 use crate::routes::AppState;
@@ -20,31 +26,61 @@ pub struct LoginRequest {
     password: String,
 }
 
-pub(crate) fn get_client_ip(headers: &HeaderMap) -> String {
+fn trusted_proxy_cidrs() -> Vec<IpNet> {
+    let raw = std::env::var("TRUSTED_PROXY_CIDRS")
+        .unwrap_or_else(|_| "127.0.0.1/32,::1/128".to_string());
+    raw.split(',')
+        .filter_map(|part| part.trim().parse::<IpNet>().ok())
+        .collect()
+}
+
+fn is_trusted_proxy(ip: IpAddr) -> bool {
+    trusted_proxy_cidrs().iter().any(|net| net.contains(&ip))
+}
+
+fn forwarded_ip_from_headers(headers: &HeaderMap) -> Option<String> {
     if let Some(ip) = headers.get("x-real-ip").and_then(|v| v.to_str().ok()) {
         let ip = ip.trim();
         if !ip.is_empty() {
-            return ip.to_string();
+            return Some(ip.to_string());
         }
     }
     if let Some(val) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
         if let Some(last) = val.rsplit(',').next() {
             let ip = last.trim();
             if !ip.is_empty() {
-                return ip.to_string();
+                return Some(ip.to_string());
             }
         }
     }
-    "unknown".to_string()
+    None
+}
+
+pub(crate) fn client_ip_from_connect(peer: Option<SocketAddr>, headers: &HeaderMap) -> String {
+    match peer {
+        Some(addr) => {
+            if is_trusted_proxy(addr.ip()) {
+                forwarded_ip_from_headers(headers).unwrap_or_else(|| addr.ip().to_string())
+            } else {
+                addr.ip().to_string()
+            }
+        }
+        None => "unknown".to_string(),
+    }
+}
+
+pub(crate) fn get_client_ip(headers: &HeaderMap) -> String {
+    forwarded_ip_from_headers(headers).unwrap_or_else(|| "unknown".to_string())
 }
 
 pub async fn login(
     State(state): State<Arc<AppState>>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     Json(payload): Json<LoginRequest>,
 ) -> Json<ApiResponse<String>> {
     // 在凭据验证前原子计数，包含在途请求和每 IP 总量。
-    let ip = get_client_ip(&headers);
+    let ip = client_ip_from_connect(peer.map(|Extension(ConnectInfo(addr))| addr), &headers);
     if let Err(msg) = state.rate_limiter.admit_auth(&ip, &payload.username) {
         return Json(ApiResponse::error(&msg));
     }
@@ -98,11 +134,12 @@ pub async fn login(
 /// 无邮箱账号的安全找回：恢复码由管理员签发，15 分钟内只能使用一次。
 pub async fn reset_password(
     State(state): State<Arc<AppState>>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     Json(payload): Json<ResetPasswordRequest>,
 ) -> Json<ApiResponse<String>> {
     // 恢复码与登录共用预占窗口；按实际查询使用的 trim 后账号记账。
-    let ip = get_client_ip(&headers);
+    let ip = client_ip_from_connect(peer.map(|Extension(ConnectInfo(addr))| addr), &headers);
     if let Err(msg) = state.rate_limiter.admit_auth(&ip, payload.username.trim()) {
         return Json(ApiResponse::error(&msg));
     }
@@ -249,5 +286,29 @@ pub async fn profile(
             None => Json(ApiResponse::error("账号不存在")),
         },
         Err(e) => Json(ApiResponse::error(e.message())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn client_ip_trusts_forwarded_headers_only_from_trusted_proxy() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-real-ip", "198.51.100.7".parse().unwrap());
+        headers.insert("x-forwarded-for", "198.51.100.8".parse().unwrap());
+
+        let untrusted_peer: SocketAddr = "203.0.113.9:44321".parse().unwrap();
+        assert_eq!(
+            client_ip_from_connect(Some(untrusted_peer), &headers),
+            "203.0.113.9"
+        );
+
+        let trusted_peer: SocketAddr = "127.0.0.1:44321".parse().unwrap();
+        assert_eq!(
+            client_ip_from_connect(Some(trusted_peer), &headers),
+            "198.51.100.7"
+        );
     }
 }

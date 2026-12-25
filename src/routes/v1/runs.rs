@@ -717,7 +717,7 @@ pub async fn settle_run(
     if !valid_run_id(&run_id) {
         return envelope::err(StatusCode::BAD_REQUEST, "invalid_run_id", "无效的 run_id");
     }
-    if !rag_webhook::verify_internal_signature(&headers, &body) {
+    if !rag_webhook::verify_run_settle_signature(&headers, &body) {
         return envelope::err(StatusCode::UNAUTHORIZED, "invalid_signature", "内部结算签名无效");
     }
     let payload: SettleRunPayload = match serde_json::from_slice(&body) {

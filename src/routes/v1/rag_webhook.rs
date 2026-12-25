@@ -4,12 +4,13 @@
 //! 1. Non-blocking HMAC-signed article change webhooks pushed to the Agent service.
 //! 2. Cursor-based incremental article export (`GET /api/v1/internal/rag/articles`) for cold-start/backfill.
 
+use aws_lc_rs::{constant_time, hmac};
 use axum::{
     extract::{Query, State},
     http::{HeaderMap, StatusCode},
     response::Response,
 };
-use chrono::NaiveDateTime;
+use chrono::{NaiveDateTime, Utc};
 use sea_orm::{
     ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
 };
@@ -38,49 +39,69 @@ struct RagEventPayload {
     updated_at: String,
 }
 
-/// Standard RFC 2104 HMAC-SHA256 implemented directly over `sha2::Sha256`.
+const MAX_INTERNAL_TIMESTAMP_SKEW_SECS: i64 = 60;
+
+/// Compute lowercase hex HMAC-SHA256 using `aws-lc-rs`.
 pub fn hmac_sha256_hex(secret: &[u8], message: &[u8]) -> String {
-    const BLOCK_SIZE: usize = 64;
-    let mut key_block = [0u8; BLOCK_SIZE];
-    if secret.len() > BLOCK_SIZE {
-        let hashed = Sha256::digest(secret);
-        key_block[..hashed.len()].copy_from_slice(&hashed);
-    } else {
-        key_block[..secret.len()].copy_from_slice(secret);
-    }
-
-    let mut ipad = [0x36u8; BLOCK_SIZE];
-    let mut opad = [0x5cu8; BLOCK_SIZE];
-    for i in 0..BLOCK_SIZE {
-        ipad[i] ^= key_block[i];
-        opad[i] ^= key_block[i];
-    }
-
-    let mut inner = Sha256::new();
-    inner.update(ipad);
-    inner.update(message);
-    let inner_digest = inner.finalize();
-
-    let mut outer = Sha256::new();
-    outer.update(opad);
-    outer.update(inner_digest);
-    hex::encode(outer.finalize())
+    let key = hmac::Key::new(hmac::HMAC_SHA256, secret);
+    hex::encode(hmac::sign(&key, message).as_ref())
 }
 
-fn webhook_secret() -> Option<String> {
-    std::env::var("RAG_WEBHOOK_SECRET")
+fn env_secret(var: &str) -> Option<String> {
+    std::env::var(var)
         .ok()
-        .or_else(|| std::env::var("AGENT_ASSERTION_SECRET").ok())
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
 }
 
-/// Verify `X-Internal-Signature: sha256=<hex>` in constant time over SHA-256 digests.
-pub(super) fn verify_internal_signature(headers: &HeaderMap, body: &[u8]) -> bool {
-    let Some(secret) = webhook_secret() else {
+fn rag_webhook_secret() -> Option<String> {
+    env_secret("RAG_WEBHOOK_SECRET")
+}
+
+fn mcp_mint_secret() -> Option<String> {
+    env_secret("MCP_MINT_SECRET")
+}
+
+fn internal_message_secret() -> Option<String> {
+    env_secret("INTERNAL_MESSAGE_SECRET")
+}
+
+fn agent_assertion_secret() -> Option<String> {
+    env_secret("AGENT_ASSERTION_SECRET")
+}
+
+fn build_signed_payload(timestamp: &str, body: &[u8]) -> Vec<u8> {
+    let mut payload = Vec::with_capacity(timestamp.len() + 1 + body.len());
+    payload.extend_from_slice(timestamp.as_bytes());
+    payload.push(b'.');
+    payload.extend_from_slice(body);
+    payload
+}
+
+/// Verify `X-Internal-Timestamp` (±60s) and `X-Internal-Signature: sha256=<hex>` in constant time.
+pub(super) fn verify_internal_signature_with_secret(
+    headers: &HeaderMap,
+    body: &[u8],
+    secret: Option<String>,
+) -> bool {
+    let Some(secret) = secret else {
         return false;
     };
-    let Some(given) = headers
+    let Some(ts_str) = headers
+        .get("x-internal-timestamp")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return false;
+    };
+    let Ok(ts) = ts_str.parse::<i64>() else {
+        return false;
+    };
+    if (Utc::now().timestamp() - ts).abs() > MAX_INTERNAL_TIMESTAMP_SKEW_SECS {
+        return false;
+    }
+    let Some(given_hex) = headers
         .get("x-internal-signature")
         .and_then(|v| v.to_str().ok())
         .map(str::trim)
@@ -89,11 +110,20 @@ pub(super) fn verify_internal_signature(headers: &HeaderMap, body: &[u8]) -> boo
     else {
         return false;
     };
-    if given.len() != 64 || !given.bytes().all(|b| b.is_ascii_hexdigit()) {
+    let Ok(given_tag) = hex::decode(&given_hex) else {
         return false;
-    }
-    let expected = hmac_sha256_hex(secret.as_bytes(), body);
-    Sha256::digest(given.as_bytes()) == Sha256::digest(expected.as_bytes())
+    };
+    let key = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
+    let signed_payload = build_signed_payload(ts_str, body);
+    hmac::verify(&key, &signed_payload, &given_tag).is_ok()
+}
+
+pub(super) fn verify_mcp_mint_signature(headers: &HeaderMap, body: &[u8]) -> bool {
+    verify_internal_signature_with_secret(headers, body, mcp_mint_secret())
+}
+
+pub(super) fn verify_run_settle_signature(headers: &HeaderMap, body: &[u8]) -> bool {
+    verify_internal_signature_with_secret(headers, body, agent_assertion_secret())
 }
 
 fn agent_internal_base() -> Option<String> {
@@ -135,7 +165,7 @@ pub async fn emit_article_change(
 /// Fire-and-forget notification after an article mutation commits.
 /// Never blocks the HTTP response if the Agent service is restarting or disabled.
 pub fn notify_article_change(event: RagEventKind, article_id: i32, updated_at: NaiveDateTime) {
-    let (Some(base), Some(secret)) = (agent_internal_base(), webhook_secret()) else {
+    let (Some(base), Some(secret)) = (agent_internal_base(), rag_webhook_secret()) else {
         return;
     };
     let payload = RagEventPayload {
@@ -146,7 +176,9 @@ pub fn notify_article_change(event: RagEventKind, article_id: i32, updated_at: N
     let Ok(body) = serde_json::to_vec(&payload) else {
         return;
     };
-    let signature = format!("sha256={}", hmac_sha256_hex(secret.as_bytes(), &body));
+    let ts = Utc::now().timestamp().to_string();
+    let signed_payload = build_signed_payload(&ts, &body);
+    let signature = format!("sha256={}", hmac_sha256_hex(secret.as_bytes(), &signed_payload));
     let url = format!("{base}/internal/v1/rag/events");
 
     tokio::spawn(async move {
@@ -163,6 +195,7 @@ pub fn notify_article_change(event: RagEventKind, article_id: i32, updated_at: N
         match client
             .post(&url)
             .header("Content-Type", "application/json")
+            .header("X-Internal-Timestamp", ts)
             .header("X-Internal-Signature", signature)
             .body(body)
             .send()
@@ -211,8 +244,8 @@ pub struct RagExportPage {
     pub has_more: bool,
 }
 
-pub(super) fn verify_internal_token(headers: &HeaderMap) -> bool {
-    let Some(expected) = webhook_secret() else {
+fn verify_internal_token_with_secret(headers: &HeaderMap, secret: Option<String>) -> bool {
+    let Some(expected) = secret else {
         return false;
     };
     let Some(given) = headers
@@ -223,8 +256,18 @@ pub(super) fn verify_internal_token(headers: &HeaderMap) -> bool {
     else {
         return false;
     };
-    // Constant-time equality over fixed-length SHA-256 digests.
-    Sha256::digest(given.as_bytes()) == Sha256::digest(expected.as_bytes())
+    let given_digest = Sha256::digest(given.as_bytes());
+    let expected_digest = Sha256::digest(expected.as_bytes());
+    constant_time::verify_slices_are_equal(given_digest.as_slice(), expected_digest.as_slice())
+        .is_ok()
+}
+
+pub(super) fn verify_rag_token(headers: &HeaderMap) -> bool {
+    verify_internal_token_with_secret(headers, rag_webhook_secret())
+}
+
+pub(super) fn verify_internal_message_token(headers: &HeaderMap) -> bool {
+    verify_internal_token_with_secret(headers, internal_message_secret())
 }
 
 /// `GET /api/v1/internal/rag/articles` — lightweight cursor export without full-table hashing.
@@ -233,7 +276,7 @@ pub async fn export_incremental(
     headers: HeaderMap,
     Query(query): Query<IncrementalRagQuery>,
 ) -> Response {
-    if !verify_internal_token(&headers) {
+    if !verify_rag_token(&headers) {
         return envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "内部同步凭据无效");
     }
 
@@ -353,5 +396,50 @@ mod tests {
             digest,
             "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
         );
+    }
+
+    #[test]
+    fn internal_signature_enforces_timestamp_anti_replay() {
+        let secret = "f18c4218cf7e40888958d8cfc85e2419".to_string();
+        let body = br#"{"uid":1}"#;
+        let now_ts = Utc::now().timestamp();
+        let ts = now_ts.to_string();
+        let sig = format!(
+            "sha256={}",
+            hmac_sha256_hex(secret.as_bytes(), &build_signed_payload(&ts, body))
+        );
+
+        let mut ok_headers = HeaderMap::new();
+        ok_headers.insert("x-internal-timestamp", ts.parse().unwrap());
+        ok_headers.insert("x-internal-signature", sig.parse().unwrap());
+        assert!(verify_internal_signature_with_secret(
+            &ok_headers,
+            body,
+            Some(secret.clone())
+        ));
+
+        // Missing timestamp rejected.
+        let mut no_ts = HeaderMap::new();
+        no_ts.insert("x-internal-signature", sig.parse().unwrap());
+        assert!(!verify_internal_signature_with_secret(
+            &no_ts,
+            body,
+            Some(secret.clone())
+        ));
+
+        // Stale timestamp (>60s) rejected even with valid signature.
+        let stale_ts = (now_ts - 120).to_string();
+        let stale_sig = format!(
+            "sha256={}",
+            hmac_sha256_hex(secret.as_bytes(), &build_signed_payload(&stale_ts, body))
+        );
+        let mut stale_headers = HeaderMap::new();
+        stale_headers.insert("x-internal-timestamp", stale_ts.parse().unwrap());
+        stale_headers.insert("x-internal-signature", stale_sig.parse().unwrap());
+        assert!(!verify_internal_signature_with_secret(
+            &stale_headers,
+            body,
+            Some(secret)
+        ));
     }
 }
