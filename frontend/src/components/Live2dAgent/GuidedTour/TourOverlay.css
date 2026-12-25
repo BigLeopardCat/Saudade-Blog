@@ -1,3 +1,10 @@
+/* Keep Live2D toolbar visible while spotlight tour highlights mascot buttons */
+body.saudade-tour-reveal-waifu #waifu-tool {
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+}
+
 /* Interactive Spotlight Guided Tour & Unobtrusive What's-New Pill */
 .saudade-tour-root {
     position: fixed;

@@ -113,7 +113,7 @@ export const FALLBACK_TOUR_MANIFEST: TourManifest = {
                     id: 'v-chat',
                     route: '/',
                     target: '#waifu-tool-hitokoto',
-                    fallbackTarget: '#waifu',
+                    fallbackTarget: '#waifu-toggle, #waifu',
                     title: '随时唤醒泠月喵 AI 助手',
                     enTitle: 'Chat with Lingyue AI',
                     body: '点这里打开对话框！我可以帮你搜文章、总结长文、跳页面、查站内服务，或者单纯陪你聊聊天～',
@@ -124,7 +124,7 @@ export const FALLBACK_TOUR_MANIFEST: TourManifest = {
                     id: 'v-fishing',
                     route: '/',
                     target: '#waifu-tool-fishing',
-                    fallbackTarget: '#waifu',
+                    fallbackTarget: '#waifu-toggle, #waifu',
                     title: '隐藏小游戏：陪泠月喵钓鱼抢鱼',
                     enTitle: 'Mini-Game: Fishing with Lingyue',
                     body: '点击鱼钩就能甩竿垂钓！按方向键提竿，小心本喵从栈桥飞扑抢鱼——钓到大螃蟹还能夹哭我把私房鱼甩回你的鱼篓！',
@@ -171,7 +171,7 @@ export const FALLBACK_TOUR_MANIFEST: TourManifest = {
                     id: 'u-chat',
                     route: '/',
                     target: '#waifu-tool-hitokoto',
-                    fallbackTarget: '#waifu',
+                    fallbackTarget: '#waifu-toggle, #waifu',
                     title: '你的专属站内助手',
                     enTitle: 'Your Personal Site Assistant',
                     body: '登录后，我可以帮你查站内信和收藏、申请额度、提交客服工单；钓鱼没鱼饵了还能来对话框撒娇向本喵讨鱼饵喵！',
@@ -182,7 +182,7 @@ export const FALLBACK_TOUR_MANIFEST: TourManifest = {
                     id: 'u-fishing',
                     route: '/',
                     target: '#waifu-tool-fishing',
-                    fallbackTarget: '#waifu',
+                    fallbackTarget: '#waifu-toggle, #waifu',
                     title: '全站垂钓排行榜',
                     enTitle: 'Global Fishing Leaderboards',
                     body: '登录用户的渔获会安全记入服务器账本，参与「背包榜 / 被抢榜 / 螃蟹复仇榜」三大榜单角逐，每日还会自动刷新 20 个鱼饵。',
@@ -248,7 +248,7 @@ export const FALLBACK_TOUR_MANIFEST: TourManifest = {
                     id: 'a-agent',
                     route: '/dashboard',
                     target: '#waifu-tool-hitokoto',
-                    fallbackTarget: '#waifu',
+                    fallbackTarget: '#waifu-toggle, #waifu',
                     title: '站长级泠月喵与运营记忆',
                     enTitle: 'Admin Lingyue & Ops Memory',
                     body: '在管理员会话里，我可以帮你写文章、管图库、审工单、跑定时任务，并读写跨会话运营记忆（高危操作会自动弹人工确认卡）。',
@@ -272,7 +272,7 @@ export const FALLBACK_TOUR_MANIFEST: TourManifest = {
                     id: 'n-fishing',
                     route: '/',
                     target: '#waifu-tool-fishing',
-                    fallbackTarget: '#waifu',
+                    fallbackTarget: '#waifu-toggle, #waifu',
                     title: '上新①：陪泠月喵钓鱼抢鱼！',
                     enTitle: 'New #1: Fishing Mini-Game!',
                     body: '点击鱼钩图标即可在页面底部开钓！支持方向键 QTE、9 种图鉴、空军彩蛋、大螃蟹夹嘴甩鱼入篓以及带头像的三维排行榜。',
@@ -286,7 +286,7 @@ export const FALLBACK_TOUR_MANIFEST: TourManifest = {
                     id: 'n-tour',
                     route: '/',
                     target: '#waifu-tool-tour',
-                    fallbackTarget: '#waifu',
+                    fallbackTarget: '#waifu-toggle, #waifu',
                     title: '上新②：交互式聚光灯导览',
                     enTitle: 'New #2: Interactive Spotlight Tour',
                     body: '随时点这个指南针按钮，或在对话框对泠月喵说「带我逛逛 / 最近有什么新功能」，本喵就能打聚光灯带你一步步体验站点功能！',
@@ -322,16 +322,18 @@ export function resolveTourById(
     manifest: TourManifest,
     requestedId: string | undefined,
     audience: TourAudience,
+    currentPath = typeof window !== 'undefined' ? window.location.pathname || '/' : '/',
 ): TourScript {
     const eligible = filterToursForAudience(manifest, audience);
     const pool = eligible.length > 0 ? eligible : manifest.tours;
     const key = (requestedId ?? '').trim().toLowerCase();
 
     if (!key || key === 'auto' || key === 'onboarding') {
+        const onDashboard = currentPath.startsWith('/dashboard');
         const preferred =
-            audience === 'admin'
+            audience === 'admin' && onDashboard
                 ? 'onboarding-admin'
-                : audience === 'user'
+                : audience === 'user' || audience === 'admin'
                   ? 'onboarding-user'
                   : 'onboarding-visitor';
         return pool.find(t => t.id === preferred) ?? pool[0];

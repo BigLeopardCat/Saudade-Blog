@@ -76,6 +76,7 @@ const Dashboard = () => {
     const [pinnedExpanded, setPinnedExpanded] = useState(false);
     const [hovered, setHovered] = useState(false);
     const [searchFocused, setSearchFocused] = useState(false);
+    const [tourExpanded, setTourExpanded] = useState(false);
     const [isDarkMode, setDarkMode] = useState(false);
     const [loading, setLoading] = useState(false);
     const [searchVal, setSearchVal] = useState('');
@@ -91,8 +92,16 @@ const Dashboard = () => {
         setLoading(true);
         setDarkMode(readDarkMode());
         const onDarkModeChange = (e: Event) => setDarkMode(!!(e as CustomEvent).detail);
+        const onTourSidebar = (e: Event) => {
+            const detail = (e as CustomEvent<{ expand?: boolean }>).detail;
+            setTourExpanded(Boolean(detail?.expand));
+        };
         window.addEventListener('darkmode-change', onDarkModeChange);
-        return () => window.removeEventListener('darkmode-change', onDarkModeChange);
+        window.addEventListener('saudade-tour-sidebar', onTourSidebar);
+        return () => {
+            window.removeEventListener('darkmode-change', onDarkModeChange);
+            window.removeEventListener('saudade-tour-sidebar', onTourSidebar);
+        };
     },[])
 
     /* ① 跨断点一律关抽屉：进也关、出也关（否则拖动窗口变宽后，`nav-open` 会留在台面上，
@@ -128,7 +137,7 @@ const Dashboard = () => {
         document.body.classList.toggle('washiDark', isDarkMode);
     }, [isDarkMode]);
 
-    const isExpanded = pinnedExpanded || hovered || searchFocused;
+    const isExpanded = pinnedExpanded || hovered || searchFocused || tourExpanded;
 
     /* 改为两级（默认折叠 88px 图标栏 / 250px 展开栏），点击按钮固定或取消固定展开态。 */
     const handleToggleClick = (e: MouseEvent<HTMLButtonElement>) => {

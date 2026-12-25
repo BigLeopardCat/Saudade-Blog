@@ -25,7 +25,8 @@ interface TourOverlayProps {
     onClose: () => void;
 }
 
-const PAD = 8;
+const PAD = 10;
+const MIN_SPOTLIGHT_SIZE = 46;
 const CARD_WIDTH_DESKTOP = 344;
 const CARD_EST_HEIGHT = 236;
 
@@ -39,15 +40,36 @@ function isDarkTheme(): boolean {
     );
 }
 
+function isElementEffectivelyVisible(el: HTMLElement): boolean {
+    const r = el.getBoundingClientRect();
+    if (r.width <= 2 || r.height <= 2) return false;
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+    // Reject off-screen/hidden elements (e.g. collapsed #waifu pushed off bottom/left)
+    if (r.right <= 2 || r.left >= vw - 2 || r.bottom <= 2 || r.top >= vh - 2) {
+        return false;
+    }
+    let cur: HTMLElement | null = el;
+    let depth = 0;
+    while (cur && cur !== document.body && depth < 6) {
+        const style = window.getComputedStyle(cur);
+        if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity || '1') <= 0.05) {
+            return false;
+        }
+        cur = cur.parentElement;
+        depth += 1;
+    }
+    return true;
+}
+
 function queryVisibleTarget(step: TourStep): HTMLElement | null {
-    const selectors = [step.target, step.fallbackTarget].filter((s): s is string => Boolean(s));
-    for (const sel of selectors) {
+    const rawSelectors = [step.target, step.fallbackTarget]
+        .filter((s): s is string => Boolean(s))
+        .flatMap(s => s.split(',').map(part => part.trim()).filter(Boolean));
+    for (const sel of rawSelectors) {
         try {
             const el = document.querySelector<HTMLElement>(sel);
-            if (!el) continue;
-            const r = el.getBoundingClientRect();
-            const style = window.getComputedStyle(el);
-            if (r.width > 2 && r.height > 2 && style.visibility !== 'hidden' && style.display !== 'none' && Number(style.opacity || '1') > 0.05) {
+            if (el && isElementEffectivelyVisible(el)) {
                 return el;
             }
         } catch {
@@ -55,6 +77,23 @@ function queryVisibleTarget(step: TourStep): HTMLElement | null {
         }
     }
     return null;
+}
+
+function shouldNavigateForStep(step: TourStep): boolean {
+    if (!step.route) return false;
+    const current = window.location.pathname || '/';
+    if (current === step.route) return false;
+    if (step.route.startsWith('/dashboard')) {
+        return !current.startsWith('/dashboard');
+    }
+    if (step.route !== '/') {
+        return current !== step.route;
+    }
+    // Step targets public layout ('/'): stay on current public page if target is already visible!
+    if (current.startsWith('/dashboard') || current.startsWith('/login')) {
+        return true;
+    }
+    return !queryVisibleTarget(step);
 }
 
 function navigateSpa(route: string): void {
@@ -135,6 +174,15 @@ export default function TourOverlay({manifest, audience, initialTourId, onClose}
         return () => window.removeEventListener('darkmode-change', updateDark);
     }, []);
 
+    // Keep #waifu-tool visible while the spotlight tour is active so mascot button steps never highlight invisible air
+    useEffect(() => {
+        document.body.classList.add('saudade-tour-reveal-waifu');
+        return () => {
+            document.body.classList.remove('saudade-tour-reveal-waifu');
+            window.dispatchEvent(new CustomEvent('saudade-tour-sidebar', {detail: {expand: false}}));
+        };
+    }, []);
+
     // Switch tour cleanly
     const handleSelectTour = useCallback((tour: TourScript) => {
         setActiveTour(tour);
@@ -176,13 +224,17 @@ export default function TourOverlay({manifest, audience, initialTourId, onClose}
         return () => window.removeEventListener('keydown', onKey);
     }, [finishTour, handleNext, handlePrev]);
 
-    // Locate target element (auto-navigating cross-route if needed) and keep spotlight locked on resize/scroll
+    // Locate target element (auto-navigating cross-route only when needed) and keep spotlight locked on resize/scroll
     useEffect(() => {
         if (!step) return;
         let cancelled = false;
         let rafId = 0;
+        let expandMeasureTimer: number | undefined;
 
-        if (step.route && window.location.pathname !== step.route) {
+        const needsExpandedSidebar = Boolean(step.target?.includes('dashboard-'));
+        window.dispatchEvent(new CustomEvent('saudade-tour-sidebar', {detail: {expand: needsExpandedSidebar}}));
+
+        if (shouldNavigateForStep(step) && step.route) {
             navigateSpa(step.route);
         }
 
@@ -190,20 +242,20 @@ export default function TourOverlay({manifest, audience, initialTourId, onClose}
             if (cancelled) return;
             const el = targetElRef.current;
             setViewport({w: window.innerWidth, h: window.innerHeight});
-            if (!el || !document.body.contains(el)) {
+            if (!el || !document.body.contains(el) || !isElementEffectivelyVisible(el)) {
                 setRect(null);
                 return;
             }
             const r = el.getBoundingClientRect();
-            if (r.width <= 2 || r.height <= 2) {
-                setRect(null);
-                return;
-            }
+            const rawW = Math.max(MIN_SPOTLIGHT_SIZE, r.width + PAD * 2);
+            const rawH = Math.max(MIN_SPOTLIGHT_SIZE, r.height + PAD * 2);
+            const cx = r.left + r.width * 0.5;
+            const cy = r.top + r.height * 0.5;
             setRect({
-                left: Math.max(4, r.left - PAD),
-                top: Math.max(4, r.top - PAD),
-                width: Math.min(window.innerWidth - 8, r.width + PAD * 2),
-                height: Math.min(window.innerHeight - 8, r.height + PAD * 2),
+                left: Math.max(4, Math.min(window.innerWidth - rawW - 4, cx - rawW * 0.5)),
+                top: Math.max(4, Math.min(window.innerHeight - rawH - 4, cy - rawH * 0.5)),
+                width: Math.min(window.innerWidth - 8, rawW),
+                height: Math.min(window.innerHeight - 8, rawH),
             });
         };
 
@@ -218,31 +270,41 @@ export default function TourOverlay({manifest, audience, initialTourId, onClose}
                 }, 360);
             }
             measure();
+            if (needsExpandedSidebar) {
+                // Re-measure after Dashboard sidebar expands from 88px -> 250px
+                expandMeasureTimer = window.setTimeout(() => {
+                    if (!cancelled) measure();
+                }, 340);
+            }
         };
 
         targetElRef.current = null;
-        const foundNow = queryVisibleTarget(step);
         let observer: MutationObserver | null = null;
         let stopWaitTimer: number | undefined;
 
-        if (foundNow) {
-            bindTarget(foundNow);
-        } else {
+        const tryFind = () => {
+            const candidate = queryVisibleTarget(step);
+            if (candidate) {
+                observer?.disconnect();
+                bindTarget(candidate);
+                return true;
+            }
+            return false;
+        };
+
+        const initialTimer = window.setTimeout(() => {
+            if (cancelled) return;
+            if (tryFind()) return;
             setRect(null);
             observer = new MutationObserver(() => {
-                const candidate = queryVisibleTarget(step);
-                if (candidate) {
-                    observer?.disconnect();
-                    bindTarget(candidate);
-                }
+                if (!cancelled) tryFind();
             });
             observer.observe(document.body, {childList: true, subtree: true, attributes: true});
             stopWaitTimer = window.setTimeout(() => {
                 observer?.disconnect();
-                const late = queryVisibleTarget(step);
-                if (late) bindTarget(late);
+                if (!cancelled) tryFind();
             }, 2200);
-        }
+        }, needsExpandedSidebar ? 60 : 0);
 
         const onMove = () => {
             cancelAnimationFrame(rafId);
@@ -254,6 +316,8 @@ export default function TourOverlay({manifest, audience, initialTourId, onClose}
         return () => {
             cancelled = true;
             observer?.disconnect();
+            window.clearTimeout(initialTimer);
+            if (expandMeasureTimer !== undefined) window.clearTimeout(expandMeasureTimer);
             if (stopWaitTimer !== undefined) window.clearTimeout(stopWaitTimer);
             cancelAnimationFrame(rafId);
             window.removeEventListener('resize', onMove);

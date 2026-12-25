@@ -37,10 +37,11 @@ describe('GuidedTour manifest, role filtering & spotlight overlay', () => {
         const adminTours = filterToursForAudience(FALLBACK_TOUR_MANIFEST, 'admin');
         expect(adminTours.some(t => t.id === 'onboarding-admin')).toBe(true);
 
-        expect(resolveTourById(FALLBACK_TOUR_MANIFEST, 'auto', 'visitor').id).toBe('onboarding-visitor');
-        expect(resolveTourById(FALLBACK_TOUR_MANIFEST, 'auto', 'user').id).toBe('onboarding-user');
-        expect(resolveTourById(FALLBACK_TOUR_MANIFEST, 'auto', 'admin').id).toBe('onboarding-admin');
-        expect(resolveTourById(FALLBACK_TOUR_MANIFEST, 'whats_new', 'visitor').id).toBe('whats-new-latest');
+        expect(resolveTourById(FALLBACK_TOUR_MANIFEST, 'auto', 'visitor', '/').id).toBe('onboarding-visitor');
+        expect(resolveTourById(FALLBACK_TOUR_MANIFEST, 'auto', 'user', '/').id).toBe('onboarding-user');
+        expect(resolveTourById(FALLBACK_TOUR_MANIFEST, 'auto', 'admin', '/').id).toBe('onboarding-user');
+        expect(resolveTourById(FALLBACK_TOUR_MANIFEST, 'auto', 'admin', '/dashboard').id).toBe('onboarding-admin');
+        expect(resolveTourById(FALLBACK_TOUR_MANIFEST, 'whats_new', 'visitor', '/').id).toBe('whats-new-latest');
 
         markTourCompleted('onboarding-visitor', '2026.12.25-tour-fishing');
         const seen = readSeenTourStorage();
