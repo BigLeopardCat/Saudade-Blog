@@ -6,11 +6,15 @@ use axum::{
     response::Response,
     Json,
 };
+use governor::{Quota, RateLimiter};
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::num::NonZeroU32;
+use std::sync::{Arc, LazyLock};
 use tokio::io::AsyncWriteExt;
 
 use crate::{
+    entity::user,
     routes::{
         notice,
         support::{self, store, Change, Desk, Failure, Opening, Window},
@@ -23,6 +27,7 @@ use super::{
     auth::{require_admin, require_user},
     envelope,
     idempotency::{hash_payload, parse_key, run_idempotent, IdempotencyContext},
+    rag_webhook,
 };
 
 fn map_failure(err: Failure) -> Response {
@@ -42,6 +47,7 @@ fn map_failure(err: Failure) -> Response {
 pub struct SupportListQuery {
     pub status: Option<String>,
     pub before: Option<i32>,
+    pub escalation_mode: Option<String>,
 }
 
 #[derive(Default, Deserialize)]
@@ -240,6 +246,22 @@ async fn list_cases_for(
             "工单状态仅支持 waiting_staff、waiting_user、resolved",
         );
     }
+    let escalation_mode = query
+        .escalation_mode
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "all")
+        .map(str::to_owned);
+    if escalation_mode
+        .as_deref()
+        .is_some_and(|v| !matches!(v, "manual" | "async_chat"))
+    {
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "invalid_escalation_mode",
+            "协作模式仅支持 manual 或 async_chat",
+        );
+    }
     match store::list(
         &state.db,
         uid,
@@ -247,6 +269,7 @@ async fn list_cases_for(
         Window {
             before: query.before,
             status,
+            escalation_mode,
         },
     )
     .await
@@ -660,4 +683,344 @@ async fn apply_case_action(
     }
 
     Ok((StatusCode::OK, updated))
+}
+
+const BUILTIN_ESCALATION_CATEGORIES: &[&str] = &[
+    "quota_adjust",
+    "content_correction",
+    "bug_report",
+    "access_request",
+    "other",
+];
+
+#[derive(Deserialize, Serialize)]
+pub struct CreateEscalationBody {
+    pub conversation_id: i32,
+    pub category: String,
+    pub summary: String,
+    pub requested_action: String,
+    #[serde(default)]
+    pub source_trace_id: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct EscalationCreatedDto {
+    pub case_id: i32,
+    pub status: String,
+    pub escalation_mode: String,
+    pub degraded_to_manual: bool,
+    pub expires_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct PendingInjectionQuery {
+    pub user_id: i32,
+    pub conversation_id: i32,
+}
+
+#[derive(Deserialize)]
+pub struct MarkInjectedBody {
+    pub user_id: i32,
+    pub conversation_id: i32,
+    pub case_ids: Vec<i32>,
+}
+
+type GlobalEscalationLimiter = governor::DefaultDirectRateLimiter;
+
+fn build_global_escalation_limiter(per_hour: u32) -> GlobalEscalationLimiter {
+    let limit = NonZeroU32::new(per_hour.max(1)).unwrap_or(NonZeroU32::MIN);
+    RateLimiter::direct(Quota::per_hour(limit))
+}
+
+static GLOBAL_ESCALATION_LIMITER: LazyLock<GlobalEscalationLimiter> =
+    LazyLock::new(|| build_global_escalation_limiter(20));
+
+fn normalize_trace_id(raw: Option<&str>) -> Result<Option<String>, (&'static str, &'static str)> {
+    let Some(text) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    if text.len() > 64
+        || !text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return Err(("invalid_trace_id", "trace_id 格式无效"));
+    }
+    Ok(Some(text.to_owned()))
+}
+
+fn is_allowed_escalation_category(cat: &str, ext_categories: &[String]) -> bool {
+    BUILTIN_ESCALATION_CATEGORIES.contains(&cat) || ext_categories.iter().any(|c| c == cat)
+}
+
+async fn notify_admins_new_escalation(state: &AppState, case: &store::Case, requester_uid: i32) {
+    let admins = match user::Entity::find()
+        .filter(user::Column::Role.is_in(["admin", "superadmin"]))
+        .all(&state.db)
+        .await
+    {
+        Ok(rows) => rows,
+        Err(err) => {
+            tracing::warn!(case_id = case.id, error = %err, "failed to query admins for escalation notice");
+            return;
+        }
+    };
+    let title = "收到新的对话异步协作申请";
+    let content = format!(
+        "用户 #{} 在会话 #{} 中发起协作单 #{}「{}」，请前往工单工作台或 MCP 处理。",
+        requester_uid,
+        case.conversation_id.unwrap_or(0),
+        case.id,
+        super::public::truncate_chars(&case.subject, 100),
+    );
+    for admin in admins {
+        if admin.id == requester_uid {
+            continue;
+        }
+        let _ = notice::push_notice_checked(
+            &state.db,
+            admin.id,
+            title,
+            Some(content.clone()),
+            Some("/dashboard/support".to_owned()),
+        )
+        .await;
+    }
+}
+
+/// `POST /api/v1/me/support/escalations`
+///
+/// Non-blocking async escalation endpoint (ADR-0043 Phase 2 V1) with 4-layer rate limits.
+pub async fn create_my_escalation(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<CreateEscalationBody>,
+) -> Response {
+    // Layer 1: Authenticated & non-zako only.
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    if actor.role.eq_ignore_ascii_case("zako") {
+        return envelope::err(
+            StatusCode::FORBIDDEN,
+            "escalation_forbidden",
+            "当前账号权限不支持发起实时运营协作申请",
+        );
+    }
+    if body.conversation_id <= 0 {
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "invalid_conversation_id",
+            "会话编号无效",
+        );
+    }
+    let category = match support::normalize_category(Some(&body.category)) {
+        Ok(Some(c)) => c,
+        _ => {
+            return envelope::err(
+                StatusCode::BAD_REQUEST,
+                "invalid_escalation_category",
+                "协作申请分类无效",
+            );
+        }
+    };
+    let ext_categories: Vec<String> = support::load_topics()
+        .await
+        .into_iter()
+        .filter_map(|t| t.category)
+        .collect();
+    if !is_allowed_escalation_category(&category, &ext_categories) {
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "invalid_escalation_category",
+            "不支持的协作申请分类",
+        );
+    }
+    let summary = match support::bounded(&body.summary, 400, "申请摘要须为 1 至 400 字") {
+        Ok(s) => s,
+        Err(err) => return map_failure(err),
+    };
+    let requested_action = match support::bounded(
+        &body.requested_action,
+        120,
+        "期望动作须为 1 至 120 字",
+    ) {
+        Ok(a) => a,
+        Err(err) => return map_failure(err),
+    };
+    let trace_id = match normalize_trace_id(body.source_trace_id.as_deref()) {
+        Ok(tid) => tid,
+        Err((code, msg)) => return envelope::err(StatusCode::BAD_REQUEST, code, msg),
+    };
+
+    let key = match parse_key(&headers) {
+        Ok(k) => k,
+        Err(resp) => return *resp,
+    };
+    let ctx = key.map(|k| IdempotencyContext {
+        actor_id: actor.id,
+        method: "POST",
+        path: "/api/v1/me/support/escalations".to_owned(),
+        key: k,
+        request_hash: hash_payload(&body),
+    });
+
+    let state_op = Arc::clone(&state);
+    run_idempotent(&state.db, ctx, || async move {
+        // Layer 4: Global real-time push breaker (20/hour); gracefully degrades to manual ticket.
+        let degraded = GLOBAL_ESCALATION_LIMITER.check().is_err();
+        let mode = if degraded { "manual" } else { "async_chat" };
+        let subject = format!(
+            "[协作申请] {}",
+            super::public::truncate_chars(&requested_action, 100)
+        );
+        let formatted_body = format!(
+            "期望动作：{requested_action}\n情况摘要：{summary}"
+        );
+        let outcome = store::open_escalation(
+            &state_op.db,
+            actor.id,
+            store::EscalationOpenInput {
+                conversation_id: body.conversation_id,
+                source_trace_id: trace_id,
+                category: category.clone(),
+                subject,
+                body: formatted_body,
+                escalation_mode: mode.to_owned(),
+                request_id: uuid::Uuid::new_v4().to_string(),
+            },
+        )
+        .await
+        .map_err(map_failure)?;
+
+        match outcome {
+            store::EscalationOpenOutcome::ActiveConflict(existing_id) => Err(envelope::err(
+                StatusCode::CONFLICT,
+                "active_escalation_exists",
+                format!("当前会话已有待处理协作申请（工单 #{existing_id}），请等待处理完成后再提交"),
+            )),
+            store::EscalationOpenOutcome::DailyQuotaExceeded => Err(envelope::err(
+                StatusCode::TOO_MANY_REQUESTS,
+                "escalation_daily_limit",
+                "你 24 小时内的运营协作申请次数已达上限（3 次），请稍后再试或前往帮助与支持页面提交常规工单",
+            )),
+            store::EscalationOpenOutcome::RejectionCooldown => Err(envelope::err(
+                StatusCode::TOO_MANY_REQUESTS,
+                "escalation_rejection_cooldown",
+                "近期协作申请刚被驳回，请等待 2 小时冷却期后再重新发起",
+            )),
+            store::EscalationOpenOutcome::Created(case) => {
+                super::domain_events::record(
+                    &state_op.db,
+                    if degraded {
+                        super::domain_events::EV_SUPPORT_CASE_CREATED
+                    } else {
+                        super::domain_events::EV_SUPPORT_CASE_ESCALATED
+                    },
+                    "support_case",
+                    case.id,
+                    Some(actor.id),
+                    serde_json::json!({
+                        "case_id": case.id,
+                        "owner_id": case.owner_id,
+                        "conversation_id": case.conversation_id,
+                        "source_trace_id": case.source_trace_id,
+                        "category": case.category,
+                        "escalation_mode": case.escalation_mode,
+                        "subject": case.subject,
+                    }),
+                )
+                .await;
+                if !degraded {
+                    notify_admins_new_escalation(&state_op, &case, actor.id).await;
+                }
+                Ok((
+                    StatusCode::CREATED,
+                    EscalationCreatedDto {
+                        case_id: case.id,
+                        status: "pending".to_owned(),
+                        escalation_mode: case.escalation_mode,
+                        degraded_to_manual: degraded,
+                        expires_at: case.expires_at.map(|ts| ts.to_rfc3339()),
+                    },
+                ))
+            }
+        }
+    })
+    .await
+}
+
+/// `GET /api/v1/internal/escalations/pending-injection?user_id=...&conversation_id=...`
+pub async fn list_pending_escalation_injections(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(query): Query<PendingInjectionQuery>,
+) -> Response {
+    if !rag_webhook::verify_internal_message_token(&headers) {
+        return envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "内部凭据无效");
+    }
+    if query.user_id <= 0 || query.conversation_id <= 0 {
+        return envelope::err(StatusCode::BAD_REQUEST, "invalid_params", "参数无效");
+    }
+    match store::list_pending_injection(&state.db, query.user_id, query.conversation_id).await {
+        Ok(items) => envelope::ok(items),
+        Err(err) => map_failure(err),
+    }
+}
+
+/// `POST /api/v1/internal/escalations/mark-injected`
+pub async fn mark_escalation_injected(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<MarkInjectedBody>,
+) -> Response {
+    if !rag_webhook::verify_internal_message_token(&headers) {
+        return envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "内部凭据无效");
+    }
+    if body.user_id <= 0 || body.conversation_id <= 0 {
+        return envelope::err(StatusCode::BAD_REQUEST, "invalid_params", "参数无效");
+    }
+    match store::mark_injected(
+        &state.db,
+        body.user_id,
+        body.conversation_id,
+        &body.case_ids,
+    )
+    .await
+    {
+        Ok(updated) => envelope::ok(serde_json::json!({ "updated": updated })),
+        Err(err) => map_failure(err),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_escalation_categories_and_trace_ids() {
+        let ext = vec!["custom_service".to_owned()];
+        assert!(is_allowed_escalation_category("quota_adjust", &ext));
+        assert!(is_allowed_escalation_category("bug_report", &ext));
+        assert!(is_allowed_escalation_category("custom_service", &ext));
+        assert!(!is_allowed_escalation_category("unknown_cat", &ext));
+
+        assert_eq!(normalize_trace_id(None).ok(), Some(None));
+        assert_eq!(
+            normalize_trace_id(Some("abc_123-def")).ok(),
+            Some(Some("abc_123-def".to_owned()))
+        );
+        assert!(normalize_trace_id(Some("bad trace!")).is_err());
+        assert!(normalize_trace_id(Some(&"a".repeat(65))).is_err());
+    }
+
+    #[test]
+    fn global_escalation_breaker_limits_burst_per_hour() {
+        let limiter = build_global_escalation_limiter(3);
+        assert!(limiter.check().is_ok());
+        assert!(limiter.check().is_ok());
+        assert!(limiter.check().is_ok());
+        assert!(limiter.check().is_err());
+    }
 }

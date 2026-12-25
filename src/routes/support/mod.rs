@@ -81,6 +81,8 @@ async fn user(state: &AppState, headers: &HeaderMap) -> Result<i32> {
 pub(crate) struct Window {
     pub(crate) before: Option<i32>,
     pub(crate) status: Option<String>,
+    #[serde(default)]
+    pub(crate) escalation_mode: Option<String>,
 }
 
 #[derive(Deserialize)]

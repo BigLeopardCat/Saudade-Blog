@@ -46,6 +46,10 @@ pub fn router() -> Router<Arc<AppState>> {
             get(support::list_my_cases).post(support::open_my_case),
         )
         .route(
+            "/api/v1/me/support/escalations",
+            post(support::create_my_escalation),
+        )
+        .route(
             "/api/v1/me/support/attachments",
             post(support::upload_my_attachment).layer(support::attachment_body_limit()),
         )
@@ -125,6 +129,14 @@ pub fn router() -> Router<Arc<AppState>> {
         .route(
             "/api/v1/internal/messages",
             post(internal_messages::create_internal_message),
+        )
+        .route(
+            "/api/v1/internal/escalations/pending-injection",
+            get(support::list_pending_escalation_injections),
+        )
+        .route(
+            "/api/v1/internal/escalations/mark-injected",
+            post(support::mark_escalation_injected),
         )
         // Simplified v2 SSE chat & HITL approval proxy (8 MiB body limit for inline images)
         .route(

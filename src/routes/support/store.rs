@@ -8,7 +8,8 @@ use serde::Serialize;
 
 const PAGE_SIZE: usize = 30;
 const FIELDS: &str =
-    "id, owner_id, kind, category, subject, status, version, updated_at, rating, rating_comment, rated_at";
+    "id, owner_id, kind, category, subject, status, version, updated_at, rating, rating_comment, rated_at, \
+     conversation_id, source_trace_id, escalation_mode, expires_at, context_injected_at";
 
 static SUPPORT_CATEGORY_READY: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
 
@@ -16,7 +17,13 @@ pub(crate) async fn ensure_schema(db: &DatabaseConnection) -> Result<()> {
     SUPPORT_CATEGORY_READY
         .get_or_try_init(|| async {
             db.execute(sql(
-                "ALTER TABLE support_case ADD COLUMN IF NOT EXISTS category TEXT",
+                "ALTER TABLE support_case \
+                 ADD COLUMN IF NOT EXISTS category TEXT, \
+                 ADD COLUMN IF NOT EXISTS conversation_id INTEGER, \
+                 ADD COLUMN IF NOT EXISTS source_trace_id VARCHAR(64), \
+                 ADD COLUMN IF NOT EXISTS escalation_mode VARCHAR(24) NOT NULL DEFAULT 'manual', \
+                 ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ, \
+                 ADD COLUMN IF NOT EXISTS context_injected_at TIMESTAMPTZ",
                 vec![],
             ))
             .await?;
@@ -41,6 +48,15 @@ pub(crate) struct Case {
     pub rating: Option<i16>,
     pub rating_comment: Option<String>,
     pub rated_at: Option<DateTime<Utc>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conversation_id: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_trace_id: Option<String>,
+    pub escalation_mode: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<DateTime<Utc>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_injected_at: Option<DateTime<Utc>>,
 }
 #[derive(FromQueryResult, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -92,7 +108,8 @@ pub(crate) async fn list(
     let query = format!(
         "SELECT {FIELDS} FROM support_case WHERE (owner_id=$1 OR $2)
         AND ($3::integer IS NULL OR id<$3) AND ($4::text IS NULL OR status=$4)
-        ORDER BY id DESC LIMIT $5"
+        AND ($5::text IS NULL OR escalation_mode=$5)
+        ORDER BY id DESC LIMIT $6"
     );
     let rows = Case::find_by_statement(sql(
         query,
@@ -101,6 +118,7 @@ pub(crate) async fn list(
             desk.staff().into(),
             w.before.into(),
             w.status.into(),
+            w.escalation_mode.into(),
             (PAGE_SIZE as i64 + 1).into(),
         ],
     ))
@@ -446,4 +464,189 @@ pub(crate) async fn change(
     evt.save(&tx).await?;
     tx.commit().await?;
     Ok(next)
+}
+
+pub(crate) struct EscalationOpenInput {
+    pub conversation_id: i32,
+    pub source_trace_id: Option<String>,
+    pub category: String,
+    pub subject: String,
+    pub body: String,
+    pub escalation_mode: String,
+    pub request_id: String,
+}
+
+pub(crate) enum EscalationOpenOutcome {
+    Created(Box<Case>),
+    ActiveConflict(i32),
+    DailyQuotaExceeded,
+    RejectionCooldown,
+}
+
+#[derive(FromQueryResult, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PendingEscalationReceipt {
+    pub case_id: i32,
+    pub category: Option<String>,
+    pub subject: String,
+    pub status: String,
+    pub staff_action: Option<String>,
+    pub staff_note: Option<String>,
+    pub updated_at: DateTime<Utc>,
+}
+
+const MAX_ESCALATIONS_PER_USER_24H: i64 = 3;
+
+pub(crate) async fn open_escalation(
+    db: &DatabaseConnection,
+    uid: i32,
+    input: EscalationOpenInput,
+) -> Result<EscalationOpenOutcome> {
+    ensure_schema(db).await?;
+    let tx = db.begin().await?;
+
+    // Layer 2: At most 1 active pending async_chat escalation per conversation.
+    if let Some(row) = tx
+        .query_one(sql(
+            "SELECT id FROM support_case \
+             WHERE owner_id=$1 AND conversation_id=$2 \
+             AND escalation_mode='async_chat' AND status='waiting_staff' \
+             AND (expires_at IS NULL OR expires_at > clock_timestamp()) \
+             ORDER BY id DESC LIMIT 1 FOR UPDATE",
+            vec![uid.into(), input.conversation_id.into()],
+        ))
+        .await?
+    {
+        let existing_id: i32 = row.try_get("", "id")?;
+        tx.commit().await?;
+        return Ok(EscalationOpenOutcome::ActiveConflict(existing_id));
+    }
+
+    // Layer 3a: At most 3 escalations per user in rolling 24h window.
+    if let Some(row) = tx
+        .query_one(sql(
+            "SELECT COUNT(*)::bigint AS cnt FROM support_case \
+             WHERE owner_id=$1 AND conversation_id IS NOT NULL \
+             AND updated_at >= clock_timestamp() - interval '24 hours' \
+             AND (escalation_mode='async_chat' OR source_trace_id IS NOT NULL)",
+            vec![uid.into()],
+        ))
+        .await?
+    {
+        let cnt: i64 = row.try_get("", "cnt")?;
+        if cnt >= MAX_ESCALATIONS_PER_USER_24H {
+            tx.commit().await?;
+            return Ok(EscalationOpenOutcome::DailyQuotaExceeded);
+        }
+    }
+
+    // Layer 3b: 2-hour cooldown after a rejected async_chat escalation.
+    if tx
+        .query_one(sql(
+            "SELECT c.id FROM support_case c \
+             JOIN support_event e ON e.case_id = c.id \
+             WHERE c.owner_id=$1 AND c.escalation_mode='async_chat' \
+             AND e.sender='staff' AND e.body LIKE '已驳回%' \
+             AND e.created_at >= clock_timestamp() - interval '2 hours' \
+             LIMIT 1",
+            vec![uid.into()],
+        ))
+        .await?
+        .is_some()
+    {
+        tx.commit().await?;
+        return Ok(EscalationOpenOutcome::RejectionCooldown);
+    }
+
+    let case = Case::find_by_statement(sql(
+        format!(
+            "INSERT INTO support_case \
+             (owner_id, opening_id, kind, category, subject, conversation_id, source_trace_id, escalation_mode, expires_at) \
+             VALUES ($1, $2, 'ticket', $3, $4, $5, $6, $7, clock_timestamp() + interval '24 hours') \
+             RETURNING {FIELDS}"
+        ),
+        vec![
+            uid.into(),
+            input.request_id.clone().into(),
+            Some(input.category).into(),
+            input.subject.into(),
+            Some(input.conversation_id).into(),
+            input.source_trace_id.into(),
+            input.escalation_mode.into(),
+        ],
+    ))
+    .one(&tx)
+    .await?
+    .ok_or_else(missing)?;
+
+    let evt = Entry {
+        case_id: case.id,
+        uid,
+        desk: Desk::Customer,
+        action: "open_ticket",
+        body: &input.body,
+        key: &input.request_id,
+        version: 0,
+    };
+    evt.save(&tx).await?;
+    tx.commit().await?;
+    Ok(EscalationOpenOutcome::Created(Box::new(case)))
+}
+
+pub(crate) async fn list_pending_injection(
+    db: &DatabaseConnection,
+    owner_id: i32,
+    conversation_id: i32,
+) -> Result<Vec<PendingEscalationReceipt>> {
+    ensure_schema(db).await?;
+    let rows = PendingEscalationReceipt::find_by_statement(sql(
+        "SELECT c.id AS case_id, c.category, c.subject, c.status, c.updated_at, \
+                ev.action AS staff_action, ev.body AS staff_note \
+         FROM support_case c \
+         LEFT JOIN LATERAL ( \
+             SELECT action, body FROM support_event \
+             WHERE case_id = c.id AND sender = 'staff' \
+             ORDER BY id DESC LIMIT 1 \
+         ) ev ON TRUE \
+         WHERE c.owner_id = $1 \
+           AND c.conversation_id = $2 \
+           AND c.escalation_mode = 'async_chat' \
+           AND c.context_injected_at IS NULL \
+           AND c.status IN ('resolved', 'waiting_user') \
+           AND (c.expires_at IS NULL OR c.expires_at > clock_timestamp()) \
+         ORDER BY c.updated_at DESC \
+         LIMIT 3",
+        vec![owner_id.into(), conversation_id.into()],
+    ))
+    .all(db)
+    .await?;
+    Ok(rows)
+}
+
+pub(crate) async fn mark_injected(
+    db: &DatabaseConnection,
+    owner_id: i32,
+    conversation_id: i32,
+    case_ids: &[i32],
+) -> Result<u64> {
+    if case_ids.is_empty() {
+        return Ok(0);
+    }
+    ensure_schema(db).await?;
+    let mut updated = 0u64;
+    for &cid in case_ids.iter().take(10) {
+        if cid <= 0 {
+            continue;
+        }
+        let res = db
+            .execute(sql(
+                "UPDATE support_case SET context_injected_at = clock_timestamp() \
+                 WHERE id = $1 AND owner_id = $2 AND conversation_id = $3 \
+                   AND escalation_mode = 'async_chat' AND context_injected_at IS NULL",
+                vec![cid.into(), owner_id.into(), conversation_id.into()],
+            ))
+            .await?;
+        updated += res.rows_affected();
+    }
+    Ok(updated)
 }
