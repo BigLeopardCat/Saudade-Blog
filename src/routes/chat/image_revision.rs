@@ -32,19 +32,28 @@ fn failure(status: StatusCode, message: &str) -> Response {
 async fn revision_assertion(
     state: &AppState,
     headers: &HeaderMap,
-) -> Result<(i32, String), Response> {
+) -> Result<(i32, String), Box<Response>> {
     if auth_jwt::claims_from_headers(headers)
         .is_some_and(|claims| claims.aud.as_deref() == Some("blog-tools"))
     {
-        return Err(failure(StatusCode::UNAUTHORIZED, "请使用有效的登录会话"));
+        return Err(Box::new(failure(
+            StatusCode::UNAUTHORIZED,
+            "请使用有效的登录会话",
+        )));
     }
     let (uid, role, version) = super::task_manager::actor(state, headers).await?;
     if !crate::authz::can_access_console(&role) {
-        return Err(failure(StatusCode::FORBIDDEN, "仅管理员可修改生图请求"));
+        return Err(Box::new(failure(
+            StatusCode::FORBIDDEN,
+            "仅管理员可修改生图请求",
+        )));
     }
     let assertion = auth_jwt::create_tool_assertion(uid, Some(&role), version);
     if assertion.is_empty() {
-        return Err(failure(StatusCode::SERVICE_UNAVAILABLE, "工具委托暂不可用"));
+        return Err(Box::new(failure(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "工具委托暂不可用",
+        )));
     }
     Ok((uid, assertion))
 }
@@ -56,7 +65,7 @@ pub async fn handler(
 ) -> Response {
     let (uid, assertion) = match revision_assertion(&state, &headers).await {
         Ok(actor) => actor,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     if req.token.is_empty()
         || req.token.len() > super::approval::MAX_CONFIRM_TOKEN_CHARS

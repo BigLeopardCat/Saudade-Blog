@@ -38,7 +38,7 @@
     "@bytemd/react": "^1.21.0",
     "@reduxjs/toolkit": "^2.14.0",
     "antd": "^5.14.1",
-    "axios": "^1.21.1",
+    "axios": "^1.23.0",
     "bytemd": "^1.21.0",
     "dayjs": "^1.11.23",
     "diff": "9.0.0",
@@ -96,7 +96,8 @@
       "minimatch": "^11.0.5"
     },
     "gh-pages": "^6.3.0",
-    "katex": "$katex"
+    "katex": "$katex",
+    "parse5": "^8.1.1"
   },
   "engines": {
     "node": ">=24.22.1 <25",

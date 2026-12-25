@@ -352,20 +352,30 @@ async fn like_prelude(
     state: &Arc<AppState>,
     headers: &HeaderMap,
     id: i32,
-) -> Result<Who, Response> {
+) -> Result<Who, Box<Response>> {
     let who = match identify(&state.db, headers).await {
         Ok(Some(who)) => who,
         // 令牌在、但已经不能用（过期/收回/冻结）：如实回原因，**不降级成匿名**
-        Err(e) => return Err(Json(ApiResponse::<LikeDto>::error(e.message())).into_response()),
+        Err(e) => {
+            return Err(Box::new(
+                Json(ApiResponse::<LikeDto>::error(e.message())).into_response(),
+            ))
+        }
         // 既没登录也没带访客标识（正常前端永远带）——只有直接 curl 的用户见得到
-        Ok(None) => return Err(Json(ApiResponse::<LikeDto>::error("未登录")).into_response()),
+        Ok(None) => {
+            return Err(Box::new(
+                Json(ApiResponse::<LikeDto>::error("未登录")).into_response(),
+            ))
+        }
     };
     match visible_note_id(&state.db, id).await {
         Ok(true) => {}
         Ok(false) => {
-            return Err(Json(ApiResponse::<LikeDto>::error("这篇文章不存在")).into_response())
+            return Err(Box::new(
+                Json(ApiResponse::<LikeDto>::error("这篇文章不存在")).into_response(),
+            ))
         }
-        Err(error) => return Err(stats_unavailable(&error)),
+        Err(error) => return Err(Box::new(stats_unavailable(&error))),
     }
     Ok(who)
 }
@@ -421,7 +431,7 @@ pub async fn like_note(
 ) -> Response {
     let who = match like_prelude(&state, &headers, id).await {
         Ok(who) => who,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     if !liked_by(&state.db, id, Some(&who)).await {
         if let Err(e) = insert_like(&state.db, id, &who).await {
@@ -443,7 +453,7 @@ pub async fn unlike_note(
 ) -> Response {
     let who = match like_prelude(&state, &headers, id).await {
         Ok(who) => who,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     if let Err(e) = note_like::Entity::delete_many()
         .filter(note_like::Column::NoteId.eq(id))

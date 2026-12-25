@@ -103,7 +103,8 @@ with PostgresSaver.from_conn_string(make_conninfo(os.environ['CHECKPOINT_DSN'], 
                     "--wait", "--wait-timeout", "15", "backend")
         except subprocess.CalledProcessError:
             rejected = command("logs", "--no-color", "--tail", "80", "backend")
-            assert "JWT_SECRET must be a private random key of at least 32 bytes" in rejected.stdout + rejected.stderr
+            output = rejected.stdout + rejected.stderr
+            assert "JWT_SECRET" in output and "must be a private random key of at least 32 bytes" in output
         else:
             raise AssertionError("invalid configuration unexpectedly became ready")
         finally:

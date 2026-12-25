@@ -25,20 +25,25 @@ fn success(value: Value) -> Response {
 pub(super) async fn actor(
     state: &AppState,
     headers: &HeaderMap,
-) -> Result<(i32, String, i32), Response> {
+) -> Result<(i32, String, i32), Box<Response>> {
     let uid = auth_jwt::auth_uid(&state.db, headers)
         .await
-        .map_err(|_| failure(StatusCode::UNAUTHORIZED, "unauthorized"))?;
+        .map_err(|_| Box::new(failure(StatusCode::UNAUTHORIZED, "unauthorized")))?;
     let row = user::Entity::find_by_id(uid)
         .one(&state.db)
         .await
         .ok()
         .flatten()
         .filter(|row| crate::authz::is_known_role(&row.role))
-        .ok_or_else(|| failure(StatusCode::SERVICE_UNAVAILABLE, "identity_unavailable"))?;
+        .ok_or_else(|| {
+            Box::new(failure(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "identity_unavailable",
+            ))
+        })?;
     let version = auth_jwt::claims_from_headers(headers).and_then(|c| c.ver);
     crate::authz::check_token(row.status, row.token_version, version)
-        .map_err(|_| failure(StatusCode::UNAUTHORIZED, "unauthorized"))?;
+        .map_err(|_| Box::new(failure(StatusCode::UNAUTHORIZED, "unauthorized")))?;
     Ok((uid, row.role, row.token_version))
 }
 async fn call(
@@ -47,7 +52,7 @@ async fn call(
     role: &str,
     version: i32,
     body: Option<Value>,
-) -> Result<Value, Response> {
+) -> Result<Value, Box<Response>> {
     static AGENT_HTTP: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(|| {
         reqwest::Client::builder()
             .no_proxy()
@@ -69,24 +74,27 @@ async fn call(
         .timeout(Duration::from_secs(5))
         .send()
         .await
-        .map_err(|_| failure(StatusCode::BAD_GATEWAY, "agent_unavailable"))?;
+        .map_err(|_| Box::new(failure(StatusCode::BAD_GATEWAY, "agent_unavailable")))?;
     let status = response.status();
     if !status.is_success() {
-        return Err(failure(status, "task_service_rejected"));
+        return Err(Box::new(failure(status, "task_service_rejected")));
     }
     let mut bytes = Vec::new();
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|_| failure(StatusCode::BAD_GATEWAY, "invalid_agent_response"))?
+        .map_err(|_| Box::new(failure(StatusCode::BAD_GATEWAY, "invalid_agent_response")))?
     {
         if bytes.len() + chunk.len() > 128 * 1024 {
-            return Err(failure(StatusCode::BAD_GATEWAY, "agent_response_too_large"));
+            return Err(Box::new(failure(
+                StatusCode::BAD_GATEWAY,
+                "agent_response_too_large",
+            )));
         }
         bytes.extend_from_slice(&chunk);
     }
     serde_json::from_slice(&bytes)
-        .map_err(|_| failure(StatusCode::BAD_GATEWAY, "invalid_agent_response"))
+        .map_err(|_| Box::new(failure(StatusCode::BAD_GATEWAY, "invalid_agent_response")))
 }
 
 pub async fn service_status() -> Response {
@@ -115,7 +123,7 @@ pub async fn service_status() -> Response {
 pub async fn list(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
     let (uid, role, version) = match actor(&state, &headers).await {
         Ok(v) => v,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     // v2 LangGraph manages conversation interrupts per thread.
     let paused = json!({"items":[]});
@@ -160,7 +168,7 @@ pub async fn cancel(
 ) -> Response {
     let (uid, role, version) = match actor(&state, &headers).await {
         Ok(v) => v,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     if req.task_id.is_empty()
         || req.task_id.len() > 100
@@ -187,7 +195,7 @@ pub async fn cancel(
     .await
     {
         Ok(v) => success(v),
-        Err(r) => r,
+        Err(r) => *r,
     }
 }
 
@@ -204,7 +212,7 @@ pub async fn cancel_schedule(
 ) -> Response {
     let (uid, role, version) = match actor(&state, &headers).await {
         Ok(v) => v,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     if !crate::authz::can_access_console(&role) {
         return failure(StatusCode::FORBIDDEN, "administrator_required");
@@ -227,6 +235,6 @@ pub async fn cancel_schedule(
     .await
     {
         Ok(v) => success(v),
-        Err(r) => r,
+        Err(r) => *r,
     }
 }
