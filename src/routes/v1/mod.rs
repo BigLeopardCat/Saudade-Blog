@@ -12,6 +12,7 @@ pub mod auth;
 pub mod chat;
 pub mod domain_events;
 pub mod envelope;
+pub mod fishing;
 pub mod idempotency;
 pub mod internal_messages;
 pub mod mcp_auth;
@@ -36,7 +37,14 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/v1/public/articles/{id}", get(public::get_article))
         .route("/api/v1/public/site-overview", get(public::site_overview))
         .route("/api/v1/public/support/topics", get(support::public_topics))
+        .route(
+            "/api/v1/public/fishing/leaderboard",
+            get(fishing::public_leaderboard),
+        )
         // Authenticated personal endpoints
+        .route("/api/v1/me/fishing", get(fishing::get_my_fishing))
+        .route("/api/v1/me/fishing/cast", post(fishing::start_my_cast))
+        .route("/api/v1/me/fishing/reel", post(fishing::settle_my_reel))
         .route("/api/v1/me/inbox", get(me::get_inbox))
         .route("/api/v1/me/activity", get(me::get_activity))
         .route("/api/v1/me/quota", get(me::get_quota))

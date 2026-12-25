@@ -14,8 +14,8 @@ export default function FishingGame() {
         const findToolBar = () => {
             const el = document.querySelector<HTMLElement>('#waifu-tool');
             if (!el) return;
-            // Wait briefly for the widget's built-in tools so the fishing button appends neatly at the bottom.
-            if (el.querySelector('#waifu-tool-hitokoto') || el.childElementCount >= 5) {
+            // Wait briefly for both built-in tools and chat button so the fishing button appends cleanly at the bottom.
+            if (el.querySelector('#waifu-tool-hitokoto') && (el.querySelector('#waifu-tool-quit') || el.childElementCount >= 4)) {
                 setToolBar(el);
                 observer.disconnect();
                 if (fallbackTimer !== undefined) window.clearTimeout(fallbackTimer);

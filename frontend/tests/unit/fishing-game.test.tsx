@@ -2,61 +2,93 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import FishingGame from '../../src/components/Live2dAgent/FishingGame';
 import {
+    CATCH_BY_ID,
     CATCH_CATALOG,
+    DIRECTIONS,
     FISHING_DEX_STORAGE_KEY,
-    emptyDex,
-    getUnlockedCount,
-    loadFishingDex,
-    recordCatch,
+    emptyFishingState,
+    loadGuestFishingState,
     rollCatch,
-    saveFishingDex,
+    rollDirectionSequence,
+    saveGuestFishingState,
+    settleLocalCatch,
 } from '../../src/components/Live2dAgent/FishingGame/catalog';
 
-describe('FishingGame catalog & persistence', () => {
+describe('FishingGame v2 catalog, 10% miss & crab revenge mechanics', () => {
     beforeEach(() => {
         localStorage.clear();
     });
 
-    it('rolls valid catches across the full probability range', () => {
-        expect(rollCatch(() => 0).id).toBe('sardine');
-        expect(rollCatch(() => 0.999).id).toBe('sign_404');
+    it('rolls all 9 species including crab and generates valid arrow sequences', () => {
         const seen = new Set<string>();
-        for (let i = 0; i < 100; i++) {
-            seen.add(rollCatch(() => i / 100).id);
+        for (let i = 0; i < 200; i++) {
+            seen.add(rollCatch(() => i / 200).id);
         }
         expect(seen.size).toBe(CATCH_CATALOG.length);
+        expect(seen.has('crab')).toBe(true);
+
+        const seq = rollDirectionSequence(4, () => 0.5);
+        expect(seq).toHaveLength(4);
+        expect(seq.every(dir => DIRECTIONS.includes(dir))).toBe(true);
     });
 
-    it('tracks stolen fish vs rejected trash separately and persists safely', () => {
-        const fish = CATCH_CATALOG.find(item => item.id === 'golden_tuna')!;
-        const trash = CATCH_CATALOG.find(item => item.id === 'boot')!;
+    it('splits user inventory (10% miss) from cat stolen stash, and crab pinches recover 0-3 fish', () => {
+        let state = emptyFishingState();
 
-        let dex = emptyDex();
-        dex = recordCatch(dex, fish, 1000);
-        dex = recordCatch(dex, trash, 2000);
-        saveFishingDex(dex);
+        // 1. Cat snatches sardine and golden_tuna (random >= 0.1 -> stolen)
+        const s1 = settleLocalCatch(state, CATCH_BY_ID.sardine, () => 0.5);
+        expect(s1.outcome).toBe('stolen');
+        state = s1.nextState;
 
-        const loaded = loadFishingDex();
-        expect(loaded.stolenTotal).toBe(1);
-        expect(loaded.trashTotal).toBe(1);
-        expect(loaded.counts.golden_tuna).toBe(1);
-        expect(loaded.counts.boot).toBe(1);
-        expect(loaded.lastCatchId).toBe('boot');
-        expect(getUnlockedCount(loaded)).toBe(2);
+        const s2 = settleLocalCatch(state, CATCH_BY_ID.golden_tuna, () => 0.8);
+        expect(s2.outcome).toBe('stolen');
+        state = s2.nextState;
+        expect(state.stolenTotal).toBe(2);
+        expect(state.lifetimeStolen).toBe(2);
+        expect(state.inventoryTotal).toBe(0);
+
+        // 2. 10% miss (random < 0.1) -> koi enters user inventory directly
+        const s3 = settleLocalCatch(state, CATCH_BY_ID.koi, () => 0.05);
+        expect(s3.outcome).toBe('escaped_to_user');
+        state = s3.nextState;
+        expect(state.inventoryTotal).toBe(1);
+        expect(state.inventoryCounts.koi).toBe(1);
+
+        // 3. Crab revenge rolls 3 drops (random = 0.9 -> floor(0.9 * 4) = 3), bounded by cat stash (2)
+        const s4 = settleLocalCatch(state, CATCH_BY_ID.crab, () => 0.9);
+        expect(s4.outcome).toBe('crab_revenge');
+        expect(s4.recoveredIds).toHaveLength(2);
+        state = s4.nextState;
+        expect(state.crabPinches).toBe(1);
+        expect(state.stolenTotal).toBe(0);
+        expect(state.lifetimeStolen).toBe(2);
+        expect(state.inventoryTotal).toBe(3);
+
+        // 4. Persist & reload guest state cleanly
+        saveGuestFishingState(state);
+        expect(loadGuestFishingState()).toEqual(state);
     });
 
     it('falls back cleanly when localStorage has invalid data', () => {
         localStorage.setItem(FISHING_DEX_STORAGE_KEY, '{broken');
-        expect(loadFishingDex()).toEqual(emptyDex());
+        expect(loadGuestFishingState()).toEqual(emptyFishingState());
     });
 });
 
-describe('FishingGame Plan-A toolbar integration & stage lifecycle', () => {
+describe('FishingGame Plan-A toolbar integration, guest isolation & leaderboard tabs', () => {
+    let fetchSpy: ReturnType<typeof vi.spyOn>;
+
     beforeEach(() => {
         localStorage.clear();
         document.body.innerHTML = '';
         document.body.className = '';
         vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+        fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+            new Response(JSON.stringify({ok: true, data: {sort: 'inventory', items: []}}), {
+                status: 200,
+                headers: {'Content-Type': 'application/json'},
+            }),
+        );
     });
 
     afterEach(() => {
@@ -66,14 +98,16 @@ describe('FishingGame Plan-A toolbar integration & stage lifecycle', () => {
         document.body.className = '';
     });
 
-    it('injects the fishing button into #waifu-tool, toggles Live2D handoff, opens dex, and exits cleanly on Escape', async () => {
+    it('injects button cleanly after built-in tools, keeps guest zero-server writes, and switches drawer tabs', async () => {
         const waifu = document.createElement('div');
         waifu.id = 'waifu';
         const toolBar = document.createElement('div');
         toolBar.id = 'waifu-tool';
-        const chatBtn = document.createElement('button');
-        chatBtn.id = 'waifu-tool-hitokoto';
-        toolBar.appendChild(chatBtn);
+        for (const id of ['waifu-tool-switch-model', 'waifu-tool-info', 'waifu-tool-quit', 'waifu-tool-hitokoto']) {
+            const b = document.createElement('button');
+            b.id = id;
+            toolBar.appendChild(b);
+        }
         waifu.appendChild(toolBar);
         document.body.appendChild(waifu);
 
@@ -85,18 +119,25 @@ describe('FishingGame Plan-A toolbar integration & stage lifecycle', () => {
             return el!;
         });
 
-        // Open fishing mini-game
         fireEvent.click(btn);
-        const dialog = await screen.findByRole('dialog', {name: '泠月喵钓鱼小游戏'});
-        expect(dialog).toBeTruthy();
+        expect(await screen.findByRole('dialog', {name: '泠月喵钓鱼小游戏'})).toBeTruthy();
         expect(document.body.classList.contains('saudade-fishing-active')).toBe(true);
 
-        // Toggle Fish Dex popover
-        const dexBtn = screen.getByRole('button', {name: /抢鱼图鉴/});
-        fireEvent.click(dexBtn);
-        expect(screen.getByText('泠月喵战利品图鉴')).toBeTruthy();
+        // Guest mode must not call /api/v1/me/fishing
+        expect(fetchSpy).not.toHaveBeenCalled();
 
-        // Exit via Escape and verify Live2D class is restored
+        // Open Bag & Dex drawer, verify guest banner, switch to Leaderboard tab
+        fireEvent.click(screen.getByRole('button', {name: /图鉴与排行/}));
+        expect(screen.getByText(/当前为访客模式/)).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', {name: '全站排行榜'}));
+        await waitFor(() => {
+            expect(fetchSpy).toHaveBeenCalledWith(
+                expect.stringContaining('/api/v1/public/fishing/leaderboard?sort=inventory'),
+                expect.anything(),
+            );
+        });
+
+        // Exit cleanly via Escape
         fireEvent.keyDown(window, {key: 'Escape'});
         await waitFor(() => {
             expect(screen.queryByRole('dialog', {name: '泠月喵钓鱼小游戏'})).toBeNull();

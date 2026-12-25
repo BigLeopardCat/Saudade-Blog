@@ -1,24 +1,38 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {readLocale, t, useLocale} from '../../../i18n';
+import {CatchSvgIcon, drawCatchGraphic} from './CatchArt';
 import {
+    type LeaderboardEntry,
+    type LeaderboardSort,
+    fetchFishingLeaderboard,
+    fetchMyFishingStats,
+    getAuthToken,
+    settleServerReel,
+    startServerCast,
+} from './api';
+import {
+    CATCH_BY_ID,
     CATCH_CATALOG,
     type CatchItem,
+    type CatchOutcome,
+    type Direction,
     EN_STALK_LINES,
-    type FishingDex,
+    type FishId,
+    type FishingStateData,
     RARITY_META,
     STALK_LINES,
-    getUnlockedCount,
-    loadFishingDex,
+    loadGuestFishingState,
     pickLine,
-    recordCatch,
     rollCatch,
-    saveFishingDex,
+    rollDirectionSequence,
+    saveGuestFishingState,
+    settleLocalCatch,
 } from './catalog';
 import {playFishingSfx} from './sound';
 import './FishingStage.css';
 
 type Phase = 'aim' | 'waiting' | 'biting' | 'pouncing' | 'result';
-type CatPose = 'stalk' | 'alert' | 'pounce' | 'catch' | 'disgust';
+type CatPose = 'idle' | 'stalk' | 'alert' | 'pounce' | 'catch' | 'miss' | 'crab_cry' | 'disgust';
 
 interface Particle {
     x: number;
@@ -33,6 +47,16 @@ interface Particle {
     kind: 'drop' | 'sparkle' | 'ring';
 }
 
+interface FlyingDropFish {
+    item: CatchItem;
+    startX: number;
+    startY: number;
+    targetX: number;
+    targetY: number;
+    startAt: number;
+    duration: number;
+}
+
 interface BgFish {
     x: number;
     yOffset: number;
@@ -42,23 +66,46 @@ interface BgFish {
     phase: number;
 }
 
+interface QteState {
+    sequence: Direction[];
+    progress: number;
+    deadline: number;
+    windowMs: number;
+    errorTick: number;
+}
+
+interface ActiveResultBanner {
+    item: CatchItem;
+    outcome: CatchOutcome;
+    recoveredIds: FishId[];
+}
+
 interface FishingStageProps {
     onClose: () => void;
 }
 
-const SPRITE_URLS: Record<'stalk' | 'pounce' | 'catch' | 'disgust', string> = {
+const SPRITE_URLS: Record<'idle' | 'stalk' | 'pounce' | 'catch_empty' | 'miss' | 'crab_cry' | 'disgust', string> = {
+    idle: '/mascot-fishing/idle.webp',
     stalk: '/mascot-fishing/stalk.webp',
     pounce: '/mascot-fishing/pounce.webp',
-    catch: '/mascot-fishing/catch.webp',
+    catch_empty: '/mascot-fishing/catch_empty.webp',
+    miss: '/mascot-fishing/miss.webp',
+    crab_cry: '/mascot-fishing/crab_cry.webp',
     disgust: '/mascot-fishing/disgust.webp',
 };
 
-const WATER_HEIGHT_DESKTOP = 158;
-const WATER_HEIGHT_MOBILE = 132;
-const BITE_WINDOW_MS = 2300;
-const POUNCE_DURATION_MS = 980;
+const DIR_ARROW: Record<Direction, string> = {
+    up: '↑',
+    down: '↓',
+    left: '←',
+    right: '→',
+};
+
+const WATER_HEIGHT_DESKTOP = 156;
+const WATER_HEIGHT_MOBILE = 130;
+const POUNCE_DURATION_MS = 1020;
 const SNATCH_T = 0.56;
-const RESULT_AUTO_RESET_MS = 2500;
+const RESULT_AUTO_RESET_MS = 2900;
 
 function isDarkTheme(): boolean {
     if (typeof document === 'undefined') return false;
@@ -74,129 +121,84 @@ function quadBezier(p0: number, p1: number, p2: number, u: number): number {
     return inv * inv * p0 + 2 * inv * u * p1 + u * u * p2;
 }
 
-function drawCatchGraphic(
+function getPierMetrics(w: number, h: number) {
+    const isMobile = w <= 640;
+    const waterH = isMobile ? WATER_HEIGHT_MOBILE : WATER_HEIGHT_DESKTOP;
+    const waterTop = h - waterH;
+    // Wooden pier spans left side up to ~32% width (never intruding on the center water)
+    const pierWidth = isMobile ? Math.min(185, w * 0.44) : Math.min(350, Math.max(230, w * 0.28));
+    const pierDeckY = waterTop - 14;
+    return {isMobile, waterH, waterTop, pierWidth, pierDeckY};
+}
+
+function drawWoodenPier(
     ctx: CanvasRenderingContext2D,
-    item: CatchItem,
-    x: number,
-    y: number,
-    rotation: number,
-    now: number,
+    pierWidth: number,
+    pierDeckY: number,
+    waterTop: number,
+    h: number,
+    dark: boolean,
 ): void {
     ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(rotation);
-    const s = item.scale;
-    ctx.scale(s, s);
 
-    if (!item.isTrash) {
-        // Soft aura for epic / legendary fish
-        if (item.rarity === 'epic' || item.rarity === 'legendary') {
-            ctx.save();
-            ctx.globalAlpha = 0.35 + Math.sin(now * 0.015) * 0.15;
-            ctx.fillStyle = item.rarity === 'legendary' ? '#ffd95e' : '#ff9ad5';
+    // Wooden pilings going into the water
+    const pilings = [28, pierWidth * 0.52, pierWidth - 22];
+    for (const px of pilings) {
+        ctx.fillStyle = dark ? '#4b372c' : '#7a5236';
+        ctx.fillRect(px - 7, pierDeckY + 8, 14, h - pierDeckY);
+        // Dark waterline shadow on piling
+        ctx.fillStyle = 'rgba(0,0,0,0.22)';
+        ctx.fillRect(px - 7, waterTop - 2, 14, 16);
+        // Top cap on end bollard
+        if (px === pilings[pilings.length - 1]) {
+            ctx.fillStyle = dark ? '#6e5240' : '#9c6b49';
             ctx.beginPath();
-            ctx.arc(0, 0, 32, 0, Math.PI * 2);
+            ctx.roundRect(px - 9, pierDeckY - 14, 18, 26, 4);
             ctx.fill();
-            ctx.restore();
+            ctx.strokeStyle = dark ? '#32231b' : '#573923';
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
         }
-        // Tail fin
-        const wag = Math.sin(now * 0.03) * 0.25;
-        ctx.save();
-        ctx.translate(-22, 0);
-        ctx.rotate(wag);
-        ctx.fillStyle = item.bodyColor;
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(-14, -12);
-        ctx.lineTo(-10, 0);
-        ctx.lineTo(-14, 12);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-
-        // Fish body
-        ctx.fillStyle = item.bodyColor;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 24, 13, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Belly highlight
-        ctx.fillStyle = item.accentColor;
-        ctx.beginPath();
-        ctx.ellipse(2, 4, 16, 6.5, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Koi / Golden markings
-        if (item.id === 'koi') {
-            ctx.fillStyle = '#fff9f2';
-            ctx.beginPath();
-            ctx.arc(-6, -3, 6, 0, Math.PI * 2);
-            ctx.arc(7, -4, 5, 0, Math.PI * 2);
-            ctx.fill();
-        }
-
-        // Dorsal fin
-        ctx.fillStyle = item.bodyColor;
-        ctx.beginPath();
-        ctx.moveTo(-6, -11);
-        ctx.quadraticCurveTo(2, -22, 10, -10);
-        ctx.closePath();
-        ctx.fill();
-
-        // Cute anime eye
-        ctx.fillStyle = '#fff';
-        ctx.beginPath();
-        ctx.arc(13, -3, 4.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#1f2338';
-        ctx.beginPath();
-        ctx.arc(14, -3, 2.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#fff';
-        ctx.beginPath();
-        ctx.arc(14.8, -4, 0.9, 0, Math.PI * 2);
-        ctx.fill();
-    } else if (item.id === 'boot') {
-        ctx.fillStyle = item.bodyColor;
-        ctx.strokeStyle = item.accentColor;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.roundRect(-12, -20, 18, 28, 4);
-        ctx.roundRect(-12, 2, 30, 13, 6);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#3a2419';
-        ctx.fillRect(-13, 12, 32, 4);
-    } else if (item.id === 'can') {
-        ctx.fillStyle = item.bodyColor;
-        ctx.strokeStyle = '#733140';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.roundRect(-11, -17, 22, 34, 5);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = item.accentColor;
-        ctx.fillRect(-11, -17, 22, 5);
-        ctx.fillRect(-11, 12, 22, 5);
-        ctx.fillStyle = '#fff';
-        ctx.fillRect(-7, -3, 14, 6);
-    } else {
-        // Drifting 404 Signpost
-        ctx.fillStyle = '#9e7c5a';
-        ctx.fillRect(-2.5, 4, 5, 22);
-        ctx.fillStyle = item.accentColor;
-        ctx.strokeStyle = item.bodyColor;
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.roundRect(-24, -18, 48, 24, 6);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = item.bodyColor;
-        ctx.font = 'bold 13px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('404', 0, -6);
     }
+
+    // Horizontal support beam under deck
+    ctx.fillStyle = dark ? '#563e31' : '#85583a';
+    ctx.fillRect(0, pierDeckY + 7, pierWidth - 4, 10);
+
+    // Main wooden pier deck planks
+    const deckGrad = ctx.createLinearGradient(0, pierDeckY - 4, 0, pierDeckY + 11);
+    if (dark) {
+        deckGrad.addColorStop(0, '#80604c');
+        deckGrad.addColorStop(1, '#5d4335');
+    } else {
+        deckGrad.addColorStop(0, '#cf9d72');
+        deckGrad.addColorStop(1, '#a6744c');
+    }
+    ctx.fillStyle = deckGrad;
+    ctx.beginPath();
+    ctx.roundRect(-8, pierDeckY - 3, pierWidth + 10, 14, [0, 6, 6, 0]);
+    ctx.fill();
+    ctx.strokeStyle = dark ? '#36261d' : '#6c472c';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Plank seam lines
+    ctx.strokeStyle = dark ? 'rgba(30,20,14,0.45)' : 'rgba(92,58,34,0.35)';
+    ctx.lineWidth = 1.2;
+    for (let x = 26; x < pierWidth - 10; x += 26) {
+        ctx.beginPath();
+        ctx.moveTo(x, pierDeckY - 2);
+        ctx.lineTo(x - 4, pierDeckY + 10);
+        ctx.stroke();
+    }
+
+    // Subtle highlight along top edge of pier
+    ctx.strokeStyle = dark ? 'rgba(255,228,200,0.16)' : 'rgba(255,244,228,0.45)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(0, pierDeckY - 1.5);
+    ctx.lineTo(pierWidth - 4, pierDeckY - 1.5);
+    ctx.stroke();
 
     ctx.restore();
 }
@@ -204,21 +206,39 @@ function drawCatchGraphic(
 export default function FishingStage({onClose}: FishingStageProps) {
     useLocale();
     const isEn = readLocale() === 'en';
-    const lines = isEn ? EN_STALK_LINES : STALK_LINES;
+    const token = getAuthToken();
+    const isLoggedIn = Boolean(token);
 
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const catRef = useRef<HTMLDivElement | null>(null);
 
     const [dark, setDark] = useState(isDarkTheme);
     const [phase, setPhase] = useState<Phase>('aim');
-    const [catPose, setCatPose] = useState<CatPose>('stalk');
-    const [speech, setSpeech] = useState<string>(() => pickLine(lines.aim));
-    const [dex, setDex] = useState<FishingDex>(() => loadFishingDex());
-    const [dexOpen, setDexOpen] = useState(false);
+    const [catPose, setCatPose] = useState<CatPose>('idle');
+    const [mouthFishId, setMouthFishId] = useState<FishId | null>(null);
+    const [speech, setSpeech] = useState<string>(() => pickLine(isEn ? EN_STALK_LINES.aim : STALK_LINES.aim));
+    const [stats, setStats] = useState<FishingStateData>(() => (isLoggedIn ? {
+        inventoryTotal: 0,
+        stolenTotal: 0,
+        lifetimeStolen: 0,
+        crabPinches: 0,
+        trashTotal: 0,
+        inventoryCounts: {},
+        stolenCounts: {},
+        discoveredIds: [],
+    } : loadGuestFishingState()));
+    const [qte, setQte] = useState<QteState | null>(null);
+    const [qteRemainingRatio, setQteRemainingRatio] = useState(1);
+    const [drawerOpen, setDrawerOpen] = useState(false);
+    const [drawerTab, setDrawerTab] = useState<'dex' | 'leaderboard'>('dex');
+    const [lbSort, setLbSort] = useState<LeaderboardSort>('inventory');
+    const [lbItems, setLbItems] = useState<LeaderboardEntry[]>([]);
+    const [lbLoading, setLbLoading] = useState(false);
+    const [lbError, setLbError] = useState('');
     const [muted, setMuted] = useState(false);
-    const [lastResult, setLastResult] = useState<CatchItem | null>(null);
+    const [resultBanner, setResultBanner] = useState<ActiveResultBanner | null>(null);
 
-    // Preload all 4 transparent maid catgirl sprites as soon as stage mounts
+    // Preload all transparent maid catgirl sprites
     useEffect(() => {
         Object.values(SPRITE_URLS).forEach(url => {
             const img = new Image();
@@ -226,67 +246,134 @@ export default function FishingStage({onClose}: FishingStageProps) {
         });
     }, []);
 
-    // Track dark mode changes dynamically
+    // Load authenticated user's persisted stats from server (guests never call backend)
+    useEffect(() => {
+        if (!token) return;
+        let cancelled = false;
+        void fetchMyFishingStats(token)
+            .then(data => {
+                if (!cancelled) setStats(data);
+            })
+            .catch(() => {
+                /* Keep empty fallback on transient error */
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [token]);
+
+    // Fetch public leaderboard only when the user opens the Leaderboard tab
+    useEffect(() => {
+        if (!drawerOpen || drawerTab !== 'leaderboard') return;
+        let cancelled = false;
+        const load = async () => {
+            setLbLoading(true);
+            setLbError('');
+            try {
+                const items = await fetchFishingLeaderboard(lbSort);
+                if (!cancelled) setLbItems(items);
+            } catch (err) {
+                if (!cancelled) setLbError(err instanceof Error ? err.message : '加载失败');
+            } finally {
+                if (!cancelled) setLbLoading(false);
+            }
+        };
+        void load();
+        return () => {
+            cancelled = true;
+        };
+    }, [drawerOpen, drawerTab, lbSort]);
+
     useEffect(() => {
         const update = () => setDark(isDarkTheme());
         window.addEventListener('darkmode-change', update);
         return () => window.removeEventListener('darkmode-change', update);
     }, []);
 
-    // Plan A handoff: smoothly hide Live2D canvas while fishing, restore cleanly on exit
+    // Plan A handoff: hide Live2D canvas while fishing, restore on exit
     useEffect(() => {
         document.body.classList.add('saudade-fishing-active');
-        const onKeyDown = (ev: KeyboardEvent) => {
+        const onEsc = (ev: KeyboardEvent) => {
             if (ev.key === 'Escape') {
                 ev.preventDefault();
                 onClose();
             }
         };
-        window.addEventListener('keydown', onKeyDown);
+        window.addEventListener('keydown', onEsc);
         return () => {
             document.body.classList.remove('saudade-fishing-active');
-            window.removeEventListener('keydown', onKeyDown);
+            window.removeEventListener('keydown', onEsc);
         };
     }, [onClose]);
 
-    // Mutable high-frequency animation state (kept outside React state for 60fps Canvas)
+    const statsRef = useRef(stats);
+    useEffect(() => {
+        statsRef.current = stats;
+    }, [stats]);
+
+    const qteRef = useRef<QteState | null>(null);
+    useEffect(() => {
+        qteRef.current = qte;
+    }, [qte]);
+
     const simRef = useRef({
         phase: 'aim' as Phase,
         dark: isDarkTheme(),
         muted: false,
+        castingBusy: false,
+        settlingBusy: false,
         pointerX: typeof window !== 'undefined' ? window.innerWidth * 0.62 : 760,
-        pointerY: typeof window !== 'undefined' ? window.innerHeight * 0.68 : 540,
+        pointerY: typeof window !== 'undefined' ? window.innerHeight * 0.7 : 540,
+        // Fixed-length rod angle & tackle swing physics
+        rodAngle: -2.02,
+        lockedRodAngle: -2.02,
+        lineSwing: 0,
+        lineSwingVel: 0,
+        lastPointerX: typeof window !== 'undefined' ? window.innerWidth * 0.62 : 760,
+        // Bobber
         bobberX: typeof window !== 'undefined' ? window.innerWidth * 0.62 : 760,
-        bobberY: typeof window !== 'undefined' ? window.innerHeight - 90 : 620,
-        bobberDip: 0,
+        bobberY: typeof window !== 'undefined' ? window.innerHeight - 84 : 620,
         biteAt: 0,
         biteDeadline: 0,
+        // Active challenge (server-rolled when logged in, local-rolled for guest)
+        activeCastId: '' as string,
+        pendingSequence: [] as Direction[],
+        pendingQteWindowMs: 3600,
+        localRolledItem: null as CatchItem | null,
+        // Pounce & Settlement animation
         pounceStartAt: 0,
         snatchedTriggered: false,
         resultUntil: 0,
         currentCatch: null as CatchItem | null,
-        catX: 118,
+        currentOutcome: 'stolen' as CatchOutcome,
+        currentRecoveredIds: [] as FishId[],
+        // Cat coordinates (standing strictly on wooden pier!)
+        catX: 120,
         catY: typeof window !== 'undefined' ? window.innerHeight - 170 : 520,
-        catBaseX: 118,
-        catStartX: 118,
+        catStartX: 120,
         catStartY: typeof window !== 'undefined' ? window.innerHeight - 170 : 520,
-        catTargetX: 118,
+        catTargetX: 120,
         catTargetY: typeof window !== 'undefined' ? window.innerHeight - 170 : 520,
         catFlip: 1 as 1 | -1,
         catRot: 0,
-        fishApexX: 400,
-        fishApexY: 280,
-        trashVx: 0,
-        trashVy: 0,
+        fishApexX: 460,
+        fishApexY: 260,
+        // Escaping fish (10% cat miss) & tossed trash
+        escapedFishActive: false,
+        escapedFishStartAt: 0,
+        trashActive: false,
         trashX: 0,
         trashY: 0,
+        trashVx: 0,
+        trashVy: 0,
         trashRot: 0,
-        trashActive: false,
+        // Flying recovered fish from crab pinch
+        flyingDrops: [] as FlyingDropFish[],
         particles: [] as Particle[],
         bgFish: Array.from({length: 6}, (_, idx): BgFish => ({
-            x: (idx + 1) * 180,
-            yOffset: 42 + (idx % 3) * 32,
-            speed: 0.45 + (idx % 4) * 0.22,
+            x: (idx + 1) * 185,
+            yOffset: 44 + (idx % 3) * 30,
+            speed: 0.45 + (idx % 4) * 0.2,
             size: 14 + (idx % 3) * 5,
             dir: idx % 2 === 0 ? 1 : -1,
             phase: idx * 1.4,
@@ -327,7 +414,7 @@ export default function FishingStage({onClose}: FishingStageProps) {
                     });
                 }
             }
-            if (list.length > 140) list.splice(0, list.length - 140);
+            if (list.length > 160) list.splice(0, list.length - 160);
         },
         [],
     );
@@ -336,95 +423,232 @@ export default function FishingStage({onClose}: FishingStageProps) {
         (customSpeech?: string) => {
             const s = simRef.current;
             s.phase = 'aim';
-            s.bobberDip = 0;
             s.currentCatch = null;
+            s.localRolledItem = null;
+            s.activeCastId = '';
             s.trashActive = false;
+            s.escapedFishActive = false;
+            s.settlingBusy = false;
+            setQte(null);
+            setMouthFishId(null);
             setPhase('aim');
-            setCatPose('stalk');
-            setLastResult(null);
+            setCatPose('idle');
+            setResultBanner(null);
             setSpeech(customSpeech ?? pickLine(isEn ? EN_STALK_LINES.aim : STALK_LINES.aim));
         },
         [isEn],
     );
 
-    const handleStageInteract = useCallback(
-        (clientX: number, clientY: number) => {
-            if (dexOpen) {
-                setDexOpen(false);
-                return;
-            }
+    const launchPounceSequence = useCallback(
+        (item: CatchItem, outcome: CatchOutcome, recoveredIds: FishId[], nextStats: FishingStateData) => {
             const s = simRef.current;
             const now = performance.now();
             const w = window.innerWidth;
             const h = window.innerHeight;
-            const waterH = w <= 640 ? WATER_HEIGHT_MOBILE : WATER_HEIGHT_DESKTOP;
-            const waterTop = h - waterH;
+            const {waterTop, pierWidth, pierDeckY} = getPierMetrics(w, h);
 
-            if (s.phase === 'aim' || s.phase === 'result') {
-                const targetX = Math.max(84, Math.min(w - 56, clientX));
-                const targetY = Math.max(waterTop + 26, Math.min(h - 26, Math.max(clientY, waterTop + 34)));
+            s.currentCatch = item;
+            s.currentOutcome = outcome;
+            s.currentRecoveredIds = recoveredIds;
+            s.phase = 'pouncing';
+            s.pounceStartAt = now;
+            s.snatchedTriggered = false;
+            s.escapedFishActive = false;
+            s.trashActive = false;
+
+            // Apex hangs dramatically above the water between pier edge and bobber
+            s.fishApexX = Math.max(pierWidth + 30, Math.min(w - 110, s.bobberX * 0.72 + pierWidth * 0.28));
+            s.fishApexY = Math.max(140, waterTop - Math.min(215, h * 0.27));
+
+            s.catStartX = s.catX;
+            s.catStartY = s.catY;
+            // Always land back on the wooden pier edge so Lingyue never stands on water!
+            s.catTargetX = Math.max(76, pierWidth - 46);
+            s.catTargetY = pierDeckY;
+            s.catFlip = s.fishApexX >= s.catStartX ? 1 : -1;
+
+            setQte(null);
+            setPhase('pouncing');
+            setCatPose('pounce');
+            setMouthFishId(null);
+            setSpeech(isEn ? 'POUNCE!!' : '看本喵从栈桥飞扑拦截！！');
+            spawnParticles(s.bobberX, s.bobberY, 'drop', 14, s.dark ? '#89d4ff' : '#d2f1ff');
+            playFishingSfx('pounce', s.muted);
+
+            // Commit updated stats right when snatch collision triggers (keep reference handy)
+            statsRef.current = nextStats;
+        },
+        [isEn, spawnParticles],
+    );
+
+    const commitReelSuccess = useCallback(async () => {
+        const s = simRef.current;
+        const currentQte = qteRef.current;
+        if (s.phase !== 'biting' || !currentQte || s.settlingBusy) return;
+        s.settlingBusy = true;
+
+        if (token && s.activeCastId) {
+            try {
+                const settled = await settleServerReel(token, s.activeCastId, currentQte.sequence);
+                const item = CATCH_BY_ID[settled.catchId] ?? CATCH_CATALOG[0];
+                launchPounceSequence(item, settled.outcome, settled.recoveredIds, settled.stats);
+            } catch (err) {
+                playFishingSfx('miss', s.muted);
+                resetToAim(err instanceof Error ? err.message : isEn ? 'It slipped away!' : '鱼儿脱钩溜走啦！');
+            } finally {
+                s.settlingBusy = false;
+            }
+            return;
+        }
+
+        // Temporary guest: pure local settlement in browser, zero backend calls
+        const item = s.localRolledItem ?? rollCatch();
+        const local = settleLocalCatch(statsRef.current, item);
+        saveGuestFishingState(local.nextState);
+        s.settlingBusy = false;
+        launchPounceSequence(local.item, local.outcome, local.recoveredIds, local.nextState);
+    }, [isEn, launchPounceSequence, resetToAim, token]);
+
+    const handleQteDirection = useCallback(
+        (dir: Direction) => {
+            const s = simRef.current;
+            const current = qteRef.current;
+            if (s.phase !== 'biting' || !current || s.settlingBusy) return;
+            if (current.progress >= current.sequence.length) return;
+
+            const expected = current.sequence[current.progress];
+            if (dir === expected) {
+                const nextProgress = current.progress + 1;
+                playFishingSfx('qte_step', s.muted, current.progress);
+                spawnParticles(s.bobberX, s.bobberY, 'drop', 6, s.dark ? '#9be0ff' : '#d8f4ff');
+                setQte({...current, progress: nextProgress});
+            } else {
+                playFishingSfx('qte_err', s.muted);
+                setQte({...current, errorTick: current.errorTick + 1});
+            }
+        },
+        [spawnParticles],
+    );
+
+    const handleQteFinalReel = useCallback(() => {
+        const s = simRef.current;
+        const current = qteRef.current;
+        if (s.phase !== 'biting' || !current || s.settlingBusy) return;
+        if (current.progress < current.sequence.length) {
+            playFishingSfx('qte_err', s.muted);
+            setQte({...current, errorTick: current.errorTick + 1});
+            return;
+        }
+        void commitReelSuccess();
+    }, [commitReelSuccess]);
+
+    // Cast line on water click (aim or result)
+    const handleCast = useCallback(
+        async (clientX: number, clientY: number) => {
+            if (drawerOpen) {
+                setDrawerOpen(false);
+                return;
+            }
+            const s = simRef.current;
+            if (s.castingBusy) return;
+            if (s.phase !== 'aim' && s.phase !== 'result') return;
+
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            const {waterTop, pierWidth} = getPierMetrics(w, h);
+            // Cast into open water to the right of the wooden pier
+            const targetX = Math.max(pierWidth + 38, Math.min(w - 58, clientX));
+            const targetY = Math.max(waterTop + 26, Math.min(h - 28, Math.max(clientY, waterTop + 36)));
+
+            s.castingBusy = true;
+            try {
+                let waitMs = 1750 + Math.random() * 2150;
+                let sequence: Direction[];
+                let qteWindowMs: number;
+                let castId = '';
+
+                if (token) {
+                    const challenge = await startServerCast(token);
+                    castId = challenge.castId;
+                    waitMs = challenge.waitMs;
+                    sequence = challenge.sequence;
+                    qteWindowMs = challenge.qteWindowMs;
+                    s.localRolledItem = null;
+                } else {
+                    const rolled = rollCatch();
+                    s.localRolledItem = rolled;
+                    sequence = rollDirectionSequence(rolled.qteLength);
+                    qteWindowMs = rolled.qteWindowMs;
+                }
+
+                const now = performance.now();
                 s.bobberX = targetX;
                 s.bobberY = targetY;
-                s.bobberDip = 0;
-                s.phase = 'waiting';
-                s.biteAt = now + 1700 + Math.random() * 2600;
+                s.lockedRodAngle = s.rodAngle; // Lock rod angle once cast so rod never stretches!
+                s.activeCastId = castId;
+                s.pendingSequence = sequence;
+                s.pendingQteWindowMs = qteWindowMs;
+                s.biteAt = now + waitMs;
                 s.biteDeadline = 0;
+                s.phase = 'waiting';
                 s.trashActive = false;
+                s.escapedFishActive = false;
                 s.currentCatch = null;
-                setLastResult(null);
+
+                setResultBanner(null);
+                setMouthFishId(null);
+                setQte(null);
                 setPhase('waiting');
                 setCatPose('stalk');
                 setSpeech(pickLine(isEn ? EN_STALK_LINES.waiting : STALK_LINES.waiting));
                 spawnParticles(targetX, targetY, 'ring', 2, s.dark ? '#8cd6ff' : '#ffffff');
                 spawnParticles(targetX, targetY, 'drop', 8, s.dark ? '#7cc5f5' : '#bfe8ff');
                 playFishingSfx('cast', s.muted);
-                return;
-            }
-
-            if (s.phase === 'biting') {
-                const item = rollCatch();
-                s.currentCatch = item;
-                s.phase = 'pouncing';
-                s.pounceStartAt = now;
-                s.snatchedTriggered = false;
-                s.bobberDip = 0;
-
-                // Pick dramatic mid-air apex above the water
-                s.fishApexX = Math.max(110, Math.min(w - 110, s.bobberX * 0.78 + s.catX * 0.22));
-                s.fishApexY = Math.max(145, waterTop - Math.min(220, h * 0.28));
-
-                s.catStartX = s.catX;
-                s.catStartY = s.catY;
-                // Land slightly past the apex back toward the shoreline
-                const shoreY = waterTop - 52;
-                s.catTargetX = Math.max(96, Math.min(w - 108, s.fishApexX + (s.fishApexX >= s.catStartX ? 46 : -46)));
-                s.catTargetY = shoreY;
-                s.catFlip = s.fishApexX >= s.catStartX ? 1 : -1;
-
-                setPhase('pouncing');
-                setCatPose('pounce');
-                setSpeech(isEn ? 'POUNCE!!' : '看本喵飞扑拦截！！');
-                spawnParticles(s.bobberX, s.bobberY, 'drop', 14, s.dark ? '#89d4ff' : '#d2f1ff');
-                playFishingSfx('pounce', s.muted);
+            } catch (err) {
+                setSpeech(err instanceof Error ? err.message : isEn ? 'Slow down a bit, nya~' : '慢一点抛竿喵～');
+            } finally {
+                s.castingBusy = false;
             }
         },
-        [dexOpen, isEn, spawnParticles],
+        [drawerOpen, isEn, spawnParticles, token],
     );
 
-    // Spacebar shortcut to cast / reel when playing
+    // Keyboard controls: Arrows/WASD for QTE sequence + Space to cast or finalize reel
     useEffect(() => {
         const onKey = (ev: KeyboardEvent) => {
-            if (ev.code === 'Space') {
+            const s = simRef.current;
+            if (s.phase === 'biting') {
+                const map: Record<string, Direction> = {
+                    ArrowUp: 'up',
+                    KeyW: 'up',
+                    ArrowDown: 'down',
+                    KeyS: 'down',
+                    ArrowLeft: 'left',
+                    KeyA: 'left',
+                    ArrowRight: 'right',
+                    KeyD: 'right',
+                };
+                const dir = map[ev.code];
+                if (dir) {
+                    ev.preventDefault();
+                    handleQteDirection(dir);
+                    return;
+                }
+                if (ev.code === 'Space' || ev.code === 'Enter') {
+                    ev.preventDefault();
+                    handleQteFinalReel();
+                    return;
+                }
+            } else if (ev.code === 'Space' && (s.phase === 'aim' || s.phase === 'result')) {
                 ev.preventDefault();
-                const s = simRef.current;
-                handleStageInteract(s.pointerX, s.pointerY);
+                void handleCast(s.pointerX, s.pointerY);
             }
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [handleStageInteract]);
+    }, [handleCast, handleQteDirection, handleQteFinalReel]);
 
-    // Main 60fps animation loop
+    // Main 60fps Canvas + Sprite animation loop
     useEffect(() => {
         let rafId = 0;
         let lastTime = performance.now();
@@ -439,11 +663,11 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 canvas.width = Math.floor(w * dpr);
                 canvas.height = Math.floor(h * dpr);
             }
-            const waterH = w <= 640 ? WATER_HEIGHT_MOBILE : WATER_HEIGHT_DESKTOP;
+            const {pierWidth, pierDeckY} = getPierMetrics(w, h);
             const s = simRef.current;
-            s.catBaseX = Math.max(88, Math.min(150, w * 0.14));
             if (s.phase === 'aim' || s.phase === 'waiting' || s.phase === 'biting') {
-                s.catY = h - waterH - 52;
+                s.catY = pierDeckY;
+                s.catX = Math.min(s.catX, pierWidth - 40);
             }
         };
 
@@ -460,71 +684,120 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 const dpr = Math.min(window.devicePixelRatio || 1, 2);
                 const w = window.innerWidth;
                 const h = window.innerHeight;
-                const waterH = w <= 640 ? WATER_HEIGHT_MOBILE : WATER_HEIGHT_DESKTOP;
-                const waterTop = h - waterH;
+                const {isMobile, waterTop, pierWidth, pierDeckY} = getPierMetrics(w, h);
                 const s = simRef.current;
 
                 ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
                 ctx.clearRect(0, 0, w, h);
 
-                // ── State transitions ──
+                // ── State Transitions ──
                 if (s.phase === 'waiting' && now >= s.biteAt) {
                     s.phase = 'biting';
-                    s.biteDeadline = now + BITE_WINDOW_MS;
-                    s.bobberDip = 18;
+                    const deadline = now + s.pendingQteWindowMs;
+                    s.biteDeadline = deadline;
+                    const nextQte: QteState = {
+                        sequence: s.pendingSequence,
+                        progress: 0,
+                        deadline,
+                        windowMs: s.pendingQteWindowMs,
+                        errorTick: 0,
+                    };
+                    qteRef.current = nextQte;
+                    setQte(nextQte);
+                    setQteRemainingRatio(1);
                     setPhase('biting');
                     setCatPose('alert');
                     setSpeech(pickLine(isEn ? EN_STALK_LINES.biting : STALK_LINES.biting));
                     spawnParticles(s.bobberX, s.bobberY, 'ring', 3, '#ffcf6e');
                     spawnParticles(s.bobberX, s.bobberY, 'drop', 12, s.dark ? '#8cd8ff' : '#d6f2ff');
                     playFishingSfx('bite', s.muted);
-                } else if (s.phase === 'biting' && now >= s.biteDeadline) {
-                    playFishingSfx('miss', s.muted);
-                    resetToAim(pickLine(isEn ? EN_STALK_LINES.miss : STALK_LINES.miss));
+                } else if (s.phase === 'biting') {
+                    const remaining = Math.max(0, s.biteDeadline - now);
+                    setQteRemainingRatio(remaining / Math.max(1, s.pendingQteWindowMs));
+                    if (remaining <= 0 && !s.settlingBusy) {
+                        playFishingSfx('miss', s.muted);
+                        resetToAim(pickLine(isEn ? EN_STALK_LINES.miss_qte : STALK_LINES.miss_qte));
+                    }
                 }
 
-                // ── Cat movement & pose transforms ──
-                const shoreY = waterTop - 52;
+                // ── Cat Movement (strictly perched on wooden pier except mid-air pounce!) ──
+                const idlePierX = Math.max(76, pierWidth * 0.45);
+                const ambushPierX = Math.max(92, pierWidth - 44);
                 if (s.phase === 'aim') {
-                    s.catX += (s.catBaseX - s.catX) * Math.min(1, dt * 4.5);
-                    s.catY += (shoreY - s.catY) * Math.min(1, dt * 6);
+                    s.catX += (idlePierX - s.catX) * Math.min(1, dt * 4.5);
+                    s.catY += (pierDeckY - s.catY) * Math.min(1, dt * 6);
                     s.catFlip = s.pointerX >= s.catX ? 1 : -1;
                     s.catRot = 0;
                 } else if (s.phase === 'waiting' || s.phase === 'biting') {
-                    // Creep gently closer to the bobber along the shoreline while keeping stalking distance
-                    const desiredOffset = s.bobberX > w * 0.45 ? -155 : 155;
-                    const desiredX = Math.max(86, Math.min(w - 104, s.bobberX + desiredOffset));
-                    const creepSpeed = s.phase === 'biting' ? 2.8 : 1.35;
-                    s.catX += (desiredX - s.catX) * Math.min(1, dt * creepSpeed);
-                    s.catY += (shoreY - s.catY) * Math.min(1, dt * 6);
+                    // Creep quietly to the very edge of the wooden pier to stalk the bobber!
+                    const speed = s.phase === 'biting' ? 3.2 : 1.5;
+                    s.catX += (ambushPierX - s.catX) * Math.min(1, dt * speed);
+                    s.catY += (pierDeckY - s.catY) * Math.min(1, dt * 6);
                     s.catFlip = s.bobberX >= s.catX ? 1 : -1;
                     s.catRot = 0;
                 } else if (s.phase === 'pouncing') {
                     const u = Math.min(1, (now - s.pounceStartAt) / POUNCE_DURATION_MS);
-                    // Bezier flight arc: passes right through the fish apex around u = SNATCH_T
                     const ctrlX = s.fishApexX;
-                    const ctrlY = Math.min(s.catStartY, s.fishApexY) - 115;
+                    const ctrlY = Math.min(s.catStartY, s.fishApexY) - 120;
                     s.catX = quadBezier(s.catStartX, ctrlX, s.catTargetX, u);
                     s.catY = quadBezier(s.catStartY, ctrlY, s.catTargetY, u);
-                    s.catRot = u < SNATCH_T ? -14 * s.catFlip : (u - SNATCH_T) * 26 * s.catFlip;
+                    s.catRot = u < SNATCH_T ? -13 * s.catFlip : (u - SNATCH_T) * 22 * s.catFlip;
 
-                    // Trigger mid-air snatch collision!
+                    // Mid-air collision at apex!
                     if (u >= SNATCH_T && !s.snatchedTriggered && s.currentCatch) {
                         s.snatchedTriggered = true;
                         const caught = s.currentCatch;
-                        if (caught.isTrash) {
+                        const outcome = s.currentOutcome;
+                        const recovered = s.currentRecoveredIds;
+
+                        setStats(statsRef.current);
+                        setResultBanner({item: caught, outcome, recoveredIds: recovered});
+
+                        if (outcome === 'crab_revenge') {
+                            setCatPose('crab_cry');
+                            setMouthFishId(null);
+                            setSpeech(isEn ? caught.enCatLine : caught.catLine);
+                            spawnParticles(s.fishApexX, s.fishApexY, 'sparkle', 20, '#ff645c');
+                            playFishingSfx('crab_cry', s.muted);
+                            // Launch 0..3 dropped stolen fish into user's bag!
+                            recovered.forEach((fid, idx) => {
+                                const fishItem = CATCH_BY_ID[fid];
+                                if (!fishItem) return;
+                                s.flyingDrops.push({
+                                    item: fishItem,
+                                    startX: s.fishApexX + (idx - 1) * 18,
+                                    startY: s.fishApexY,
+                                    targetX: Math.max(w - 220, w * 0.72),
+                                    targetY: 36,
+                                    startAt: now + idx * 130,
+                                    duration: 850,
+                                });
+                            });
+                        } else if (outcome === 'trash') {
                             setCatPose('disgust');
+                            setMouthFishId(null);
                             setSpeech(isEn ? caught.enCatLine : caught.catLine);
                             s.trashActive = true;
                             s.trashX = s.fishApexX;
                             s.trashY = s.fishApexY;
-                            s.trashVx = s.catFlip * 5.2;
+                            s.trashVx = s.catFlip * 5.4;
                             s.trashVy = -7.8;
                             s.trashRot = 0;
                             spawnParticles(s.fishApexX, s.fishApexY, 'sparkle', 14, '#c0b2cc');
                             playFishingSfx('trash', s.muted);
+                        } else if (outcome === 'escaped_to_user') {
+                            // 10% clumsy miss!
+                            setCatPose('miss');
+                            setMouthFishId(null);
+                            setSpeech(isEn ? caught.enMissLine : caught.missLine);
+                            s.escapedFishActive = true;
+                            s.escapedFishStartAt = now;
+                            spawnParticles(s.fishApexX, s.fishApexY, 'sparkle', 22, '#34d399');
+                            playFishingSfx('escape', s.muted);
                         } else {
+                            // Cat snatched the fish! Show exact fish species in her mouth!
                             setCatPose('catch');
+                            setMouthFishId(caught.id as FishId);
                             setSpeech(isEn ? caught.enCatLine : caught.catLine);
                             const sparkleColor =
                                 caught.rarity === 'legendary'
@@ -536,12 +809,6 @@ export default function FishingStage({onClose}: FishingStageProps) {
                             spawnParticles(s.fishApexX, s.fishApexY, 'sparkle', caught.rarity === 'legendary' ? 28 : 18, sparkleColor);
                             playFishingSfx(caught.rarity === 'legendary' ? 'legendary' : 'catch', s.muted);
                         }
-                        setDex(prev => {
-                            const updated = recordCatch(prev, caught);
-                            saveFishingDex(updated);
-                            return updated;
-                        });
-                        setLastResult(caught);
                     }
 
                     if (u >= 1) {
@@ -551,33 +818,32 @@ export default function FishingStage({onClose}: FishingStageProps) {
                         setPhase('result');
                     }
                 } else if (s.phase === 'result') {
-                    // Trot proudly back toward the left perch if holding a fish
-                    if (s.currentCatch && !s.currentCatch.isTrash) {
-                        const targetPerch = Math.max(96, s.catBaseX + 18);
-                        if (Math.abs(targetPerch - s.catX) > 4) {
-                            s.catFlip = targetPerch >= s.catX ? 1 : -1;
-                            s.catX += (targetPerch - s.catX) * Math.min(1, dt * 2.2);
+                    // Trot happily back along the wooden pier if holding a fish
+                    if (s.currentOutcome === 'stolen') {
+                        const homePierX = Math.max(76, pierWidth * 0.42);
+                        if (Math.abs(homePierX - s.catX) > 4) {
+                            s.catFlip = homePierX >= s.catX ? 1 : -1;
+                            s.catX += (homePierX - s.catX) * Math.min(1, dt * 2.4);
                         }
                     }
-                    s.catY += (shoreY - s.catY) * Math.min(1, dt * 6);
+                    s.catY += (pierDeckY - s.catY) * Math.min(1, dt * 6);
                     if (now >= s.resultUntil) {
                         resetToAim();
                     }
                 }
 
-                // ── Update DOM sprite transform directly for butter-smooth 60fps ──
+                // ── Apply 60fps DOM transform to Lingyue sprite ──
                 if (catRef.current) {
-                    const halfW = w <= 640 ? 74 : 98;
-                    const spriteH = w <= 640 ? 148 : 196;
-                    catRef.current.style.transform = `translate3d(${(s.catX - halfW).toFixed(1)}px, ${(s.catY - spriteH + 56).toFixed(1)}px, 0) scaleX(${s.catFlip}) rotate(${s.catRot.toFixed(1)}deg)`;
-                    // Keep speech bubble un-mirrored even when sprite flips left!
+                    const halfW = isMobile ? 73 : 96;
+                    const spriteH = isMobile ? 146 : 192;
+                    catRef.current.style.transform = `translate3d(${(s.catX - halfW).toFixed(1)}px, ${(s.catY - spriteH + 6).toFixed(1)}px, 0) scaleX(${s.catFlip}) rotate(${s.catRot.toFixed(1)}deg)`;
                     const bubble = catRef.current.querySelector<HTMLElement>('.saudade-fishing-speech');
                     if (bubble) {
                         bubble.style.transform = `translateX(-50%) scaleX(${s.catFlip})`;
                     }
                 }
 
-                // ── Draw translucent bottom water band ──
+                // ── Draw Translucent Bottom Water Band ──
                 const grad = ctx.createLinearGradient(0, waterTop, 0, h);
                 if (s.dark) {
                     grad.addColorStop(0, 'rgba(32, 74, 118, 0.72)');
@@ -593,8 +859,8 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 ctx.moveTo(0, h);
                 for (let x = 0; x <= w; x += 20) {
                     const wave =
-                        Math.sin(x * 0.014 + now * 0.0024) * 5.5 +
-                        Math.cos(x * 0.028 - now * 0.0018) * 2.5;
+                        Math.sin(x * 0.014 + now * 0.0024) * 5.2 +
+                        Math.cos(x * 0.028 - now * 0.0018) * 2.3;
                     ctx.lineTo(x, waterTop + wave);
                 }
                 ctx.lineTo(w, h);
@@ -602,17 +868,16 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 ctx.fillStyle = grad;
                 ctx.fill();
 
-                // Soft foam crest line
                 ctx.beginPath();
                 for (let x = 0; x <= w; x += 18) {
                     const wave =
-                        Math.sin(x * 0.014 + now * 0.0024) * 5.5 +
-                        Math.cos(x * 0.028 - now * 0.0018) * 2.5;
+                        Math.sin(x * 0.014 + now * 0.0024) * 5.2 +
+                        Math.cos(x * 0.028 - now * 0.0018) * 2.3;
                     if (x === 0) ctx.moveTo(x, waterTop + wave);
                     else ctx.lineTo(x, waterTop + wave);
                 }
                 ctx.strokeStyle = s.dark ? 'rgba(166, 224, 255, 0.5)' : 'rgba(255, 255, 255, 0.82)';
-                ctx.lineWidth = 2.6;
+                ctx.lineWidth = 2.5;
                 ctx.stroke();
 
                 // Gliding underwater fish silhouettes
@@ -639,17 +904,45 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 }
                 ctx.restore();
 
-                // ── Draw Fishing Rod & Line ──
-                const rodBaseX = Math.min(w - 20, Math.max(w * 0.72, s.pointerX + 135));
-                const rodBaseY = h + 12;
-                const aimX = s.phase === 'aim' ? s.pointerX : s.bobberX;
-                const tipPull = s.phase === 'biting' ? 28 + Math.sin(now * 0.04) * 8 : s.phase === 'pouncing' ? -24 : 0;
-                const rodTipX = Math.max(60, Math.min(w - 40, aimX + 42));
-                const rodTipY = Math.max(120, waterTop - 165 + tipPull);
-                const rodCtrlX = (rodBaseX + rodTipX) * 0.5 + 32;
-                const rodCtrlY = (rodBaseY + rodTipY) * 0.5 - 38;
+                // ── Draw Wooden Pier (left bank, above waterline) ──
+                drawWoodenPier(ctx, pierWidth, pierDeckY, waterTop, h, s.dark);
 
-                // Rod shaft
+                // ── Fixed-Length Fishing Rod (never stretches!) ──
+                const rodBaseX = w - (isMobile ? 22 : 48);
+                const rodBaseY = h + 14;
+                const rodLen = isMobile ? 168 : 246;
+
+                if (s.phase === 'aim') {
+                    // Pivot gently toward pointer within realistic wrist angle bounds
+                    const rawAngle = Math.atan2(s.pointerY - rodBaseY, s.pointerX - rodBaseX);
+                    const clampedAngle = Math.max(-2.46, Math.min(-1.72, rawAngle));
+                    s.rodAngle += (clampedAngle - s.rodAngle) * Math.min(1, dt * 10);
+
+                    // Pendulum swing on dangling tackle when user moves mouse
+                    const ptrDx = s.pointerX - s.lastPointerX;
+                    s.lastPointerX = s.pointerX;
+                    s.lineSwingVel += (-ptrDx * 0.08 - s.lineSwing * 14 - s.lineSwingVel * 4.5) * dt;
+                    s.lineSwing = Math.max(-34, Math.min(34, s.lineSwing + s.lineSwingVel * dt * 10));
+                } else {
+                    // Once cast, rod butt and base angle stay fixed; only bends under tension!
+                    s.rodAngle += (s.lockedRodAngle - s.rodAngle) * Math.min(1, dt * 8);
+                }
+
+                const bendAmount =
+                    s.phase === 'biting'
+                        ? 26 + Math.sin(now * 0.045) * 9
+                        : s.phase === 'pouncing'
+                          ? -14
+                          : s.phase === 'waiting'
+                            ? 6
+                            : 2;
+
+                const rodTipX = rodBaseX + Math.cos(s.rodAngle) * rodLen - bendAmount * 0.45;
+                const rodTipY = rodBaseY + Math.sin(s.rodAngle) * rodLen + bendAmount;
+                const rodCtrlX = (rodBaseX + rodTipX) * 0.5 + 16;
+                const rodCtrlY = (rodBaseY + rodTipY) * 0.5 - 26 + bendAmount * 0.35;
+
+                // Rod handle grip + bamboo/carbon shaft + tip ring
                 ctx.save();
                 ctx.lineCap = 'round';
                 ctx.beginPath();
@@ -658,30 +951,97 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 ctx.strokeStyle = s.dark ? '#d4a373' : '#8b5a2b';
                 ctx.lineWidth = 6.5;
                 ctx.stroke();
+
                 ctx.beginPath();
                 ctx.moveTo(rodBaseX, rodBaseY);
                 ctx.quadraticCurveTo(rodCtrlX, rodCtrlY, rodTipX, rodTipY);
-                ctx.strokeStyle = s.dark ? '#f6d6ad' : '#c9935b';
+                ctx.strokeStyle = s.dark ? '#f7dcba' : '#cfa06e';
                 ctx.lineWidth = 2.2;
+                ctx.stroke();
+
+                // Small metallic guide ring at rod tip
+                ctx.fillStyle = '#e5e7eb';
+                ctx.strokeStyle = '#4b5563';
+                ctx.lineWidth = 1.4;
+                ctx.beginPath();
+                ctx.arc(rodTipX, rodTipY, 3.6, 0, Math.PI * 2);
+                ctx.fill();
                 ctx.stroke();
                 ctx.restore();
 
-                // Fishing line & bobber
+                // ── Line, Bobber, Sinker, Hook & Bait ──
                 if (s.phase === 'aim') {
-                    // Gently dangling hook under rod tip
-                    const hookY = rodTipY + 62 + Math.sin(now * 0.005) * 4;
+                    // Complete visible pre-cast rig dangling naturally from rod tip!
+                    const lineLen = isMobile ? 96 : 118;
+                    const swing = s.lineSwing + Math.sin(now * 0.0032) * 4;
+                    const hookX = rodTipX + swing;
+                    const hookY = rodTipY + lineLen;
+                    const midX = rodTipX + swing * 0.45;
+                    const midY = rodTipY + lineLen * 0.5;
+
+                    // Fishing line
                     ctx.beginPath();
-                    ctx.moveTo(rodTipX, rodTipY);
-                    ctx.quadraticCurveTo(rodTipX + 6, (rodTipY + hookY) * 0.5, rodTipX, hookY);
-                    ctx.strokeStyle = s.dark ? 'rgba(225, 240, 255, 0.72)' : 'rgba(65, 86, 112, 0.65)';
-                    ctx.lineWidth = 1.4;
+                    ctx.moveTo(rodTipX, rodTipY + 3);
+                    ctx.quadraticCurveTo(midX, midY, hookX, hookY);
+                    ctx.strokeStyle = s.dark ? 'rgba(232, 245, 255, 0.8)' : 'rgba(54, 72, 98, 0.72)';
+                    ctx.lineWidth = 1.5;
                     ctx.stroke();
 
-                    // Target ripple hint on water
-                    const hintX = Math.max(84, Math.min(w - 56, s.pointerX));
-                    const hintY = waterTop + 54;
+                    // Bobber along line (~44% down)
+                    const bobX = quadBezier(rodTipX, midX, hookX, 0.44);
+                    const bobY = quadBezier(rodTipY + 3, midY, hookY, 0.44);
                     ctx.save();
-                    ctx.strokeStyle = s.dark ? 'rgba(180, 232, 255, 0.55)' : 'rgba(255, 255, 255, 0.82)';
+                    ctx.translate(bobX, bobY);
+                    ctx.fillStyle = '#fff';
+                    ctx.beginPath();
+                    ctx.arc(0, 0, 7.5, 0, Math.PI);
+                    ctx.fill();
+                    ctx.fillStyle = '#eb4b68';
+                    ctx.beginPath();
+                    ctx.arc(0, 0, 7.5, Math.PI, Math.PI * 2);
+                    ctx.fill();
+                    ctx.strokeStyle = '#5c2635';
+                    ctx.lineWidth = 1.3;
+                    ctx.beginPath();
+                    ctx.arc(0, 0, 7.5, 0, Math.PI * 2);
+                    ctx.stroke();
+                    ctx.restore();
+
+                    // Lead sinker bead (~74% down)
+                    const sinkX = quadBezier(rodTipX, midX, hookX, 0.74);
+                    const sinkY = quadBezier(rodTipY + 3, midY, hookY, 0.74);
+                    ctx.fillStyle = '#64748b';
+                    ctx.beginPath();
+                    ctx.arc(sinkX, sinkY, 3, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Silver J-hook + cute pink shrimp bait at end
+                    ctx.save();
+                    ctx.translate(hookX, hookY);
+                    ctx.strokeStyle = s.dark ? '#e2e8f0' : '#475569';
+                    ctx.lineWidth = 1.9;
+                    ctx.lineCap = 'round';
+                    ctx.beginPath();
+                    ctx.moveTo(0, 0);
+                    ctx.lineTo(0, 10);
+                    ctx.arc(-4.5, 10, 4.5, 0, Math.PI, false);
+                    ctx.lineTo(-9, 7.5);
+                    ctx.stroke();
+                    // Pink shrimp bait curled on hook
+                    ctx.fillStyle = '#ff8fab';
+                    ctx.strokeStyle = '#c94a6a';
+                    ctx.lineWidth = 1.1;
+                    ctx.beginPath();
+                    ctx.ellipse(-4.5, 13, 6, 3.6, 0.25, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.stroke();
+                    ctx.restore();
+
+                    // Cast landing target ripple hint on open water
+                    const hintX = Math.max(pierWidth + 38, Math.min(w - 58, s.pointerX));
+                    const hintY = waterTop + 52;
+                    ctx.save();
+                    ctx.strokeStyle = s.dark ? 'rgba(180, 232, 255, 0.6)' : 'rgba(255, 255, 255, 0.85)';
                     ctx.setLineDash([5, 5]);
                     ctx.lineWidth = 1.6;
                     ctx.beginPath();
@@ -689,12 +1049,11 @@ export default function FishingStage({onClose}: FishingStageProps) {
                     ctx.stroke();
                     ctx.restore();
                 } else if (s.phase === 'waiting' || s.phase === 'biting') {
-                    const floatWave = Math.sin(now * 0.0045) * 3.5;
+                    const floatWave = Math.sin(now * 0.0045) * 3.4;
                     const biteJitter = s.phase === 'biting' ? Math.sin(now * 0.065) * 4.5 : 0;
                     const by = s.bobberY + floatWave + (s.phase === 'biting' ? 12 + Math.sin(now * 0.05) * 5 : 0);
                     const bx = s.bobberX + biteJitter;
 
-                    // Line
                     ctx.beginPath();
                     ctx.moveTo(rodTipX, rodTipY);
                     const sag = s.phase === 'biting' ? 0 : 18;
@@ -711,7 +1070,7 @@ export default function FishingStage({onClose}: FishingStageProps) {
                     ctx.ellipse(bx, by + 4, ringR, ringR * 0.36, 0, 0, Math.PI * 2);
                     ctx.stroke();
 
-                    // Classic red-and-white fishing bobber
+                    // Red-and-white bobber
                     ctx.save();
                     ctx.translate(bx, by);
                     ctx.fillStyle = '#fff';
@@ -727,7 +1086,6 @@ export default function FishingStage({onClose}: FishingStageProps) {
                     ctx.beginPath();
                     ctx.arc(0, 0, 9, 0, Math.PI * 2);
                     ctx.stroke();
-                    // Antenna pin
                     ctx.beginPath();
                     ctx.moveTo(0, -9);
                     ctx.lineTo(0, -16);
@@ -736,41 +1094,67 @@ export default function FishingStage({onClose}: FishingStageProps) {
                     ctx.stroke();
                     ctx.restore();
 
-                    // Pulsing exclamation cue above bobber when biting
                     if (s.phase === 'biting') {
                         ctx.save();
                         const pop = 1 + Math.sin(now * 0.03) * 0.16;
-                        ctx.translate(bx, by - 38);
+                        ctx.translate(bx, by - 36);
                         ctx.scale(pop, pop);
                         ctx.fillStyle = '#ff5474';
                         ctx.beginPath();
-                        ctx.arc(0, 0, 15, 0, Math.PI * 2);
+                        ctx.arc(0, 0, 14, 0, Math.PI * 2);
                         ctx.fill();
                         ctx.fillStyle = '#fff';
-                        ctx.font = '900 18px system-ui, sans-serif';
+                        ctx.font = '900 17px system-ui, sans-serif';
                         ctx.textAlign = 'center';
                         ctx.textBaseline = 'middle';
                         ctx.fillText('!', 0, 1);
                         ctx.restore();
                     }
                 } else if (s.phase === 'pouncing' && s.currentCatch && !s.snatchedTriggered) {
-                    // Draw flying fish/trash arcing from water straight to mid-air apex before Lingyue snatches it!
+                    // Flying fish / crab / trash arcing out of the water toward the mid-air apex
                     const u = Math.min(1, (now - s.pounceStartAt) / (POUNCE_DURATION_MS * SNATCH_T));
                     const fx = quadBezier(s.bobberX, (s.bobberX + s.fishApexX) * 0.5, s.fishApexX, u);
-                    const fy = quadBezier(s.bobberY, s.fishApexY - 70, s.fishApexY, u);
+                    const fy = quadBezier(s.bobberY, s.fishApexY - 72, s.fishApexY, u);
 
-                    // Taut line snapping upward with the fish
                     ctx.beginPath();
                     ctx.moveTo(rodTipX, rodTipY);
                     ctx.lineTo(fx, fy);
-                    ctx.strokeStyle = s.dark ? 'rgba(228, 244, 255, 0.7)' : 'rgba(56, 78, 106, 0.58)';
+                    ctx.strokeStyle = s.dark ? 'rgba(228, 244, 255, 0.72)' : 'rgba(56, 78, 106, 0.58)';
                     ctx.lineWidth = 1.4;
                     ctx.stroke();
 
                     drawCatchGraphic(ctx, s.currentCatch, fx, fy, -0.5 + u * 0.8, now);
                 }
 
-                // Tossed-away trash spinning off screen after disgust recoil
+                // 10% cat miss: fish escapes right into user's top-right bag!
+                if (s.escapedFishActive && s.currentCatch) {
+                    const u = Math.min(1, (now - s.escapedFishStartAt) / 760);
+                    const targetX = Math.max(w - 260, w * 0.7);
+                    const targetY = 38;
+                    const fx = quadBezier(s.fishApexX, (s.fishApexX + targetX) * 0.5, targetX, u);
+                    const fy = quadBezier(s.fishApexY, Math.min(s.fishApexY, targetY) - 65, targetY, u);
+                    drawCatchGraphic(ctx, s.currentCatch, fx, fy, u * Math.PI * 1.2, now, 1 - u * 0.32);
+                    if (u >= 1) {
+                        s.escapedFishActive = false;
+                        spawnParticles(targetX, targetY, 'sparkle', 14, '#34d399');
+                    }
+                }
+
+                // Crab pinch drops: 0..3 stolen fish flying from crying Lingyue into user's bag!
+                for (let i = s.flyingDrops.length - 1; i >= 0; i--) {
+                    const drop = s.flyingDrops[i];
+                    if (now < drop.startAt) continue;
+                    const u = Math.min(1, (now - drop.startAt) / drop.duration);
+                    const fx = quadBezier(drop.startX, (drop.startX + drop.targetX) * 0.5, drop.targetX, u);
+                    const fy = quadBezier(drop.startY, Math.min(drop.startY, drop.targetY) - 95, drop.targetY, u);
+                    drawCatchGraphic(ctx, drop.item, fx, fy, u * Math.PI * 2, now, 0.85 - u * 0.25);
+                    if (u >= 1) {
+                        spawnParticles(drop.targetX, drop.targetY, 'sparkle', 10, '#ffd447');
+                        s.flyingDrops.splice(i, 1);
+                    }
+                }
+
+                // Rejected trash spinning away
                 if (s.trashActive && s.currentCatch) {
                     s.trashX += s.trashVx;
                     s.trashY += s.trashVy;
@@ -839,19 +1223,27 @@ export default function FishingStage({onClose}: FishingStageProps) {
     }, [isEn, resetToAim, spawnParticles]);
 
     const activeSpriteUrl =
-        catPose === 'pounce'
-            ? SPRITE_URLS.pounce
-            : catPose === 'catch'
-              ? SPRITE_URLS.catch
-              : catPose === 'disgust'
-                ? SPRITE_URLS.disgust
-                : SPRITE_URLS.stalk;
+        catPose === 'idle'
+            ? SPRITE_URLS.idle
+            : catPose === 'pounce'
+              ? SPRITE_URLS.pounce
+              : catPose === 'catch'
+                ? SPRITE_URLS.catch_empty
+                : catPose === 'miss'
+                  ? SPRITE_URLS.miss
+                  : catPose === 'crab_cry'
+                    ? SPRITE_URLS.crab_cry
+                    : catPose === 'disgust'
+                      ? SPRITE_URLS.disgust
+                      : SPRITE_URLS.stalk;
 
-    const unlocked = getUnlockedCount(dex);
+    const discoveredSet = new Set(stats.discoveredIds);
+    const unlockedCount = discoveredSet.size;
+    const qteArrowsDone = qte ? qte.progress >= qte.sequence.length : false;
 
     return (
         <div
-            className={`saudade-fishing-stage${dark ? ' is-dark' : ''}${phase === 'aim' ? ' is-aiming' : ''}${phase === 'biting' ? ' is-biting' : ''}`}
+            className={`saudade-fishing-stage${dark ? ' is-dark' : ''}${phase === 'aim' ? ' is-aiming' : ''}`}
             role="dialog"
             aria-label={t('泠月喵钓鱼小游戏')}
             onPointerMove={ev => {
@@ -859,9 +1251,12 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 simRef.current.pointerY = ev.clientY;
             }}
             onPointerDown={ev => {
-                // Ignore clicks on HUD / Dex controls
-                if ((ev.target as HTMLElement | null)?.closest('.saudade-fishing-hud, .saudade-fishing-dex')) return;
-                handleStageInteract(ev.clientX, ev.clientY);
+                if ((ev.target as HTMLElement | null)?.closest('.saudade-fishing-hud, .saudade-fishing-drawer, .saudade-fishing-qte')) {
+                    return;
+                }
+                if (phase === 'aim' || phase === 'result') {
+                    void handleCast(ev.clientX, ev.clientY);
+                }
             }}
         >
             <canvas ref={canvasRef} className="saudade-fishing-canvas" />
@@ -869,68 +1264,140 @@ export default function FishingStage({onClose}: FishingStageProps) {
             {/* Cat-Mode Maid Lingyue Sprite Layer */}
             <div ref={catRef} className={`saudade-fishing-cat pose-${catPose}`} aria-hidden="true">
                 {speech && <div className="saudade-fishing-speech">{speech}</div>}
-                <img className="saudade-fishing-cat-img" src={activeSpriteUrl} alt="" draggable={false} />
+                <div className="saudade-fishing-cat-body">
+                    <img className="saudade-fishing-cat-img" src={activeSpriteUrl} alt="" draggable={false} />
+                    {catPose === 'catch' && mouthFishId && (
+                        <div className="saudade-fishing-mouth-fish">
+                            <CatchSvgIcon id={mouthFishId} size={62} />
+                        </div>
+                    )}
+                </div>
             </div>
 
-            {/* Action Prompt Pill */}
+            {/* Aiming Hint Pill */}
             {phase === 'aim' && (
                 <div className="saudade-fishing-prompt">
-                    {isEn ? 'Click anywhere on the water to cast (or press Space)' : '点击下方水面抛竿钓鱼（也可按空格键）'}
-                </div>
-            )}
-            {phase === 'biting' && (
-                <div className="saudade-fishing-prompt is-bite">
-                    {isEn ? 'Bite! Click anywhere or press Space to reel!' : '咬钩了！快点击屏幕或按空格提竿！'}
+                    {isEn ? 'Click the water to cast (or press Space)' : '点击右侧水面抛竿钓鱼（也可按空格键）'}
                 </div>
             )}
 
-            {/* Catch Result Banner */}
-            {lastResult && (
+            {/* Directional Sequence QTE Panel (works via keyboard AND direct click/touch!) */}
+            {phase === 'biting' && qte && (
+                <div
+                    key={qte.errorTick}
+                    className={`saudade-fishing-qte${qte.errorTick > 0 ? ' is-shake' : ''}`}
+                    role="group"
+                    aria-label={isEn ? 'Reel sequence controls' : '提竿方向序列指令'}
+                    onPointerDown={ev => ev.stopPropagation()}
+                >
+                    <div className="saudade-fishing-qte-header">
+                        <span>{isEn ? 'Bite! Press sequence then Reel!' : '咬钩了！按顺序点按方向键再提竿！'}</span>
+                        <span>{Math.max(0, Math.ceil((qteRemainingRatio * qte.windowMs) / 100) / 10).toFixed(1)}s</span>
+                    </div>
+                    <div className="saudade-fishing-qte-bar">
+                        <div
+                            className="saudade-fishing-qte-fill"
+                            style={{width: `${Math.max(0, Math.min(100, qteRemainingRatio * 100)).toFixed(1)}%`}}
+                        />
+                    </div>
+                    <div className="saudade-fishing-qte-keys">
+                        {qte.sequence.map((dir, idx) => {
+                            const done = idx < qte.progress;
+                            const isCurrent = idx === qte.progress;
+                            return (
+                                <button
+                                    key={`${dir}-${idx}`}
+                                    type="button"
+                                    className={`saudade-fishing-qte-key${done ? ' is-done' : ''}${isCurrent ? ' is-current' : ''}`}
+                                    aria-label={dir}
+                                    onClick={() => handleQteDirection(dir)}
+                                >
+                                    {done ? '✓' : DIR_ARROW[dir]}
+                                </button>
+                            );
+                        })}
+                        <button
+                            type="button"
+                            className={`saudade-fishing-qte-key is-reel${qteArrowsDone ? ' is-current' : ''}`}
+                            onClick={handleQteFinalReel}
+                        >
+                            {isEn ? 'Reel!' : '提竿!'}
+                        </button>
+                    </div>
+                    <span className="saudade-fishing-qte-hint">
+                        {isEn
+                            ? 'Keyboard ↑↓←→ / WASD + Space, or tap the buttons directly'
+                            : '键盘 ↑↓←→ / WASD + 空格，或直接点击上方方向按钮'}
+                    </span>
+                </div>
+            )}
+
+            {/* Settlement Result Banner */}
+            {resultBanner && (
                 <div className="saudade-fishing-result" role="status" aria-live="polite">
                     <div className="saudade-fishing-result-header">
+                        <CatchSvgIcon id={resultBanner.item.id} size={34} />
                         <span
                             className="saudade-fishing-rarity"
-                            style={{backgroundColor: RARITY_META[lastResult.rarity].color}}
+                            style={{backgroundColor: RARITY_META[resultBanner.item.rarity].color}}
                         >
-                            {isEn ? RARITY_META[lastResult.rarity].enLabel : RARITY_META[lastResult.rarity].label}
+                            {isEn ? RARITY_META[resultBanner.item.rarity].enLabel : RARITY_META[resultBanner.item.rarity].label}
                         </span>
                         <span className="saudade-fishing-result-title">
-                            {isEn ? lastResult.enName : lastResult.name}
+                            {isEn ? resultBanner.item.enName : resultBanner.item.name}
                         </span>
                     </div>
                     <p className="saudade-fishing-result-sub">
-                        {lastResult.isTrash
-                            ? isEn
-                                ? 'Lingyue rejected it in disgust! Click to cast again.'
-                                : '泠月喵嫌弃地一脚踢飞了！点击水面继续抛竿'
-                            : isEn
-                              ? `Snatched by Lingyue! (Stolen ×${dex.counts[lastResult.id] ?? 1})`
-                              : `已被泠月喵半空抢走！（累计顺走 ${dex.counts[lastResult.id] ?? 1} 条）`}
+                        {resultBanner.outcome === 'crab_revenge'
+                            ? resultBanner.recoveredIds.length > 0
+                                ? isEn
+                                    ? `Crab pinched Lingyue! Recovered ${resultBanner.recoveredIds.length} fish: ${resultBanner.recoveredIds.map(id => CATCH_BY_ID[id].enName).join(', ')}!`
+                                    : `大螃蟹夹哭了泠月喵！趁乱夺回 ${resultBanner.recoveredIds.length} 条鱼（${resultBanner.recoveredIds.map(id => CATCH_BY_ID[id].name).join('、')}）进你背包！`
+                                : isEn
+                                  ? 'Crab pinched Lingyue to tears—she clutched her stash tightly (0 fish dropped)!'
+                                  : '大螃蟹把泠月喵夹得眼泪汪汪！但她死死护着兜，这次掉落 0 条鱼～'
+                            : resultBanner.outcome === 'escaped_to_user'
+                              ? isEn
+                                  ? '10% Lucky Escape! Lingyue whiffed—fish safely added to YOUR bag!'
+                                  : '10% 欧气失手！泠月喵扑空啦，这条鱼稳稳收入你的背包！'
+                              : resultBanner.outcome === 'trash'
+                                ? isEn
+                                    ? 'Lingyue kicked the junk away in disgust!'
+                                    : '泠月喵飞机耳嫌弃踢飞了！点击水面继续抛竿'
+                                : isEn
+                                  ? 'Snatched mid-air by Lingyue into her secret stash!'
+                                  : '已被泠月喵半空叼走囤进私房鱼库！快钓只螃蟹治治她～'}
                     </p>
                 </div>
             )}
 
             {/* Top-Right Compact HUD */}
             <div className="saudade-fishing-hud">
-                <div className="saudade-fishing-pill" title={isEn ? 'Fish snatched by Lingyue' : '被泠月喵顺走的鱼总数'}>
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
-                        <path d="M6.5 12c2.5-4.5 7.5-5.5 12.5-2.5-1.5 1.8-1.5 3.2 0 5-5 3-10 2-12.5-2.5ZM6.5 12 3 9v6l3.5-3ZM14.5 11h.01" />
-                    </svg>
-                    <span>
-                        {isEn ? `Snatched: ${dex.stolenTotal}` : `被抢走 ${dex.stolenTotal} 条`}
-                    </span>
+                <div className="saudade-fishing-pill is-bag" title={isEn ? 'Fish safely in your bag' : '你背包里拥有的鱼'}>
+                    <span>{isEn ? `My Bag: ${stats.inventoryTotal}` : `我的鱼篓 ${stats.inventoryTotal}`}</span>
+                </div>
+
+                <div
+                    className="saudade-fishing-pill"
+                    title={
+                        isEn
+                            ? `In Lingyue's stash: ${stats.stolenTotal} (Lifetime snatched: ${stats.lifetimeStolen})`
+                            : `泠月喵当前囤货 ${stats.stolenTotal} 条（历史共抢走 ${stats.lifetimeStolen} 条）`
+                    }
+                >
+                    <span>{isEn ? `Cat Stash: ${stats.stolenTotal}` : `猫顺走 ${stats.stolenTotal}`}</span>
                 </div>
 
                 <button
                     type="button"
                     className="saudade-fishing-btn"
-                    aria-expanded={dexOpen}
+                    aria-expanded={drawerOpen}
                     onClick={ev => {
                         ev.stopPropagation();
-                        setDexOpen(open => !open);
+                        setDrawerOpen(open => !open);
                     }}
                 >
-                    {isEn ? `Fish Dex (${unlocked}/${CATCH_CATALOG.length})` : `抢鱼图鉴 (${unlocked}/${CATCH_CATALOG.length})`}
+                    {isEn ? `Dex & Rank (${unlockedCount}/${CATCH_CATALOG.length})` : `图鉴与排行 (${unlockedCount}/${CATCH_CATALOG.length})`}
                 </button>
 
                 <button
@@ -964,61 +1431,164 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 </button>
             </div>
 
-            {/* Snatched Fish Dex Popover */}
-            {dexOpen && (
+            {/* Dual-Tab Drawer: My Bag & Dex / Global Leaderboard */}
+            {drawerOpen && (
                 <aside
-                    className="saudade-fishing-dex"
-                    aria-label={isEn ? 'Snatched Fish Collection' : '泠月喵抢鱼图鉴'}
+                    className="saudade-fishing-drawer"
+                    aria-label={isEn ? 'Fishing Collection and Leaderboard' : '钓鱼图鉴与全站排行榜'}
                     onPointerDown={ev => ev.stopPropagation()}
                 >
-                    <div className="saudade-fishing-dex-head">
-                        <h3>{isEn ? 'Lingyue’s Snatched Fish Dex' : '泠月喵战利品图鉴'}</h3>
-                        <span className="saudade-fishing-dex-count">
-                            {unlocked}/{CATCH_CATALOG.length}
-                        </span>
+                    <div className="saudade-fishing-tabs">
+                        <button
+                            type="button"
+                            className={`saudade-fishing-tab${drawerTab === 'dex' ? ' is-active' : ''}`}
+                            onClick={() => setDrawerTab('dex')}
+                        >
+                            {isEn ? 'Bag & Fish Dex' : '背包与图鉴'}
+                        </button>
+                        <button
+                            type="button"
+                            className={`saudade-fishing-tab${drawerTab === 'leaderboard' ? ' is-active' : ''}`}
+                            onClick={() => setDrawerTab('leaderboard')}
+                        >
+                            {isEn ? 'Leaderboard' : '全站排行榜'}
+                        </button>
                     </div>
-                    <div className="saudade-fishing-dex-grid">
-                        {CATCH_CATALOG.map(item => {
-                            const count = dex.counts[item.id] ?? 0;
-                            const found = count > 0;
-                            const meta = RARITY_META[item.rarity];
-                            return (
-                                <div key={item.id} className={`saudade-fishing-dex-card${found ? '' : ' is-locked'}`}>
-                                    <div className="saudade-fishing-dex-top">
-                                        <span className="saudade-fishing-dex-name">
-                                            {found ? (isEn ? item.enName : item.name) : '???'}
-                                        </span>
-                                        <span
-                                            className="saudade-fishing-rarity"
-                                            style={{backgroundColor: found ? meta.color : '#9c92a6'}}
-                                        >
-                                            {isEn ? meta.enLabel : meta.label}
-                                        </span>
-                                    </div>
-                                    <p className="saudade-fishing-dex-flavor">
-                                        {found
-                                            ? isEn
-                                                ? item.enFlavor
-                                                : item.flavor
-                                            : isEn
-                                              ? 'Keep fishing to discover…'
-                                              : '继续钓鱼解锁未知图鉴…'}
-                                    </p>
-                                    {found && (
-                                        <span className="saudade-fishing-dex-count">
-                                            {item.isTrash
-                                                ? isEn
-                                                    ? `Rejected ×${count}`
-                                                    : `嫌弃 ×${count}`
-                                                : isEn
-                                                  ? `Snatched ×${count}`
-                                                  : `被抢 ×${count}`}
-                                        </span>
-                                    )}
+
+                    {!isLoggedIn && (
+                        <p className="saudade-fishing-guest-note">
+                            {isEn
+                                ? 'Guest mode: saved only in this browser (zero server writes). Sign in to sync your bag and join the leaderboard!'
+                                : '当前为访客模式：成绩仅保存在本机浏览器，不上传服务器；登录后自动记入账号并参与全站排行榜！'}
+                        </p>
+                    )}
+
+                    {drawerTab === 'dex' ? (
+                        <>
+                            <div className="saudade-fishing-summary">
+                                <div className="saudade-fishing-stat-box">
+                                    <span className="saudade-fishing-stat-num">{stats.inventoryTotal}</span>
+                                    <span className="saudade-fishing-stat-label">{isEn ? 'In My Bag' : '背包拥有'}</span>
                                 </div>
-                            );
-                        })}
-                    </div>
+                                <div className="saudade-fishing-stat-box">
+                                    <span className="saudade-fishing-stat-num">{stats.stolenTotal}</span>
+                                    <span className="saudade-fishing-stat-label">
+                                        {isEn ? `Cat Stash (${stats.lifetimeStolen})` : `猫囤货 (累${stats.lifetimeStolen})`}
+                                    </span>
+                                </div>
+                                <div className="saudade-fishing-stat-box">
+                                    <span className="saudade-fishing-stat-num">{stats.crabPinches}</span>
+                                    <span className="saudade-fishing-stat-label">{isEn ? 'Crab Pinches' : '螃蟹复仇'}</span>
+                                </div>
+                            </div>
+
+                            <div className="saudade-fishing-dex-grid">
+                                {CATCH_CATALOG.map(item => {
+                                    const found = discoveredSet.has(item.id);
+                                    const meta = RARITY_META[item.rarity];
+                                    const bagCount = item.kind === 'fish' ? (stats.inventoryCounts[item.id as FishId] ?? 0) : 0;
+                                    const catCount = item.kind === 'fish' ? (stats.stolenCounts[item.id as FishId] ?? 0) : 0;
+                                    return (
+                                        <div key={item.id} className={`saudade-fishing-dex-card${found ? '' : ' is-locked'}`}>
+                                            <div className="saudade-fishing-dex-top">
+                                                <div className="saudade-fishing-dex-icon-row">
+                                                    <span className="saudade-fishing-dex-icon">
+                                                        <CatchSvgIcon id={item.id} size={38} />
+                                                    </span>
+                                                    <span className="saudade-fishing-dex-name">
+                                                        {found ? (isEn ? item.enName : item.name) : '???'}
+                                                    </span>
+                                                </div>
+                                                <span
+                                                    className="saudade-fishing-rarity"
+                                                    style={{backgroundColor: found ? meta.color : '#9c92a6'}}
+                                                >
+                                                    {isEn ? meta.enLabel : meta.label}
+                                                </span>
+                                            </div>
+                                            <p className="saudade-fishing-dex-flavor">
+                                                {found
+                                                    ? isEn
+                                                        ? item.enFlavor
+                                                        : item.flavor
+                                                    : isEn
+                                                      ? 'Keep fishing to discover…'
+                                                      : '继续垂钓解锁未知物种…'}
+                                            </p>
+                                            {found && item.kind === 'fish' && (
+                                                <div className="saudade-fishing-dex-badges">
+                                                    <span className="saudade-fishing-badge-bag">
+                                                        {isEn ? `Bag ×${bagCount}` : `背包 ×${bagCount}`}
+                                                    </span>
+                                                    <span className="saudade-fishing-badge-cat">
+                                                        {isEn ? `Cat ×${catCount}` : `被抢 ×${catCount}`}
+                                                    </span>
+                                                </div>
+                                            )}
+                                            {found && item.kind === 'crab' && (
+                                                <div className="saudade-fishing-dex-badges">
+                                                    <span className="saudade-fishing-badge-cat">
+                                                        {isEn ? `Pinched ×${stats.crabPinches}` : `夹哭猫 ×${stats.crabPinches}`}
+                                                    </span>
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </>
+                    ) : (
+                        <>
+                            <div className="saudade-fishing-lb-sorts">
+                                {(
+                                    [
+                                        ['inventory', isEn ? 'Top Bag' : '背包榜'],
+                                        ['stolen', isEn ? 'Most Snatched' : '被抢榜'],
+                                        ['crab', isEn ? 'Crab Revenge' : '螃蟹复仇榜'],
+                                    ] as const
+                                ).map(([key, label]) => (
+                                    <button
+                                        key={key}
+                                        type="button"
+                                        className={`saudade-fishing-lb-sort${lbSort === key ? ' is-active' : ''}`}
+                                        onClick={() => setLbSort(key)}
+                                    >
+                                        {label}
+                                    </button>
+                                ))}
+                            </div>
+
+                            {lbLoading ? (
+                                <div className="saudade-fishing-lb-empty">{isEn ? 'Loading leaderboard…' : '排行榜加载中…'}</div>
+                            ) : lbError ? (
+                                <div className="saudade-fishing-lb-empty">{lbError}</div>
+                            ) : lbItems.length === 0 ? (
+                                <div className="saudade-fishing-lb-empty">
+                                    {isEn ? 'No anglers ranked yet—be the first!' : '还没有登录钓手上榜，快来抢占榜一！'}
+                                </div>
+                            ) : (
+                                <ol className="saudade-fishing-lb-list">
+                                    {lbItems.map(entry => (
+                                        <li key={entry.user_id} className="saudade-fishing-lb-row">
+                                            <span
+                                                className={`saudade-fishing-lb-rank${entry.rank <= 3 ? ` is-top${entry.rank}` : ''}`}
+                                            >
+                                                {entry.rank}
+                                            </span>
+                                            <span className="saudade-fishing-lb-name">{entry.nickname}</span>
+                                            <span className="saudade-fishing-lb-metrics">
+                                                <span>{isEn ? `Bag ${entry.inventory_total}` : `包 ${entry.inventory_total}`}</span>
+                                                <span>·</span>
+                                                <span>{isEn ? `Cat ${entry.lifetime_stolen}` : `抢 ${entry.lifetime_stolen}`}</span>
+                                                <span>·</span>
+                                                <span>{isEn ? `Crab ${entry.crab_pinches}` : `蟹 ${entry.crab_pinches}`}</span>
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ol>
+                            )}
+                        </>
+                    )}
                 </aside>
             )}
         </div>
