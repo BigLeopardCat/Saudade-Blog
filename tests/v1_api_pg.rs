@@ -307,11 +307,11 @@ async fn postgres_v1_router_public_me_admin_diagnostics_reports_and_idempotency(
         .unwrap();
     assert_eq!(projected.as_deref(), Some(tag_id.to_string().as_str()));
 
-    // 6. Chat stream requires login and rejects empty messages.
+    // 6. Chat runs endpoint requires login and rejects empty messages.
     let (st_chat_unauth, _) = call_v1(
         &app,
         "POST",
-        "/api/v1/chat/stream",
+        "/api/v1/chat/runs",
         None,
         None,
         Some(json!({"message": "hi"})),
@@ -321,7 +321,7 @@ async fn postgres_v1_router_public_me_admin_diagnostics_reports_and_idempotency(
     let (st_chat_empty, _) = call_v1(
         &app,
         "POST",
-        "/api/v1/chat/stream",
+        "/api/v1/chat/runs",
         Some(&user_tok),
         None,
         Some(json!({"message": "   "})),

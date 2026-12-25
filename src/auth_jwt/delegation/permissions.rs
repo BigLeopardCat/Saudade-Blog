@@ -227,6 +227,7 @@ const POSTS: &[&str] = &[
     "/api/v1/me/quota/apply",
     "/api/v1/me/support/cases",
     "/api/v1/me/support/cases/:id/action",
+    "/api/v1/me/support/escalations",
     "/api/v1/admin/articles",
     "/api/v1/admin/articles/actions",
     "/api/v1/admin/gallery/actions",

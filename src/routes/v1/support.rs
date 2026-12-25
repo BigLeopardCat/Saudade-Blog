@@ -354,6 +354,8 @@ pub async fn open_my_case(
         let request_id = uuid::Uuid::new_v4().to_string();
 
         if body.resolved.unwrap_or(false) || rating.is_some() {
+            let trace_hint = extract_trace_id_from_text(&content);
+            let score_comment = rating_comment.clone().unwrap_or_else(|| subject.clone());
             let case = store::open_resolved(
                 &state_op.db,
                 actor.id,
@@ -366,6 +368,15 @@ pub async fn open_my_case(
             )
             .await
             .map_err(map_failure)?;
+            if let (Some(tid), Some(score)) = (trace_hint, rating) {
+                emit_observability_score(
+                    tid,
+                    "user_rating",
+                    f64::from(score),
+                    score_comment,
+                    "support_open_resolved",
+                );
+            }
             return Ok((StatusCode::CREATED, case));
         }
 
@@ -382,6 +393,8 @@ pub async fn open_my_case(
                 "工单类型仅支持 question 或 ticket",
             ));
         }
+        let trace_hint = extract_trace_id_from_text(&content);
+        let feedback_subject = subject.clone();
         let case = store::open(
             &state_op.db,
             actor.id,
@@ -395,6 +408,9 @@ pub async fn open_my_case(
         )
         .await
         .map_err(map_failure)?;
+        if let Some(tid) = trace_hint {
+            emit_observability_score(tid, "error_feedback", 0.0, feedback_subject, "support_ticket");
+        }
         super::domain_events::record(
             &state_op.db,
             super::domain_events::EV_SUPPORT_CASE_CREATED,
@@ -587,11 +603,32 @@ async fn apply_case_action(
             version: current.case.version,
             request_id: uuid::Uuid::new_v4().to_string(),
             rating,
-            rating_comment,
+            rating_comment: rating_comment.clone(),
         },
     )
     .await
     .map_err(map_failure)?;
+
+    if !desk.staff() {
+        if let Some(score) = rating {
+            let tid = updated.source_trace_id.clone().or_else(|| {
+                current
+                    .events
+                    .items
+                    .iter()
+                    .find_map(|ev| extract_trace_id_from_text(&ev.body))
+            });
+            if let Some(trace_id) = tid {
+                emit_observability_score(
+                    trace_id,
+                    "user_rating",
+                    f64::from(score),
+                    rating_comment.unwrap_or_else(|| updated.subject.clone()),
+                    "support_rate",
+                );
+            }
+        }
+    }
 
     if desk.staff() {
         let outbox_event = match action.as_str() {
@@ -994,9 +1031,83 @@ pub async fn mark_escalation_injected(
     }
 }
 
+fn extract_trace_id_from_text(text: &str) -> Option<String> {
+    for marker in ["Trace ID：", "Trace ID:", "trace_id=", "Trace "] {
+        if let Some(idx) = text.find(marker) {
+            let tail = text[idx + marker.len()..].trim_start();
+            let token: String = tail
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+                .take(64)
+                .collect();
+            if token.len() >= 8 {
+                return Some(token);
+            }
+        }
+    }
+    None
+}
+
+fn emit_observability_score(
+    trace_id: String,
+    name: &'static str,
+    value: f64,
+    comment: String,
+    source: &'static str,
+) {
+    let secret = std::env::var("INTERNAL_MESSAGE_SECRET")
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    let base = std::env::var("AGENT_INTERNAL_BASE")
+        .ok()
+        .map(|s| s.trim().trim_end_matches('/').to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(crate::ai_services::agent_base_url);
+    let (Some(secret), false) = (secret, base.is_empty()) else {
+        return;
+    };
+    let url = format!("{base}/internal/v1/observability/score");
+    let safe_comment = super::public::truncate_chars(&comment, 300);
+    tokio::spawn(async move {
+        static SCORE_HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
+            reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(3))
+                .no_proxy()
+                .build()
+                .unwrap_or_else(|_| reqwest::Client::new())
+        });
+        let _ = SCORE_HTTP
+            .post(&url)
+            .header("Authorization", format!("Bearer {secret}"))
+            .json(&serde_json::json!({
+                "trace_id": trace_id,
+                "name": name,
+                "value": value,
+                "comment": safe_comment,
+                "source": source,
+            }))
+            .send()
+            .await;
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extracts_trace_id_from_feedback_body() {
+        assert_eq!(
+            extract_trace_id_from_text("【对话溯源】\n- Trace ID：abc123def456\n页面 /").as_deref(),
+            Some("abc123def456")
+        );
+        assert_eq!(
+            extract_trace_id_from_text("trace_id=tr_99887766 failed").as_deref(),
+            Some("tr_99887766")
+        );
+        assert_eq!(extract_trace_id_from_text("无溯源信息"), None);
+    }
 
     #[test]
     fn validates_escalation_categories_and_trace_ids() {

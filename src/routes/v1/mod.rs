@@ -138,13 +138,7 @@ pub fn router() -> Router<Arc<AppState>> {
             "/api/v1/internal/escalations/mark-injected",
             post(support::mark_escalation_injected),
         )
-        // Simplified v2 SSE chat & HITL approval proxy (8 MiB body limit for inline images)
-        .route(
-            "/api/v1/chat/stream",
-            post(chat::chat_stream).layer(chat::body_limit_layer()),
-        )
-        .route("/api/v1/chat/approval", post(chat::chat_approval))
-        // ADR-0041 Agent-side Run thin gateway & idempotent settlement callback
+        // ADR-0041 Agent-side Run single-track gateway & idempotent settlement callback
         .route(
             "/api/v1/chat/runs",
             post(runs::create_run).layer(chat::body_limit_layer()),
