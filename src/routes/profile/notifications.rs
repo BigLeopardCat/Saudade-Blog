@@ -56,7 +56,9 @@ pub async fn pending_announcement(
 }
 
 mod queries;
-pub use queries::{list_notifications, notification_detail, notification_state};
+pub use queries::{
+    list_notifications, notification_detail, notification_state, ListQuery as NotificationListQuery,
+};
 
 mod read_markers;
 pub use read_markers::read_notifications;

@@ -1,4 +1,3 @@
-import http from "./axios.tsx";
 import { v1Request } from "./v1Adapter";
 import type {
     FavoriteItem,
@@ -136,15 +135,16 @@ function getUnreadSummary(signal?: AbortSignal) {
 }
 
 function getNotifications() {
-    return http<Envelope<NotificationList>>({
-        url: "/api/protected/notifications",
+    return v1Request<NotificationList>({
+        url: "/api/v1/me/notifications",
         method: "GET",
     });
 }
 
 function getPendingAnnouncement() {
-    return http<Envelope<NotificationItem | null>>({
-        url: "/api/protected/notifications/announcement", method: "GET",
+    return v1Request<NotificationItem | null>({
+        url: "/api/v1/me/notifications/announcement",
+        method: "GET",
     });
 }
 
@@ -200,15 +200,15 @@ function readNotifications(payload: { ids?: number[]; all?: boolean }) {
 // 站内信箱
 
 function getMailbox() {
-    return http<Envelope<Mailbox>>({
-        url: "/api/protected/messages",
+    return v1Request<Mailbox>({
+        url: "/api/v1/me/messages",
         method: "GET",
     });
 }
 
 function sendMessage(toUsername: string, title: string, content: string) {
-    return http<Envelope<MessageItem>>({
-        url: "/api/protected/messages",
+    return v1Request<MessageItem>({
+        url: "/api/v1/me/messages",
         method: "POST",
         data: { toUsername, title, content },
     });
@@ -227,8 +227,8 @@ function readMessages(payload: { ids?: number[]; all?: boolean }) {
 
 
 function getDrafts() {
-    return http<Envelope<MessageDraft[]>>({
-        url: "/api/protected/messages/drafts",
+    return v1Request<MessageDraft[]>({
+        url: "/api/v1/me/messages/drafts",
         method: "GET",
     });
 }
@@ -236,8 +236,8 @@ function getDrafts() {
 /** 存草稿。**带 id 是改、不带是新建**——调用方必须把返回值的 id 接住，
  *  否则一次写信里点两次「存草稿」会攒出两条内容相同的草稿（后端只认 id）。 */
 function saveDraft(payload: { id?: number; toUsername?: string; title?: string; content: string }) {
-    return http<Envelope<MessageDraft>>({
-        url: "/api/protected/messages/drafts",
+    return v1Request<MessageDraft>({
+        url: "/api/v1/me/messages/drafts",
         method: "POST",
         data: {
             id: payload.id,
@@ -250,8 +250,8 @@ function saveDraft(payload: { id?: number; toUsername?: string; title?: string; 
 
 /** 删草稿（幂等：没这条也回成功） */
 function deleteDraft(id: number) {
-    return http<Envelope<string>>({
-        url: `/api/protected/messages/drafts/${id}`,
+    return v1Request<string>({
+        url: `/api/v1/me/messages/drafts/${id}`,
         method: "DELETE",
     });
 }
@@ -259,8 +259,8 @@ function deleteDraft(id: number) {
 // 我的留言记录
 
 function getMyTalks() {
-    return http<Envelope<MyTalk[]>>({
-        url: "/api/protected/my/talks",
+    return v1Request<MyTalk[]>({
+        url: "/api/v1/me/talks",
         method: "GET",
     });
 }

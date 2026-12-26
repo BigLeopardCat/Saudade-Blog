@@ -63,8 +63,8 @@ test.describe('announcement reading', () => {
     const deletes: string[] = []
     await page.addInitScript(() => localStorage.setItem('tokenKey', 'fixture-token'))
     page.on('request', req => { if (req.method() === 'DELETE') deletes.push(req.url()) })
-    await page.route('**/api/protected/notifications/announcement', route => route.fulfill({ json: {
-      code: 200, data: { id: 42, type: 'announcement', title: '公告',
+    await page.route('**/api/v1/me/notifications/announcement', route => route.fulfill({ json: {
+      data: { id: 42, type: 'announcement', title: '公告',
         content: '正文内容', isRead: false, createdAt: '2026-10-29 01:00:00' },
     } }))
     await page.route('**/api/v1/me/notifications/read', route => {

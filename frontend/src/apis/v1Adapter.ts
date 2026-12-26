@@ -8,6 +8,7 @@ export interface V1Response<T> {
 }
 
 interface V1RawBody<T> {
+    code?: number;
     data?: T;
     error?: {
         code?: string;
@@ -65,7 +66,12 @@ export async function v1Request<TRaw, TOut = TRaw>(
     };
     const res = await http.request<V1RawBody<TRaw>>(config);
     const body = res.data;
-    if (res.status >= 200 && res.status < 300) {
+    if (
+        res.status >= 200
+        && res.status < 300
+        && !body?.error
+        && (body?.code === undefined || body.code === 200)
+    ) {
         const raw = body?.data as TRaw;
         const mapped = opts.map ? opts.map(raw) : (raw as unknown as TOut);
         return {
@@ -77,11 +83,12 @@ export async function v1Request<TRaw, TOut = TRaw>(
             },
         };
     }
+    const errCode = body?.code && body.code !== 200 ? body.code : res.status;
     const errMessage = (body?.error?.message || body?.message || '').trim();
     return {
         status: res.status,
         data: {
-            code: res.status,
+            code: errCode,
             message: errMessage,
             data: undefined as unknown as TOut,
         },

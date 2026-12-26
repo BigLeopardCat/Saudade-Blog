@@ -1,4 +1,5 @@
 import http from "./axios.tsx";
+import { v1Request } from "./v1Adapter";
 import { getVisitorKey, VISITOR_HEADER } from "../utils/visitorKey";
 import type { Envelope } from "./ProfileMethods";
 import type {
@@ -56,8 +57,8 @@ function unlikeNote(id: number | string) {
 
 /** 后台报表（管理员）。挂守卫域，无 token 是 401 —— 由路由守卫挡在前面 */
 function getNoteStatsReport() {
-    return http<Envelope<NoteStatsReport>>({
-        url: "/api/protected/stats/notes",
+    return v1Request<NoteStatsReport>({
+        url: "/api/v1/admin/stats/notes",
         method: "GET",
     });
 }
@@ -67,8 +68,8 @@ function getNoteStatsReport() {
  *  `kind` 与 `limit` 都**由调用方显式给**：后端有默认值，但把默认值复制到前端
  *  就成了第二份真相源（两处不一致时页面会"少一期"且看不出来）。 */
 function getNotePeriodReport(kind: PeriodKind, limit: number) {
-    return http<Envelope<PeriodReport>>({
-        url: "/api/protected/stats/notes/periods",
+    return v1Request<PeriodReport>({
+        url: "/api/v1/admin/stats/notes/periods",
         method: "GET",
         params: { kind, limit },
     });
@@ -77,16 +78,16 @@ function getNotePeriodReport(kind: PeriodKind, limit: number) {
 /** 用户侧活跃度（管理员）。`stats.rs::user_stats`，**看板娘的用户报表读的是同一条**
  *  ——本页只是它的第一个后台消费方，别在这里加"页面专用"的加工。 */
 function getUserStatsReport() {
-    return http<Envelope<UserStatsReport>>({
-        url: "/api/protected/stats/users",
+    return v1Request<UserStatsReport>({
+        url: "/api/v1/admin/stats/users",
         method: "GET",
     });
 }
 
 /** 工单系统数据报表（管理员）。`stats.rs::support_stats`。 */
 function getSupportStatsReport() {
-    return http<Envelope<SupportStatsReport>>({
-        url: "/api/protected/stats/support",
+    return v1Request<SupportStatsReport>({
+        url: "/api/v1/admin/stats/support",
         method: "GET",
     });
 }

@@ -6,6 +6,7 @@
 
 pub mod admin_gallery;
 pub mod admin_reads;
+pub mod admin_stats;
 pub mod admin_talks;
 pub mod admin_writes;
 pub mod auth;
@@ -89,6 +90,14 @@ pub fn router() -> Router<Arc<AppState>> {
                 .delete(me::remove_favorite),
         )
         .route(
+            "/api/v1/me/notifications",
+            get(me::list_notifications).delete(me::delete_notifications),
+        )
+        .route(
+            "/api/v1/me/notifications/announcement",
+            get(me::pending_announcement),
+        )
+        .route(
             "/api/v1/me/notifications/summary",
             get(me::get_unread_summary),
         )
@@ -96,9 +105,18 @@ pub fn router() -> Router<Arc<AppState>> {
             "/api/v1/me/notifications/read",
             post(me::mark_notifications_read),
         )
+        .route(
+            "/api/v1/me/messages",
+            get(me::list_messages).post(me::send_message),
+        )
         .route("/api/v1/me/messages/read", post(me::mark_messages_read))
         .route("/api/v1/me/messages/{id}", delete(me::delete_message))
-        .route("/api/v1/me/notifications", delete(me::delete_notifications))
+        .route(
+            "/api/v1/me/messages/drafts",
+            get(me::list_drafts).post(me::save_draft),
+        )
+        .route("/api/v1/me/messages/drafts/{id}", delete(me::delete_draft))
+        .route("/api/v1/me/talks", get(me::list_my_talks))
         // Admin aggregated reads
         .route("/api/v1/admin/overview", get(admin_reads::overview))
         .route("/api/v1/admin/diagnostics", get(admin_reads::diagnostics))
@@ -196,6 +214,16 @@ pub fn router() -> Router<Arc<AppState>> {
         .route(
             "/api/v1/admin/settings",
             get(admin_writes::get_settings).patch(admin_writes::patch_settings),
+        )
+        .route("/api/v1/admin/stats/notes", get(admin_stats::note_report))
+        .route(
+            "/api/v1/admin/stats/notes/periods",
+            get(admin_stats::note_period_report),
+        )
+        .route("/api/v1/admin/stats/users", get(admin_stats::user_stats))
+        .route(
+            "/api/v1/admin/stats/support",
+            get(admin_stats::support_stats),
         )
         // Internal RAG incremental export, domain_event outbox feed, & generic message delivery
         .route(

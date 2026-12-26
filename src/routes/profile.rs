@@ -20,7 +20,7 @@ pub use mailbox::{list_messages, MailboxQuery};
 pub use message_reads::{message_detail, recent_messages};
 pub use notifications::{
     list_notifications, notification_detail, notification_state, pending_announcement,
-    read_notifications,
+    read_notifications, NotificationListQuery,
 };
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,

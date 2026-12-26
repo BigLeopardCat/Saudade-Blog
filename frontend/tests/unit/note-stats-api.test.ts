@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
-const { http } = vi.hoisted(() => ({ http: vi.fn() }));
+const { http } = vi.hoisted(() => {
+    const fn = vi.fn();
+    return { http: Object.assign(fn, { request: fn }) };
+});
 vi.mock('../../src/apis/axios.tsx', () => ({ default: http }));
 import { getNoteStats, reportNoteView, likeNote, unlikeNote, getNoteStatsReport } from '../../src/apis/NoteStatsMethods';
 import { VISITOR_HEADER } from '../../src/utils/visitorKey';
@@ -22,7 +25,7 @@ describe('anonymous statistics request boundary', () => {
             { url: '/api/public/notes/7/like', method: 'DELETE', headers: { [VISITOR_HEADER]: 'visitor-second' } },
         ]);
         await getNoteStatsReport();
-        expect(http).toHaveBeenLastCalledWith({ url: '/api/protected/stats/notes', method: 'GET' });
+        expect(http).toHaveBeenLastCalledWith(expect.objectContaining({ url: '/api/v1/admin/stats/notes', method: 'GET' }));
     });
     it('preserves business errors and network failures for the caller to handle', async () => {
         const failure = { status: 200, data: { code: 500, message: '账号已被冻结' } };

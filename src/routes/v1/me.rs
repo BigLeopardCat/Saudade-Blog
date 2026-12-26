@@ -1065,6 +1065,117 @@ pub async fn get_favorite_state(
     }
 }
 
+/// `GET /api/v1/me/notifications`
+pub async fn list_notifications(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    query: Query<crate::routes::profile::NotificationListQuery>,
+) -> Response {
+    if let Err(resp) = require_user(&state.db, &headers).await {
+        return *resp;
+    }
+    let resp = crate::routes::profile::list_notifications(State(state), headers, query).await;
+    envelope::from_legacy(resp, StatusCode::BAD_REQUEST, "notifications_query_failed")
+}
+
+/// `GET /api/v1/me/notifications/announcement`
+pub async fn pending_announcement(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(resp) = require_user(&state.db, &headers).await {
+        return *resp;
+    }
+    let resp = crate::routes::profile::pending_announcement(State(state), headers).await;
+    envelope::from_legacy(
+        resp,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "announcement_query_failed",
+    )
+}
+
+/// `GET /api/v1/me/messages`
+pub async fn list_messages(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    query: Query<crate::routes::profile::MailboxQuery>,
+) -> Response {
+    if let Err(resp) = require_user(&state.db, &headers).await {
+        return *resp;
+    }
+    let resp = crate::routes::profile::list_messages(State(state), headers, query).await;
+    envelope::from_legacy(resp, StatusCode::BAD_REQUEST, "messages_query_failed")
+}
+
+/// `POST /api/v1/me/messages`
+pub async fn send_message(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    payload: Json<crate::routes::profile::SendMessageRequest>,
+) -> Response {
+    if let Err(resp) = require_user(&state.db, &headers).await {
+        return *resp;
+    }
+    let resp = crate::routes::profile::send_message(State(state), headers, payload).await;
+    envelope::from_legacy(resp, StatusCode::BAD_REQUEST, "send_message_failed")
+}
+
+/// `GET /api/v1/me/messages/drafts`
+pub async fn list_drafts(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+    if let Err(resp) = require_user(&state.db, &headers).await {
+        return *resp;
+    }
+    let resp = crate::routes::profile::list_drafts(State(state), headers).await;
+    envelope::from_legacy(
+        resp,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "drafts_query_failed",
+    )
+}
+
+/// `POST /api/v1/me/messages/drafts`
+pub async fn save_draft(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    payload: Json<crate::routes::profile::SaveDraftRequest>,
+) -> Response {
+    if let Err(resp) = require_user(&state.db, &headers).await {
+        return *resp;
+    }
+    let resp = crate::routes::profile::save_draft(State(state), headers, payload).await;
+    envelope::from_legacy(resp, StatusCode::BAD_REQUEST, "save_draft_failed")
+}
+
+/// `DELETE /api/v1/me/messages/drafts/{id}`
+pub async fn delete_draft(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    path: Path<i32>,
+) -> Response {
+    if let Err(resp) = require_user(&state.db, &headers).await {
+        return *resp;
+    }
+    let resp = crate::routes::profile::delete_draft(State(state), headers, path).await;
+    envelope::from_legacy(
+        resp,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "delete_draft_failed",
+    )
+}
+
+/// `GET /api/v1/me/talks`
+pub async fn list_my_talks(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+    if let Err(resp) = require_user(&state.db, &headers).await {
+        return *resp;
+    }
+    let resp = crate::routes::profile::list_my_talks(State(state), headers).await;
+    envelope::from_legacy(
+        resp,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "my_talks_query_failed",
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

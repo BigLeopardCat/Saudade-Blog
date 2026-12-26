@@ -3,7 +3,7 @@ import { test, expect } from './sandbox'
 
 test.use({ entry: 'announcement-popup' })
 const publicAPI = '/api/public/announcements'
-const pendingAPI = '/api/protected/notifications/announcement'
+const pendingAPI = '/api/v1/me/notifications/announcement'
 const readAPI = '/api/v1/me/notifications/read'
 const seenKey = 'announcement_seen_id'
 const row = (id: number, isRead = false) => ({

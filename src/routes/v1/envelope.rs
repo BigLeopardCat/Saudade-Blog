@@ -82,3 +82,15 @@ pub fn db_err(context: &str, error: &sea_orm::DbErr) -> Response {
         "服务暂时不可用，请稍后重试",
     )
 }
+
+pub fn from_legacy<T: Serialize>(
+    Json(resp): Json<crate::utils::ApiResponse<T>>,
+    err_status: StatusCode,
+    err_code: &'static str,
+) -> Response {
+    if resp.code == 200 {
+        ok(resp.data)
+    } else {
+        err(err_status, err_code, resp.message)
+    }
+}

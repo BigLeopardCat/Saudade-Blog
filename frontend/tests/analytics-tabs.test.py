@@ -93,15 +93,16 @@ const USERS = {
   ],
 };
 
-const http = async (cfg: any) => {
+const httpFn = async (cfg: any) => {
   const url = cfg.url as string;
   const params = cfg.params || {};
   calls.push({ url, params });
-  if (url === '/api/protected/stats/notes') return env(REPORT);
-  if (url === '/api/protected/stats/notes/periods') return env(PERIODS[params.kind] || PERIODS.week);
-  if (url === '/api/protected/stats/users') return env(USERS);
+  if (url === '/api/v1/admin/stats/notes') return env(REPORT);
+  if (url === '/api/v1/admin/stats/notes/periods') return env(PERIODS[params.kind] || PERIODS.week);
+  if (url === '/api/v1/admin/stats/users') return env(USERS);
   return env(null);
 };
+const http = Object.assign(httpFn, { request: httpFn });
 export default http;
 """
 
@@ -350,7 +351,7 @@ with sync_playwright() as p:
     pg.wait_for_timeout(900)
     calls = pg.evaluate("() => window.__calls.slice(%d).map((c) => c.url)" % n_before)
     check("切过去才发请求（且打的是 stats/users）",
-          calls == ["/api/protected/stats/users"], str(calls))
+          calls == ["/api/v1/admin/stats/users"], str(calls))
     # 留在 DOM 里 ≠ 看得见。非活动页签必须**真的被藏起来**——这条钉的是 sass 里
     # 记的那个坑：`.analyticsBody .ant-tabs-tabpane { display:flex }`（0,2,0）
     # 会盖过 antd 的 `.ant-tabs-tabpane-hidden { display:none }`（0,1,0），
