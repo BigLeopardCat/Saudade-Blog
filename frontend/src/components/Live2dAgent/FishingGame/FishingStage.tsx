@@ -137,7 +137,7 @@ const RESULT_AUTO_RESET_MS = 2900;
 const CRAB_RESULT_AUTO_RESET_MS = 4400;
 const DEFAULT_AVATAR_URL = '/default-avatar.png';
 const BAG_BADGE_ROW_GAP = 30;
-const DREDGE_CANVAS_SIZE = 228;
+const DREDGE_CANVAS_SIZE = 252;
 
 function isDarkTheme(): boolean {
     if (typeof document === 'undefined') return false;

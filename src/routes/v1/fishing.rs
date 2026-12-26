@@ -39,17 +39,17 @@ const LEADERBOARD_CACHE_TTL_SECS: u64 = 10;
 
 /// Weighted catch table matching frontend catalog (base total = 100).
 const CATCH_WEIGHTS: &[(&str, u32, usize, u64)] = &[
-    // (id, weight, ring_count/qte_len, qte_window_ms)
-    ("sardine", 20, 2, 6500),
-    ("mackerel", 16, 3, 7800),
-    ("salmon", 12, 3, 7800),
-    ("koi", 8, 4, 9000),
-    ("golden_tuna", 4, 4, 9000),
-    ("crab", 15, 3, 7800),
-    ("empty", 12, 2, 6500),
-    ("boot", 5, 2, 6500),
-    ("can", 5, 2, 6500),
-    ("sign_404", 3, 2, 6500),
+    // (id, weight, ring_count/qte_len, qte_window_ms) — 3-ring minimum (3 / 4 / 5)
+    ("sardine", 20, 3, 7600),
+    ("mackerel", 16, 4, 9200),
+    ("salmon", 12, 4, 9200),
+    ("koi", 8, 5, 10800),
+    ("golden_tuna", 4, 5, 10800),
+    ("crab", 15, 4, 9200),
+    ("empty", 12, 3, 7600),
+    ("boot", 5, 3, 7600),
+    ("can", 5, 3, 7600),
+    ("sign_404", 3, 3, 7600),
 ];
 
 #[derive(Debug, Clone)]
@@ -1313,7 +1313,7 @@ mod tests {
         for _ in 0..300 {
             let c = roll_pending_cast(15);
             assert!((1800..=7200).contains(&c.wait_ms));
-            assert!((2..=4).contains(&c.sequence.len()));
+            assert!((3..=5).contains(&c.sequence.len()));
             assert!(c.sequence.iter().all(|d| DIRECTIONS.contains(&d.as_str())));
             assert!(c.crab_drop_roll <= 3);
             if c.catch_id == CRAB_ID {

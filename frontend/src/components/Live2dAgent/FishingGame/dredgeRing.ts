@@ -14,7 +14,7 @@ export interface DredgeArcSegment {
 export interface DredgeRing {
     /** 0 = outermost ring, increasing inward toward the center core. */
     index: number;
-    /** Radius ratio relative to wheel max radius (e.g. 0.88 down to 0.34). */
+    /** Radius ratio relative to wheel max radius (e.g. 0.93 down to 0.29). */
     radiusRatio: number;
     /** Catchable green/gold arc segments on this ring. */
     segments: DredgeArcSegment[];
@@ -51,6 +51,8 @@ export type DredgeTapResult =
     | {kind: 'miss'; penaltyMs: number}
     | {kind: 'hit' | 'perfect'; completed: boolean; nextRing: number; bonusMs: number};
 
+export const DREDGE_MIN_RINGS = 3;
+export const DREDGE_MAX_RINGS = 5;
 const EDGE_FORGIVENESS_DEG = 3.5;
 export const DREDGE_MISS_PENALTY_MS = 550;
 export const DREDGE_MISS_COOLDOWN_MS = 260;
@@ -78,33 +80,34 @@ export function isAngleInArc(angleDeg: number, startDeg: number, spanDeg: number
 
 /**
  * Build a Dredge-inspired concentric-ring wheel derived from the cast challenge.
- * Outer ring (index 0) -> inner rings (index N-1): each successful tap in a green/gold segment
- * steps inward one ring until the core is reached.
+ * Enforces a 3-ring minimum (3 / 4 / 5 concentric rings) stepping outer -> inner.
  */
 export function createDredgeWheel(sequence: Direction[], windowMs: number): DredgeWheelState {
-    const count = Math.max(2, Math.min(4, sequence.length || 2));
+    const count = Math.max(DREDGE_MIN_RINGS, Math.min(DREDGE_MAX_RINGS, sequence.length || DREDGE_MIN_RINGS));
     const radiusPresets: Record<number, number[]> = {
-        2: [0.84, 0.54],
         3: [0.88, 0.64, 0.40],
-        4: [0.90, 0.70, 0.50, 0.31],
+        4: [0.91, 0.72, 0.53, 0.34],
+        5: [0.93, 0.77, 0.61, 0.45, 0.29],
     };
     const radii = radiusPresets[count] ?? radiusPresets[3];
 
     const rings: DredgeRing[] = Array.from({length: count}, (_, idx) => {
         const dirToken = sequence[idx] ?? 'up';
         const direction: 1 | -1 = idx % 2 === 0 ? 1 : -1;
-        // Progressive Dredge rhythm: outermost ring is welcoming, inner rings speed up briskly.
-        const speedDegPerSec = 132 + idx * 28 + (count >= 4 ? 14 : 0);
+        // Progressive Dredge rhythm: outermost ring is approachable, inner rings accelerate briskly.
+        const tierBoost = count >= 5 ? 12 : count >= 4 ? 6 : 0;
+        const speedDegPerSec = 136 + idx * 24 + tierBoost;
         // Outer ring always starts safely ahead of 0° so the player gets a fair first sweep.
         const seed = DIR_SEED_OFFSET[dirToken] ?? 45;
-        const primarySpan = count >= 4 ? Math.max(36, 48 - idx * 4) : Math.max(40, 52 - idx * 5);
+        const baseSpan = count >= 5 ? 46 : count >= 4 ? 48 : 50;
+        const primarySpan = Math.max(32, baseSpan - idx * 4);
         const primaryStart =
             idx === 0
                 ? normalizeDeg(58 + (seed % 72))
                 : normalizeDeg(seed + idx * 97 + (direction === -1 ? 40 : 0));
 
         const makeSegment = (start: number, span: number): DredgeArcSegment => {
-            const goldSpan = Math.max(12, Math.round(span * 0.3));
+            const goldSpan = Math.max(11, Math.round(span * 0.3));
             const goldStart = normalizeDeg(start + (span - goldSpan) * 0.5);
             return {
                 startDeg: normalizeDeg(start),
@@ -115,17 +118,17 @@ export function createDredgeWheel(sequence: Direction[], windowMs: number): Dred
         };
 
         // Outer & middle rings feature 2 opposite catch zones (classic Dredge cadence);
-        // innermost 4th ring (epic/legendary) has 1 focused high-tension zone.
+        // innermost final ring narrows to 1 focused high-tension zone.
         const segments: DredgeArcSegment[] = [makeSegment(primaryStart, primarySpan)];
-        if (idx < count - 1 || count <= 2) {
-            const secondSpan = Math.max(32, primarySpan - 6);
-            const secondStart = normalizeDeg(primaryStart + 180 + ((idx % 2 === 0 ? 16 : -16)));
+        if (idx < count - 1) {
+            const secondSpan = Math.max(30, primarySpan - 6);
+            const secondStart = normalizeDeg(primaryStart + 180 + (idx % 2 === 0 ? 16 : -16));
             segments.push(makeSegment(secondStart, secondSpan));
         }
 
         return {
             index: idx,
-            radiusRatio: radii[idx] ?? Math.max(0.3, 0.88 - idx * 0.2),
+            radiusRatio: radii[idx] ?? Math.max(0.28, 0.9 - idx * 0.16),
             segments,
             speedDegPerSec,
             direction,
@@ -190,8 +193,11 @@ export function evaluateDredgeTap(state: DredgeWheelState, nowMs: number): Dredg
 
 /**
  * Draw the Dredge concentric-ring fishing wheel onto a HiDPI canvas.
- * Renders outer countdown bezel, concentric dark tracks, emerald/gold sweet arcs,
- * locked cleared rings, inward step flash, and sweeping luminous pointer beam.
+ * High-contrast 3-tier visual hierarchy so only the ACTIVE ring is vivid colored:
+ * - Cleared (past) rings: thin calm cyan bezel, zero green/gold clutter.
+ * - Future (locked) rings: desaturated slate dashed track + muted grey preview.
+ * - Active (current) ring: thick framed dark channel, luminous emerald/gold arcs,
+ *   directional comet trail, and crisp caret reticle anchored strictly on this ring.
  */
 export function drawDredgeWheel(
     ctx: CanvasRenderingContext2D,
@@ -203,20 +209,20 @@ export function drawDredgeWheel(
 ): void {
     const cx = size * 0.5;
     const cy = size * 0.5;
-    const maxR = size * 0.42;
+    const maxR = size * 0.43;
     const clampedRatio = Math.max(0, Math.min(1, timeRatio));
 
     ctx.clearRect(0, 0, size, size);
 
-    // Subtle abyssal backing disc
+    // Deep abyssal backing disc for strong foreground contrast
     ctx.save();
-    const bgGrad = ctx.createRadialGradient(cx, cy, maxR * 0.1, cx, cy, maxR * 1.12);
+    const bgGrad = ctx.createRadialGradient(cx, cy, maxR * 0.08, cx, cy, maxR * 1.12);
     if (dark) {
-        bgGrad.addColorStop(0, 'rgba(15, 26, 40, 0.92)');
-        bgGrad.addColorStop(1, 'rgba(10, 18, 30, 0.96)');
+        bgGrad.addColorStop(0, 'rgba(9, 17, 29, 0.96)');
+        bgGrad.addColorStop(1, 'rgba(5, 11, 20, 0.98)');
     } else {
-        bgGrad.addColorStop(0, 'rgba(24, 38, 56, 0.92)');
-        bgGrad.addColorStop(1, 'rgba(14, 24, 38, 0.96)');
+        bgGrad.addColorStop(0, 'rgba(14, 24, 40, 0.95)');
+        bgGrad.addColorStop(1, 'rgba(8, 15, 27, 0.98)');
     }
     ctx.fillStyle = bgGrad;
     ctx.beginPath();
@@ -224,49 +230,117 @@ export function drawDredgeWheel(
     ctx.fill();
 
     // Outer countdown progress rim
-    const rimR = maxR * 1.05;
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
-    ctx.lineWidth = 4.5;
+    const rimR = maxR * 1.055;
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
+    ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.arc(cx, cy, rimR, 0, Math.PI * 2);
     ctx.stroke();
 
-    const rimColor = clampedRatio > 0.4 ? '#34d399' : clampedRatio > 0.2 ? '#f59e0b' : '#f43f5e';
+    const rimColor = clampedRatio > 0.4 ? '#22f3a8' : clampedRatio > 0.2 ? '#f59e0b' : '#f43f5e';
     ctx.strokeStyle = rimColor;
     ctx.lineCap = 'round';
-    ctx.lineWidth = 4.5;
+    ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.arc(cx, cy, rimR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * clampedRatio);
     ctx.stroke();
 
-    // Feedback flash age
     const fb = state.lastFeedback;
     const fbAge = fb ? nowMs - fb.at : 9999;
 
-    // Draw each concentric ring from outer to inner
-    const ringTrackW = state.rings.length >= 4 ? 11 : 13;
+    const ringCount = state.rings.length;
+    const activeTrackW = ringCount >= 5 ? 11.5 : ringCount >= 4 ? 12.5 : 14;
+
+    // Pass 1: draw non-active rings first (cleared past rings & locked future rings)
     for (const ring of state.rings) {
         const r = maxR * ring.radiusRatio;
         const isActive = ring.index === state.activeRing;
-        const isCleared = ring.cleared;
-        const isMissedFlash = fb?.kind === 'miss' && fb.ringIndex === ring.index && fbAge < 260;
-        const isClearedFlash = (fb?.kind === 'hit' || fb?.kind === 'perfect') && fb.ringIndex === ring.index && fbAge < 360;
+        if (isActive) continue;
 
-        // Base ring track
+        const isCleared = ring.cleared;
+        const isClearedFlash = (fb?.kind === 'hit' || fb?.kind === 'perfect') && fb.ringIndex === ring.index && fbAge < 340;
+
+        if (isCleared) {
+            // Past / cleared ring: recede into a calm, ultra-thin closed cyan hair-ring (no green/gold arcs)
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            ctx.lineWidth = isClearedFlash ? 4.5 : 3;
+            ctx.strokeStyle = isClearedFlash ? 'rgba(110, 231, 183, 0.85)' : 'rgba(56, 189, 248, 0.26)';
+            ctx.stroke();
+            ctx.restore();
+
+            if (isClearedFlash) {
+                const t = fbAge / 340;
+                ctx.save();
+                ctx.globalAlpha = 1 - t;
+                ctx.strokeStyle = fb?.kind === 'perfect' ? '#fde047' : '#6ee7b7';
+                ctx.lineWidth = 3 * (1 - t);
+                ctx.beginPath();
+                ctx.arc(cx, cy, r + t * 13, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.restore();
+            }
+        } else {
+            // Future / locked ring: strictly monochrome slate dashed track + subtle grey preview (zero green/gold)
+            ctx.save();
+            ctx.beginPath();
+            ctx.setLineDash([4, 6]);
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            for (const seg of ring.segments) {
+                const startRad = ((seg.startDeg - 90) * Math.PI) / 180;
+                const endRad = ((seg.startDeg + seg.spanDeg - 90) * Math.PI) / 180;
+                ctx.beginPath();
+                ctx.arc(cx, cy, r, startRad, endRad);
+                ctx.lineCap = 'butt';
+                ctx.lineWidth = 4;
+                ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
+    }
+
+    // Pass 2: draw the ACTIVE ring on top as the sole vivid hero element
+    const activeRingObj = state.rings[state.activeRing];
+    if (activeRingObj) {
+        const r = maxR * activeRingObj.radiusRatio;
+        const isMissedFlash = fb?.kind === 'miss' && fb.ringIndex === activeRingObj.index && fbAge < 260;
+
+        // Contrasting dark channel gutter so the active ring physically separates from neighbors
+        ctx.save();
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.lineWidth = isActive ? ringTrackW + 2 : ringTrackW - 1;
-        ctx.strokeStyle = isMissedFlash
-            ? 'rgba(244, 63, 94, 0.55)'
-            : isCleared
-              ? 'rgba(52, 211, 153, 0.24)'
-              : isActive
-                ? 'rgba(148, 197, 238, 0.28)'
-                : 'rgba(100, 116, 139, 0.2)';
+        ctx.lineWidth = activeTrackW + 6;
+        ctx.strokeStyle = 'rgba(2, 6, 23, 0.88)';
         ctx.stroke();
 
-        // Catchable green + gold segments
-        for (const seg of ring.segments) {
+        // Active track fill
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.lineWidth = activeTrackW;
+        ctx.strokeStyle = isMissedFlash ? 'rgba(244, 63, 94, 0.55)' : 'rgba(51, 78, 108, 0.52)';
+        ctx.stroke();
+
+        // Crisp focus halo borders framing outer & inner edges of the active track
+        const borderColor = isMissedFlash ? 'rgba(251, 113, 133, 0.85)' : 'rgba(226, 232, 240, 0.42)';
+        ctx.strokeStyle = borderColor;
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r + activeTrackW * 0.5 + 1.2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.max(8, r - activeTrackW * 0.5 - 1.2), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        // High-saturation emerald catch zones + blazing gold perfect sweet spots
+        for (const seg of activeRingObj.segments) {
             const startRad = ((seg.startDeg - 90) * Math.PI) / 180;
             const endRad = ((seg.startDeg + seg.spanDeg - 90) * Math.PI) / 180;
 
@@ -274,95 +348,85 @@ export function drawDredgeWheel(
             ctx.beginPath();
             ctx.arc(cx, cy, r, startRad, endRad);
             ctx.lineCap = 'butt';
-            ctx.lineWidth = isActive ? ringTrackW + 2.5 : ringTrackW - 1;
-            if (isCleared) {
-                ctx.strokeStyle = isClearedFlash ? '#6ee7b7' : 'rgba(52, 211, 153, 0.52)';
-            } else if (isActive) {
-                ctx.strokeStyle = '#10b981';
-                ctx.shadowColor = 'rgba(16, 185, 129, 0.72)';
-                ctx.shadowBlur = 10;
-            } else {
-                ctx.strokeStyle = 'rgba(16, 185, 129, 0.34)';
-            }
+            ctx.lineWidth = activeTrackW;
+            ctx.strokeStyle = '#18e69d';
+            ctx.shadowColor = 'rgba(24, 230, 157, 0.78)';
+            ctx.shadowBlur = 12;
             ctx.stroke();
 
-            // Golden perfect sweet-spot inside the green arc
-            if (!isCleared) {
-                const gStartRad = ((seg.goldStartDeg - 90) * Math.PI) / 180;
-                const gEndRad = ((seg.goldStartDeg + seg.goldSpanDeg - 90) * Math.PI) / 180;
+            // Blazing gold perfect core
+            const gStartRad = ((seg.goldStartDeg - 90) * Math.PI) / 180;
+            const gEndRad = ((seg.goldStartDeg + seg.goldSpanDeg - 90) * Math.PI) / 180;
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, gStartRad, gEndRad);
+            ctx.lineWidth = activeTrackW + 1.5;
+            ctx.strokeStyle = '#fde047';
+            ctx.shadowColor = 'rgba(253, 224, 71, 0.92)';
+            ctx.shadowBlur = 14;
+            ctx.stroke();
+
+            // Crisp dark-edge boundary ticks at exact green-arc edges so stopping borders are unmistakable
+            ctx.shadowBlur = 0;
+            ctx.strokeStyle = 'rgba(2, 6, 23, 0.9)';
+            ctx.lineWidth = 2;
+            for (const edgeRad of [startRad, endRad]) {
                 ctx.beginPath();
-                ctx.arc(cx, cy, r, gStartRad, gEndRad);
-                ctx.lineWidth = isActive ? ringTrackW + 3.5 : ringTrackW - 1;
-                ctx.strokeStyle = isActive ? '#fbbf24' : 'rgba(251, 191, 36, 0.38)';
-                if (isActive) {
-                    ctx.shadowColor = 'rgba(251, 191, 36, 0.85)';
-                    ctx.shadowBlur = 12;
-                }
+                ctx.moveTo(cx + Math.cos(edgeRad) * (r - activeTrackW * 0.55), cy + Math.sin(edgeRad) * (r - activeTrackW * 0.55));
+                ctx.lineTo(cx + Math.cos(edgeRad) * (r + activeTrackW * 0.55), cy + Math.sin(edgeRad) * (r + activeTrackW * 0.55));
                 ctx.stroke();
             }
             ctx.restore();
         }
 
-        // Expanding celebratory ripple when a ring just locked in
-        if (isClearedFlash) {
-            const t = fbAge / 360;
-            ctx.save();
-            ctx.globalAlpha = 1 - t;
-            ctx.strokeStyle = fb?.kind === 'perfect' ? '#fde047' : '#6ee7b7';
-            ctx.lineWidth = 3 * (1 - t);
-            ctx.beginPath();
-            ctx.arc(cx, cy, r + t * 14, 0, Math.PI * 2);
-            ctx.stroke();
-            ctx.restore();
-        }
-    }
-
-    // Sweeping Dredge pointer beam anchored on the active ring
-    const activeRingObj = state.rings[state.activeRing];
-    if (activeRingObj) {
-        const activeR = maxR * activeRingObj.radiusRatio;
+        // Directional comet trail + sweeping reticle anchored STRICTLY on the active ring
         const rad = ((state.pointerDeg - 90) * Math.PI) / 180;
-        const innerTip = Math.max(12, activeR - ringTrackW * 0.85);
-        const outerTip = activeR + ringTrackW * 0.95;
+        const trailSpanRad = (22 * Math.PI) / 180;
+        const trailStart = activeRingObj.direction === 1 ? rad - trailSpanRad : rad;
+        const trailEnd = activeRingObj.direction === 1 ? rad : rad + trailSpanRad;
 
         const isCooldown = nowMs < state.cooldownUntil;
         const beamColor = isCooldown ? '#fb7185' : '#ffffff';
 
-        // Faint radial guide ray from center to active ring
         ctx.save();
-        ctx.strokeStyle = isCooldown ? 'rgba(251, 113, 133, 0.32)' : 'rgba(255, 255, 255, 0.22)';
-        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.lineTo(cx + Math.cos(rad) * activeR, cy + Math.sin(rad) * activeR);
+        ctx.arc(cx, cy, r, trailStart, trailEnd);
+        ctx.lineWidth = activeTrackW * 0.55;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = isCooldown ? 'rgba(251, 113, 133, 0.35)' : 'rgba(255, 255, 255, 0.32)';
         ctx.stroke();
 
-        // Crisp glowing Dredge marker across the active ring
+        // Crisp glowing Dredge bar spanning strictly across the active ring
+        const innerTip = Math.max(10, r - activeTrackW * 0.72);
+        const outerTip = r + activeTrackW * 0.78;
         ctx.strokeStyle = beamColor;
         ctx.lineWidth = 4.2;
         ctx.lineCap = 'round';
-        ctx.shadowColor = isCooldown ? 'rgba(244, 63, 94, 0.9)' : 'rgba(255, 255, 255, 0.95)';
-        ctx.shadowBlur = 10;
+        ctx.shadowColor = isCooldown ? 'rgba(244, 63, 94, 0.95)' : 'rgba(255, 255, 255, 0.98)';
+        ctx.shadowBlur = 11;
         ctx.beginPath();
         ctx.moveTo(cx + Math.cos(rad) * innerTip, cy + Math.sin(rad) * innerTip);
         ctx.lineTo(cx + Math.cos(rad) * outerTip, cy + Math.sin(rad) * outerTip);
         ctx.stroke();
 
-        // Bright diamond pip right on the ring centerline
-        const px = cx + Math.cos(rad) * activeR;
-        const py = cy + Math.sin(rad) * activeR;
+        // Outer inward-pointing triangular caret locked on the active ring's outside edge
+        const tipR = r + activeTrackW * 0.58;
+        const baseR = r + activeTrackW * 1.15;
+        const spread = 0.085;
         ctx.fillStyle = beamColor;
         ctx.beginPath();
-        ctx.arc(px, py, 4.4, 0, Math.PI * 2);
+        ctx.moveTo(cx + Math.cos(rad) * tipR, cy + Math.sin(rad) * tipR);
+        ctx.lineTo(cx + Math.cos(rad - spread) * baseR, cy + Math.sin(rad - spread) * baseR);
+        ctx.lineTo(cx + Math.cos(rad + spread) * baseR, cy + Math.sin(rad + spread) * baseR);
+        ctx.closePath();
         ctx.fill();
         ctx.restore();
     }
 
-    // Center hub button indicator
-    const coreR = Math.max(15, maxR * 0.19);
+    // Center hub progress badge
+    const coreR = Math.max(15, maxR * 0.17);
     ctx.beginPath();
     ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
-    ctx.fillStyle = state.activeRing >= state.rings.length ? '#10b981' : 'rgba(30, 41, 59, 0.96)';
+    ctx.fillStyle = state.activeRing >= state.rings.length ? '#10b981' : 'rgba(15, 23, 42, 0.96)';
     ctx.fill();
     ctx.strokeStyle =
         state.activeRing >= state.rings.length ? '#a7f3d0' : 'rgba(148, 197, 238, 0.55)';

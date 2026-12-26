@@ -143,6 +143,15 @@ describe('FishingGame v2 catalog, 10% miss & crab revenge mechanics', () => {
         wheel.pointerDeg = normalizeDeg(seg2.startDeg + 4);
         const finish = evaluateDredgeTap(wheel, 2500);
         expect(finish).toEqual({kind: 'hit', completed: true, nextRing: 3, bonusMs: 0});
+
+        // Enforces 3-ring minimum even for short sequences, and supports up to 5 rings for epic/legendary catches
+        const minWheel = createDredgeWheel(['up', 'left'], 7600);
+        expect(minWheel.rings).toHaveLength(3);
+        const maxWheel = createDredgeWheel(['up', 'right', 'down', 'left', 'up'], 10800);
+        expect(maxWheel.rings).toHaveLength(5);
+        expect(maxWheel.rings[4].segments).toHaveLength(1);
+        expect(CATCH_CATALOG.every(item => item.qteLength >= 3)).toBe(true);
+        expect(EMPTY_CATCH_ITEM.qteLength).toBeGreaterThanOrEqual(3);
     });
 });
 
