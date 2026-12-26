@@ -58,6 +58,3 @@ export const SITE_TITLE = pickSiteMetaValue(runtimeMeta?.title, __SITE_TITLE__);
 
 /** 站点描述（`<meta name="description">` / og:description / twitter:description）。 */
 export const SITE_DESCRIPTION = pickSiteMetaValue(runtimeMeta?.description, __SITE_DESCRIPTION__);
-
-/** keywords（`<meta name="keywords">`）；空串表示没配，构建时整行删掉。 */
-export const SITE_KEYWORDS = pickSiteMetaValue(runtimeMeta?.keywords, __SITE_KEYWORDS__);

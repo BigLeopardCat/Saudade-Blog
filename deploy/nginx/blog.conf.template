@@ -21,14 +21,10 @@ server {
 
     root __APP_DIR__/frontend/dist;
 
-    # 安全响应头（server 块这一份只兜"没命中任何 location"的响应，**每个 location
-    # 还要各 include 一份**——add_header 不继承，原因见文件开头那个注释块）
+    # Each location with add_header must re-include security headers (nginx does not inherit them).
     include /etc/nginx/snippets/blog-headers/*.conf;
 
-    # 看板娘模型与运行时资源 → 强缓存
-    # ⚠️ 必须排在下面 `\.(js|css|json)$` 的 no-store 正则**之前**，否则被它吃掉。
-    # 这些文件不含 content hash 且极少变更（换模型时手动清缓存即可）；脚本换版靠
-    # `?v=` 查询串（不同 query 是不同缓存条目），immutable 不影响版本更新。
+    # Live2D static assets (placed before the no-store regex below; script updates use ?v=).
     location ~* ^/(live2d_model|cubism5|live2d-widgets)/ {
         include /etc/nginx/snippets/blog-headers/*.conf;
         try_files $uri =404;
@@ -159,8 +155,7 @@ server {
 
     root __APP_DIR__/frontend/dist;
 
-    # 安全响应头（server 块这一份只兜"没命中任何 location"的响应，**每个 location
-    # 还要各 include 一份**——add_header 不继承，原因见文件开头那个注释块）
+    # Each location with add_header must re-include security headers.
     include /etc/nginx/snippets/blog-headers/*.conf;
 
     location ~* ^/(live2d_model|cubism5|live2d-widgets)/ {

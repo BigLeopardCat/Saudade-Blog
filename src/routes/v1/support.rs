@@ -1024,7 +1024,7 @@ async fn notify_admins_new_escalation(state: &AppState, case: &store::Case, requ
 
 /// `POST /api/v1/me/support/escalations`
 ///
-/// Non-blocking async escalation endpoint (ADR-0043 Phase 2 V1) with 4-layer rate limits.
+/// Non-blocking async escalation endpoint with 4-layer rate limits.
 pub async fn create_my_escalation(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -1327,7 +1327,7 @@ pub async fn list_pending_pretriage(
 
 /// `POST /api/v1/internal/escalations/{id}/auto-approve`
 ///
-/// Deterministic low-risk whitelist auto-approval (ADR-0043 Phase 3 V2).
+/// Deterministic low-risk whitelist auto-approval.
 /// Strictly limited to `quota_adjust` by the store layer; executes real quota reset.
 pub async fn auto_approve_pretriage(
     State(state): State<Arc<AppState>>,

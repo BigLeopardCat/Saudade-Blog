@@ -1,31 +1,24 @@
-#![allow(unused_imports)]
-use super::super::{auth::now_local, envelope, me::IdsBody};
+use super::super::me::IdsBody;
 use super::accounts::account_change_notice;
 use super::*;
-use crate::entity::user_notification;
 use crate::{
     authz,
-    entity::{
-        announcement, category, dashboard_todo, note, note_comment, tag_one, tag_two, talk, user,
-    },
+    entity::{talk, user, user_notification},
     routes::{notice, AppState},
 };
-use axum::body::to_bytes;
-use axum::http::header::{HeaderName, AUTHORIZATION};
-use axum::http::HeaderValue;
 use axum::{
+    body::to_bytes,
     extract::{Path, State},
-    http::{HeaderMap, StatusCode},
+    http::{
+        header::{HeaderName, AUTHORIZATION},
+        HeaderMap, HeaderValue, StatusCode,
+    },
     response::Response,
     Json,
 };
-use chrono::{Duration, NaiveDate};
 use sea_orm::{
-    sea_query::Expr, ActiveModelTrait, ColumnTrait, EntityTrait, IsolationLevel, QueryFilter, Set,
-    TransactionTrait,
+    ColumnTrait, ConnectionTrait, Database, DatabaseBackend, EntityTrait, QueryFilter, Statement,
 };
-use sea_orm::{ConnectionTrait, Database, DatabaseBackend, Statement};
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Arc;
 

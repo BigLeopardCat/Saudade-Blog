@@ -157,11 +157,10 @@ function getPierMetrics(w: number, h: number) {
     const isMobile = w <= 640;
     const waterH = isMobile ? WATER_HEIGHT_MOBILE : WATER_HEIGHT_DESKTOP;
     const waterTop = h - waterH;
-    // Extended +30% wooden pier with open fishable water directly underneath!
     const pierWidth = isMobile ? Math.min(238, w * 0.56) : Math.min(455, Math.max(305, w * 0.37));
     const pierDeckY = waterTop - 22;
     const benchX = Math.max(82, Math.min(pierWidth * 0.44, 190));
-    // Calibrated to idle.webp seated hip height (~26% from sprite bottom: 48px desktop / 37px mobile)
+    // Calibrated to idle.webp seated hip height (~26% from sprite bottom).
     const benchSeatY = pierDeckY - (isMobile ? 37 : 48);
     const benchW = isMobile ? 68 : 88;
     return {isMobile, waterH, waterTop, pierWidth, pierDeckY, benchX, benchSeatY, benchW};
@@ -180,12 +179,10 @@ function drawWoodenPierAndBench(
 ): void {
     ctx.save();
 
-    // Wooden pilings reaching into the water (spaced nicely so underwater area stays open & fishable)
     const pilings = [28, pierWidth * 0.36, pierWidth * 0.7, pierWidth - 20];
     for (const px of pilings) {
         ctx.fillStyle = dark ? '#4b372c' : '#7a5236';
         ctx.fillRect(px - 6.5, pierDeckY + 8, 13, h - pierDeckY);
-        // Waterline reflection shadow
         ctx.fillStyle = 'rgba(0,0,0,0.22)';
         ctx.fillRect(px - 6.5, waterTop - 2, 13, 18);
         if (px === pilings[pilings.length - 1]) {
@@ -199,17 +196,13 @@ function drawWoodenPierAndBench(
         }
     }
 
-    // Wooden pier bench calibrated flush under Lingyue's sitting hips
     const benchLeft = benchX - benchW / 2;
     const legH = Math.max(12, pierDeckY - benchSeatY - 7);
-    // Bench legs
     ctx.fillStyle = dark ? '#563e30' : '#85583a';
     ctx.fillRect(benchLeft + 10, benchSeatY + 7, 8, legH);
     ctx.fillRect(benchLeft + benchW - 18, benchSeatY + 7, 8, legH);
-    // Horizontal brace
     ctx.fillStyle = dark ? '#4a3529' : '#734b31';
     ctx.fillRect(benchLeft + 14, benchSeatY + Math.round(legH * 0.56), benchW - 28, 5);
-    // Bench top plank
     ctx.fillStyle = dark ? '#8b6852' : '#d6a478';
     ctx.strokeStyle = dark ? '#38271e' : '#6c472c';
     ctx.lineWidth = 1.5;
@@ -217,7 +210,6 @@ function drawWoodenPierAndBench(
     ctx.roundRect(benchLeft, benchSeatY, benchW, 9, 3);
     ctx.fill();
     ctx.stroke();
-    // Subtle bench top highlight
     ctx.strokeStyle = dark ? 'rgba(255,228,200,0.2)' : 'rgba(255,246,232,0.55)';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
@@ -225,11 +217,9 @@ function drawWoodenPierAndBench(
     ctx.lineTo(benchLeft + benchW - 3, benchSeatY + 1.5);
     ctx.stroke();
 
-    // Horizontal support beam under deck
     ctx.fillStyle = dark ? '#563e31' : '#85583a';
     ctx.fillRect(0, pierDeckY + 7, pierWidth - 4, 10);
 
-    // Main wooden pier deck planks
     const deckGrad = ctx.createLinearGradient(0, pierDeckY - 4, 0, pierDeckY + 11);
     if (dark) {
         deckGrad.addColorStop(0, '#80604c');
@@ -246,7 +236,6 @@ function drawWoodenPierAndBench(
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
-    // Plank seams
     ctx.strokeStyle = dark ? 'rgba(30,20,14,0.45)' : 'rgba(92,58,34,0.35)';
     ctx.lineWidth = 1.2;
     for (let x = 28; x < pierWidth - 10; x += 28) {
@@ -256,7 +245,6 @@ function drawWoodenPierAndBench(
         ctx.stroke();
     }
 
-    // Subtle top edge highlight
     ctx.strokeStyle = dark ? 'rgba(255,228,200,0.16)' : 'rgba(255,244,228,0.45)';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -1152,10 +1140,8 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 const rodCtrlX = (s.rodBaseX + rodTipX) * 0.5 + 18;
                 const rodCtrlY = (rodBaseY + rodTipY) * 0.5 - 32 + bendAmount * 0.4;
 
-                // Tapered rod shaft (thick cork handle -> sleek carbon blank -> delicate tip)
                 ctx.save();
                 ctx.lineCap = 'round';
-                // Main shaft shadow/outline
                 ctx.beginPath();
                 ctx.moveTo(s.rodBaseX, rodBaseY);
                 ctx.quadraticCurveTo(rodCtrlX, rodCtrlY, rodTipX, rodTipY);
@@ -1163,7 +1149,6 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 ctx.lineWidth = 8.5;
                 ctx.stroke();
 
-                // Warm bamboo/graphite core
                 ctx.beginPath();
                 ctx.moveTo(s.rodBaseX, rodBaseY);
                 ctx.quadraticCurveTo(rodCtrlX, rodCtrlY, rodTipX, rodTipY);
@@ -1171,7 +1156,6 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 ctx.lineWidth = 5.4;
                 ctx.stroke();
 
-                // Specular highlight stripe
                 ctx.beginPath();
                 ctx.moveTo(s.rodBaseX, rodBaseY);
                 ctx.quadraticCurveTo(rodCtrlX, rodCtrlY, rodTipX, rodTipY);
@@ -1179,7 +1163,6 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 ctx.lineWidth = 1.8;
                 ctx.stroke();
 
-                // Cork handle wrap + golden spinning reel near bottom 22%
                 const hEndX = quadBezier(s.rodBaseX, rodCtrlX, rodTipX, 0.22);
                 const hEndY = quadBezier(rodBaseY, rodCtrlY, rodTipY, 0.22);
                 ctx.beginPath();
@@ -1196,7 +1179,6 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 ctx.fill();
                 ctx.stroke();
 
-                // Ceramic line guides along the rod
                 for (const gT of [0.46, 0.72, 1.0]) {
                     const gx = quadBezier(s.rodBaseX, rodCtrlX, rodTipX, gT);
                     const gy = quadBezier(rodBaseY, rodCtrlY, rodTipY, gT);
@@ -1210,7 +1192,6 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 }
                 ctx.restore();
 
-                // ── Line, Bobber, Sinker, Hook & Bait ──
                 if (canMoveRod) {
                     const lineLen = isMobile ? 105 : 132;
                     const swing = s.lineSwing + Math.sin(now * 0.0032) * 4;
@@ -1226,7 +1207,6 @@ export default function FishingStage({onClose}: FishingStageProps) {
                     ctx.lineWidth = 1.6;
                     ctx.stroke();
 
-                    // Red-and-white bobber on line
                     const bobX = quadBezier(rodTipX, midX, hookX, 0.44);
                     const bobY = quadBezier(rodTipY + 3, midY, hookY, 0.44);
                     ctx.save();
@@ -1246,7 +1226,6 @@ export default function FishingStage({onClose}: FishingStageProps) {
                     ctx.stroke();
                     ctx.restore();
 
-                    // Lead sinker bead
                     const sinkX = quadBezier(rodTipX, midX, hookX, 0.74);
                     const sinkY = quadBezier(rodTipY + 3, midY, hookY, 0.74);
                     ctx.fillStyle = '#64748b';
@@ -1254,7 +1233,6 @@ export default function FishingStage({onClose}: FishingStageProps) {
                     ctx.arc(sinkX, sinkY, 3.2, 0, Math.PI * 2);
                     ctx.fill();
 
-                    // Silver J-hook + pink shrimp bait
                     ctx.save();
                     ctx.translate(hookX, hookY);
                     ctx.strokeStyle = s.dark ? '#e2e8f0' : '#475569';
@@ -1275,7 +1253,6 @@ export default function FishingStage({onClose}: FishingStageProps) {
                     ctx.stroke();
                     ctx.restore();
 
-                    // Cast landing target ripple hint anywhere on the water (including under pier!)
                     const hintX = Math.max(46, Math.min(w - 48, s.pointerX));
                     const hintY = Math.max(waterTop + 26, Math.min(h - 26, Math.max(s.pointerY, waterTop + 44)));
                     ctx.save();
