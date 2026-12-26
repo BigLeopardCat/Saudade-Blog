@@ -66,7 +66,7 @@ Agent 只挂载授权的 health/rust 日志；日志文件名和轮转策略保�
 ## 独立鉴权与 IoT
 
 登录 `JWT_SECRET` 与工具委托 `BLOG_DELEGATION_SECRET` 仅交给 Rust。Rust 和 Agent 共享
-另一个 `AGENT_ASSERTION_SECRET` 传递身份；确认卡使用仅 Agent 持有的 `AGENT_CONFIRM_SECRET`。
+另一个 `AGENT_ASSERTION_SECRET` 仅用于传递服务间身份断言；运行终态结算与内网回调使用独立生成的 `RUN_SETTLE_SECRET`。
 每个密钥独立生成至少 32 随机字节，按用途限制账号读取。依据
 [RFC 8725](https://www.rfc-editor.org/rfc/rfc8725.html#section-3.12) 使用独立密钥和互斥校验规则。
 新登录态带 `aud=blog-session` 和 ver；既有带 ver 的七天登录态自然过期，无 ver 令牌拒绝。

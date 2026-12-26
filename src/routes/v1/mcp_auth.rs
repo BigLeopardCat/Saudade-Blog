@@ -109,9 +109,9 @@ pub async fn mint_delegation(
         scope: scope_label.to_owned(),
         token,
         expires_in: if scope == Scope::Background {
-            30 * 86400
+            delegation::BACKGROUND_TTL_SECS as u64
         } else {
-            300
+            delegation::SHORT_TTL_SECS as u64
         },
     })
 }

@@ -64,8 +64,8 @@ fn internal_message_secret() -> Option<String> {
     env_secret("INTERNAL_MESSAGE_SECRET")
 }
 
-fn agent_assertion_secret() -> Option<String> {
-    env_secret("AGENT_ASSERTION_SECRET")
+fn run_settle_secret() -> Option<String> {
+    env_secret("RUN_SETTLE_SECRET")
 }
 
 fn build_signed_payload(timestamp: &str, body: &[u8]) -> Vec<u8> {
@@ -121,7 +121,7 @@ pub(super) fn verify_mcp_mint_signature(headers: &HeaderMap, body: &[u8]) -> boo
 }
 
 pub(super) fn verify_run_settle_signature(headers: &HeaderMap, body: &[u8]) -> bool {
-    verify_internal_signature_with_secret(headers, body, agent_assertion_secret())
+    verify_internal_signature_with_secret(headers, body, run_settle_secret())
 }
 
 fn agent_internal_base() -> Option<String> {

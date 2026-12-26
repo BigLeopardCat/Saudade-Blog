@@ -18,7 +18,7 @@ Rust 验证账号登录令牌、撤销/过期状态及当前权限，再向 Agen
 | `JWT_SECRET` | Rust | 用户登录态 |
 | `BLOG_DELEGATION_SECRET` | Rust | 绑定 uid/ver/scope 的有限工具与后台委托 |
 | `AGENT_ASSERTION_SECRET` | Rust、Agent | 服务间身份断言 |
-| `AGENT_CONFIRM_SECRET` | Agent | 用户确认卡 |
+| `RUN_SETTLE_SECRET` | Rust、Agent | Run 终态结算与内网鱼饵回调 HMAC 签名（独立于身份断言密钥） |
 | `DEVICE_SIGNING_SECRET` | Rust、设备服务 | 网关交换的设备专用短期令牌 |
 
 不同用途独立生成随机密钥，不恢复 Agent 自签登录态或共享登录密钥的回退。后台授权和

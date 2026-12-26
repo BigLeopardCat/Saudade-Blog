@@ -196,6 +196,7 @@ jobs:
           TEST_PG_URL: postgres://postgres:ci-root-pw@127.0.0.1:5432/saudade_blog
           JWT_SECRET: isolated-ci-consistency-test-secret
           AGENT_ASSERTION_SECRET: isolated-ci-assertion-key-at-least-32-bytes
+          RUN_SETTLE_SECRET: isolated-ci-run-settle-key-at-least-32-bytes!
           BLOG_DELEGATION_SECRET: isolated-ci-delegation-key-at-least-32-bytes
           RAG_WEBHOOK_SECRET: isolated-ci-rag-webhook-key-32-bytes!
           MCP_MINT_SECRET: isolated-ci-mcp-mint-key-at-least-32b!
@@ -350,7 +351,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: BigLeopardCat/saudade-blog-agent
-          ref: c1c24bdd8236347d11558e5420f39b393eaffb7a
+          ref: b23fe51f66c841d3f3f2cd04d4350d5218e5e8e2
           path: _agent-stack
           persist-credentials: false
 

@@ -8,6 +8,9 @@ use axum::{
 use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
 
+pub const BACKGROUND_TTL_SECS: usize = 14 * 86400;
+pub const SHORT_TTL_SECS: usize = 300;
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Scope {
@@ -36,9 +39,9 @@ pub fn issue(uid: i32, role: &str, version: i32, scope: Scope, now: usize) -> Op
         ver: version,
         exp: now
             + if scope == Scope::Background {
-                30 * 86400
+                BACKGROUND_TTL_SECS
             } else {
-                300
+                SHORT_TTL_SECS
             },
         aud: "blog-tools".into(),
         scope,

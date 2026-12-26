@@ -3,10 +3,10 @@ use super::Scope;
 use axum::http::Method;
 
 pub(super) fn allows(scope: Scope, method: &Method, path: &str) -> bool {
-    if method == Method::GET && READS.iter().any(|p| matches(p, path)) {
-        return scope == Scope::Tools || !path.starts_with("/api/chat/");
-    }
     if scope == Scope::Background {
+        if method == Method::GET {
+            return BACKGROUND_READS.iter().any(|p| matches(p, path));
+        }
         return method == Method::POST
             && matches!(
                 path,
@@ -18,10 +18,12 @@ pub(super) fn allows(scope: Scope, method: &Method, path: &str) -> bool {
             );
     }
     if scope == Scope::Steward {
-        // ADR-0042 hard isolation: Steward may ONLY deliver automation/steward notices
-        // and maintain reversible admin todos. Every delete, publish, sanction, announcement,
-        // image-gen, or raw console write is hard-rejected with 403 at the Rust boundary.
+        // ADR-0042 hard isolation: Steward may ONLY read admin ops surfaces (never personal
+        // messages/notifications), deliver automation/steward notices, and maintain reversible
+        // admin todos. Every delete, publish, sanction, announcement, image-gen, or personal
+        // mailbox read is hard-rejected with 403 at the Rust boundary.
         return match method.as_str() {
+            "GET" => STEWARD_READS.iter().any(|p| matches(p, path)),
             "POST" => matches!(
                 path,
                 "/api/protected/automation-results"
@@ -31,6 +33,9 @@ pub(super) fn allows(scope: Scope, method: &Method, path: &str) -> bool {
             "PATCH" => matches("/api/v1/admin/todos/:id", path),
             _ => false,
         };
+    }
+    if method == Method::GET && READS.iter().any(|p| matches(p, path)) {
+        return true;
     }
     let paths = match method.as_str() {
         "POST" => POSTS,
@@ -95,6 +100,37 @@ fn matches(pattern: &str, path: &str) -> bool {
     }
     parts.next().is_none()
 }
+// Minimal read surface for scheduled background digest worker (Scope::Background).
+const BACKGROUND_READS: &[&str] = &[
+    "/api/protected/automation-actor",
+    "/api/protected/diagnostics",
+    "/api/v1/admin/overview",
+    "/api/v1/admin/diagnostics",
+    "/api/v1/admin/todos",
+];
+
+// Admin ops read surface for Scope::Steward (excludes personal mailbox / notifications / chat).
+const STEWARD_READS: &[&str] = &[
+    "/api/v1/public/articles",
+    "/api/v1/public/articles/:id",
+    "/api/v1/public/site-overview",
+    "/api/v1/public/support/topics",
+    "/api/v1/admin/overview",
+    "/api/v1/admin/diagnostics",
+    "/api/v1/admin/reports",
+    "/api/v1/admin/articles",
+    "/api/v1/admin/articles/:id",
+    "/api/v1/admin/gallery",
+    "/api/v1/admin/moderation",
+    "/api/v1/admin/quota-requests",
+    "/api/v1/admin/support/cases",
+    "/api/v1/admin/support/cases/:id",
+    "/api/v1/admin/accounts",
+    "/api/v1/admin/todos",
+    "/api/v1/admin/announcements",
+    "/api/v1/admin/talks",
+];
+
 const READS: &[&str] = &[
     "/api/protected/diagnostics",
     "/api/protected/profile",
@@ -458,12 +494,34 @@ mod tests {
             assert!(!allows(Scope::Background, &method, path), "{method} {path}");
             assert!(!allows(Scope::Steward, &method, path), "{method} {path}");
         }
-        // ADR-0042 Scope::Steward hard boundary: reads + todos + automation-results only.
+        // ADR-0042 Scope::Steward hard boundary: admin ops reads + todos + automation-results only.
         assert!(allows(
             Scope::Steward,
             &Method::GET,
             "/api/v1/admin/overview"
         ));
+        // M1: Background & Steward are strictly blocked from personal mailbox & non-allowlisted reads.
+        for path in [
+            "/api/protected/messages",
+            "/api/protected/notifications/1",
+            "/api/v1/me/inbox",
+            "/api/v1/me/messages",
+            "/api/chat/history",
+        ] {
+            assert!(!allows(Scope::Background, &Method::GET, path), "bg {path}");
+            assert!(
+                !allows(Scope::Steward, &Method::GET, path),
+                "steward {path}"
+            );
+        }
+        for path in [
+            "/api/v1/admin/accounts",
+            "/api/v1/admin/reports",
+            "/api/v1/admin/support/cases",
+        ] {
+            assert!(!allows(Scope::Background, &Method::GET, path), "bg {path}");
+            assert!(allows(Scope::Steward, &Method::GET, path), "steward {path}");
+        }
         assert!(allows(
             Scope::Steward,
             &Method::GET,

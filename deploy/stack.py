@@ -244,6 +244,7 @@ def prepare(args, output):
     blog_rev = revision(ROOT)
     app_password, agent_password, pg_password = (secrets.token_hex(24) for _ in range(3))
     assertion = secrets.token_hex(32)
+    run_settle = secrets.token_hex(32)
     credentials = {"username": args.admin_user, "nickname": args.admin_nickname,
                    "password": password}
     private_file(output / "administrator.json", json.dumps(credentials, ensure_ascii=False) + "\n")
@@ -255,7 +256,7 @@ def prepare(args, output):
         "DATABASE_URL": f"postgresql://saudade_app:{quote(app_password)}@postgres:5432/saudade_blog",
         "BLOG_BIND_ADDRESS": "0.0.0.0", "BLOG_PORT": 3000, "SITE_URL": site,
         "JWT_SECRET": secrets.token_hex(32), "BLOG_DELEGATION_SECRET": secrets.token_hex(32),
-        "AGENT_ASSERTION_SECRET": assertion,
+        "AGENT_ASSERTION_SECRET": assertion, "RUN_SETTLE_SECRET": run_settle,
         "AGENT_URL": "http://agent:8010/chat" if args.with_agent else "",
         "UPLOAD_DIR": "/var/lib/saudade/uploads", "IOT_ENABLED": "0",
     }))
@@ -263,7 +264,7 @@ def prepare(args, output):
         "LLM_PROVIDER": "opencode", "OPENCODE_API_KEY": key,
         "OPENCODE_BASE_URL": "https://opencode.ai/zen/go/v1",
         "OPENCODE_MODEL": args.model, "SAUDADE_IGNORE_ENV_FILE": "1",
-        "AGENT_ASSERTION_SECRET": assertion, "AGENT_CONFIRM_SECRET": secrets.token_hex(32),
+        "AGENT_ASSERTION_SECRET": assertion, "RUN_SETTLE_SECRET": run_settle,
         "BLOG_API_BASE": site + "/api/public", "BLOG_INTERNAL_API_BASE": "http://backend:3000/api/public",
         "AGENT_ADMIN_BASE": "http://backend:3000",
         "CHECKPOINT_DSN": f"postgresql://saudade_agent:{quote(agent_password)}@postgres:5432/saudade_agent",
