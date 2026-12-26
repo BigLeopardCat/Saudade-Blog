@@ -31,6 +31,7 @@ export interface V1RequestOptions<TRaw, TOut> {
     data?: unknown;
     params?: Record<string, unknown>;
     signal?: AbortSignal;
+    timeout?: number;
     idempotent?: boolean;
     map?: (raw: TRaw) => TOut;
 }
@@ -58,6 +59,7 @@ export async function v1Request<TRaw, TOut = TRaw>(
         data: opts.data,
         params: opts.params,
         signal: opts.signal,
+        timeout: opts.timeout,
         headers,
         validateStatus: (status) => status >= 200 && status < 500 && status !== 401,
     };

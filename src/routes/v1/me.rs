@@ -962,6 +962,109 @@ pub async fn apply_quota(
     .await
 }
 
+/// `GET /api/v1/me/profile`
+pub async fn get_profile(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    match crate::routes::profile::load_profile_for(&state.db, actor.id).await {
+        Ok(dto) => envelope::ok(dto),
+        Err((status, code, msg)) => envelope::err(status, code, msg),
+    }
+}
+
+/// `PATCH /api/v1/me/profile`
+pub async fn update_profile(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<crate::routes::profile::UpdateProfileRequest>,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    match crate::routes::profile::update_nickname_for(&state.db, actor.id, &body.nickname).await {
+        Ok(dto) => envelope::ok(dto),
+        Err((status, code, msg)) => envelope::err(status, code, msg),
+    }
+}
+
+/// `PUT /api/v1/me/password`
+pub async fn change_password(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<crate::routes::profile::ChangePasswordRequest>,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    match crate::routes::profile::change_password_for(
+        &state,
+        &headers,
+        actor.id,
+        body.old_password,
+        body.new_password,
+    )
+    .await
+    {
+        Ok(dto) => envelope::ok(dto),
+        Err((status, code, msg)) => envelope::err(status, code, msg),
+    }
+}
+
+/// `POST /api/v1/me/avatar`
+pub async fn upload_avatar(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    multipart: axum::extract::Multipart,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    match crate::routes::profile::save_uploaded_avatar(&state.db, actor.id, multipart).await {
+        Ok(dto) => envelope::ok(dto),
+        Err((status, code, msg)) => envelope::err(status, code, msg),
+    }
+}
+
+/// `GET /api/v1/me/favorites`
+pub async fn list_favorites(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    match crate::routes::profile::list_favorites_for(&state.db, actor.id).await {
+        Ok(dtos) => envelope::ok(dtos),
+        Err(error) => envelope::db_err("v1_me_favorites_list", &error),
+    }
+}
+
+/// `GET /api/v1/me/favorites/{article_id}`
+pub async fn get_favorite_state(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(article_id): Path<i32>,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    if article_id <= 0 {
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "invalid_article_id",
+            "文章编号无效",
+        );
+    }
+    match crate::routes::profile::favorite_state_for(&state.db, actor.id, article_id).await {
+        Ok(value) => envelope::ok(value),
+        Err(error) => envelope::db_err("v1_me_favorite_state", &error),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

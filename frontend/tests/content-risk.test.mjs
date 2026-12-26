@@ -283,7 +283,7 @@ ok(/return;\s*\n\s*\}\s*\n\s*payload\[f\.key\] = Number\(raw\)/.test(cmPage),
     '填了但不是整数 ⇒ 整份不提交（静默丢弃 = 主人以为存上了）');
 ok(cmPage.includes("riskForm[f.key] ?? ''"), '缺键回空串（不替管理员决定"就是 0"）');
 ok(cmPage.includes("'没有要保存的项"), '全空时不发请求（"存了个空"与"什么都没改"不是一回事）');
-ok(/http\.post\('\/api\/protected\/websetting'/.test(cmPage), '保存走既有的 web_info 接口');
+ok(/url:\s*'\/api\/v1\/admin\/settings'/.test(cmPage), '保存走既有的 web_info 接口');
 ok(/await loadSwitches\(\)|invalidateTags\(\['WebSettings'\]\)/.test(bodyOf(cmPage, 'const saveRisk = async () =>')),
     '保存成功后**回读**（库是真值，输入框不是）');
 

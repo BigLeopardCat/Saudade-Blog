@@ -1,5 +1,6 @@
 import { privateApi } from './privateApi';
 import http from './axios';
+import { v1Request } from './v1Adapter';
 import { getTodos } from './DashboardMethods';
 import { getTalkList } from './TalkMethods';
 import { getAnnouncements, getPinnedAnnouncements, type AnnouncementItem } from './AnnouncementMethods';
@@ -143,9 +144,13 @@ export const adminApi = privateApi
             webSettings: builder.query<Record<string, unknown>, void>({
                 async queryFn(_arg, { signal }) {
                     try {
-                        const res = await http.get('/api/protected/websetting', { signal });
+                        const res = await v1Request<Record<string, unknown>>({
+                            url: '/api/v1/admin/settings',
+                            method: 'GET',
+                            signal,
+                        });
                         if (res.status === 200 && res.data?.code === 200 && res.data.data && typeof res.data.data === 'object') {
-                            return { data: res.data.data as Record<string, unknown> };
+                            return { data: res.data.data };
                         }
                         return { error: { message: res.data?.message || '读取站点设置失败' } };
                     } catch {

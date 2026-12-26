@@ -5,7 +5,7 @@ import { Alert, Button, Grid, Input, Modal, Pagination, Popconfirm, Switch, Tabl
 import { ReloadOutlined } from "@ant-design/icons";
 import type { ColumnsType } from 'antd/es/table';
 import type { AppDispatch } from "../../../store";
-import http from "../../../apis/axios.tsx";
+import { v1Request } from "../../../apis/v1Adapter";
 import { adminApi, useWebSettingsQuery } from "../../../apis/adminApi";
 import { COMMENT_REJECT_PRESETS, REJECT_REASON_MAX, aiTip } from "../ContentManage/shared";
 
@@ -100,7 +100,11 @@ const CommentManage = () => {
         const prev = key === AI_KEY ? aiOn : manualOn;
         setter(on);
         try {
-            const res = await http.post('/api/protected/websetting', { [key]: on });
+            const res = await v1Request({
+                url: '/api/v1/admin/settings',
+                method: 'PATCH',
+                data: { [key]: on },
+            });
             if (res.data?.code !== 200) {
                 setter(prev);
                 message.error(res.data?.message || '保存失败');
@@ -130,7 +134,11 @@ const CommentManage = () => {
         }
         setRiskBusy(true);
         try {
-            const res = await http.post('/api/protected/websetting', payload);
+            const res = await v1Request({
+                url: '/api/v1/admin/settings',
+                method: 'PATCH',
+                data: payload,
+            });
             if (res.data?.code === 200) {
                 message.success('风控阈值已保存，下一条评论 / 留言起生效');
                 dispatch(adminApi.util.invalidateTags(['WebSettings']));

@@ -18,32 +18,21 @@ use sea_orm::{
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, sync::Arc};
 
-pub async fn list_favorites(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-) -> Json<ApiResponse<Vec<FavoriteDto>>> {
-    let uid = match crate::auth_jwt::auth_uid(&state.db, &headers).await {
-        Ok(uid) => uid,
-        Err(e) => return Json(ApiResponse::error(e.message())),
-    };
-    let favs = match user_favorite::Entity::find()
+pub(crate) async fn list_favorites_for(
+    db: &sea_orm::DatabaseConnection,
+    uid: i32,
+) -> Result<Vec<FavoriteDto>, DbErr> {
+    let favs = user_favorite::Entity::find()
         .filter(user_favorite::Column::UserId.eq(uid))
         .order_by_desc(user_favorite::Column::CreatedAt)
         .order_by_desc(user_favorite::Column::Id)
-        .all(&state.db)
-        .await
-    {
-        Ok(v) => v,
-        Err(e) => {
-            tracing::error!("[profile] 收藏列表查询失败 uid={}: {}", uid, e);
-            return Json(ApiResponse::error("查询失败，请稍后再试"));
-        }
-    };
+        .all(db)
+        .await?;
     if favs.is_empty() {
-        return Json(ApiResponse::success(vec![]));
+        return Ok(vec![]);
     }
     let ids: Vec<i32> = favs.iter().map(|f| f.note_id).collect();
-    let notes = match note::Entity::find()
+    let notes = note::Entity::find()
         .select_only()
         .column(note::Column::Id)
         .column(note::Column::Title)
@@ -52,15 +41,8 @@ pub async fn list_favorites(
         .filter(note::Column::Id.is_in(ids))
         .filter(crate::routes::notes::public_condition())
         .into_tuple::<(i32, String, Option<String>, bool)>()
-        .all(&state.db)
-        .await
-    {
-        Ok(rows) => rows,
-        Err(error) => {
-            tracing::error!(%error, uid, "favorite metadata read failed");
-            return Json(ApiResponse::error("收藏文章读取失败，请稍后重试"));
-        }
-    };
+        .all(db)
+        .await?;
     let mut by_id: HashMap<i32, (String, Option<String>, bool)> = notes
         .into_iter()
         .map(|(id, title, status, is_public)| (id, (title, status, is_public)))
@@ -81,7 +63,24 @@ pub async fn list_favorites(
             })
         })
         .collect();
-    Json(ApiResponse::success(dtos))
+    Ok(dtos)
+}
+
+pub async fn list_favorites(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Json<ApiResponse<Vec<FavoriteDto>>> {
+    let uid = match crate::auth_jwt::auth_uid(&state.db, &headers).await {
+        Ok(uid) => uid,
+        Err(e) => return Json(ApiResponse::error(e.message())),
+    };
+    match list_favorites_for(&state.db, uid).await {
+        Ok(dtos) => Json(ApiResponse::success(dtos)),
+        Err(e) => {
+            tracing::error!("[profile] 收藏列表查询失败 uid={}: {}", uid, e);
+            Json(ApiResponse::error("查询失败，请稍后再试"))
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -125,7 +124,7 @@ async fn exists<C: ConnectionTrait>(db: &C, uid: i32, note_id: i32) -> Result<bo
     row.try_get("", "present")
 }
 
-pub(super) async fn state<C: ConnectionTrait>(
+pub(crate) async fn state<C: ConnectionTrait>(
     db: &C,
     uid: i32,
     note_id: i32,

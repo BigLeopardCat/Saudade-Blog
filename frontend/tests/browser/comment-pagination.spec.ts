@@ -18,7 +18,7 @@ const deferred=()=>{
 async function mockComments(page:Page, initial:CommentAdminItem[],
   override?:(input:Read,normal:Reply)=>Promise<Reply>|Reply){
   const state={rows:initial,reads:[] as Read[],writes:[] as {id:number;method:string;body:unknown}[],failWrites:false}
-  await page.route('**/api/protected/websetting',route=>route.fulfill({json:{code:200,data:{}}}))
+  await page.route('**/api/v1/admin/settings',route=>route.fulfill({json:{data:{}}}))
   await page.route('**/api/monitor/log',route=>route.fulfill({json:{code:200}}))
   await page.route('**/api/v1/admin/moderation/actions',async route=>{
     const body=route.request().postDataJSON() as {resource:string;action:'approve'|'reject'|'delete';ids:number[];reason?:string}

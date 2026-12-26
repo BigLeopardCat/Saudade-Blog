@@ -508,7 +508,7 @@ export default function RiverBoard() {
         if (!wishAuthor) {
             try {
                 const token = localStorage.getItem("tokenKey");
-                const res = await fetch(`${runtimeBaseURL}/api/protected/profile`, {
+                const res = await fetch(`${runtimeBaseURL}/api/v1/me/profile`, {
                     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
                 });
                 const j = (await res.json()) as { data?: { nickname?: string } };

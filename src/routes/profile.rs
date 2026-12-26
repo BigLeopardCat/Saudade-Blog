@@ -1,6 +1,6 @@
 use axum::{
     extract::{Query, State},
-    http::HeaderMap,
+    http::{HeaderMap, StatusCode},
     Json,
 };
 
@@ -10,6 +10,7 @@ mod mailbox;
 mod message_reads;
 mod notifications;
 pub use favorites::{add_favorite, favorite_state, list_favorites, remove_favorite};
+pub(crate) use favorites::{list_favorites_for, state as favorite_state_for};
 mod inbox_overview;
 mod unread;
 pub use inbox_overview::get_inbox_overview;
@@ -66,6 +67,128 @@ fn is_duplicate_key(e: &sea_orm::DbErr) -> bool {
         .unwrap_or(false)
 }
 
+pub(crate) async fn load_profile_for(
+    db: &sea_orm::DatabaseConnection,
+    uid: i32,
+) -> Result<super::auth::ProfileDto, (StatusCode, &'static str, String)> {
+    let u = user::Entity::find_by_id(uid)
+        .one(db)
+        .await
+        .map_err(|e| {
+            tracing::error!("[profile] 读取账号失败 uid={}: {}", uid, e);
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "db_error",
+                "读取失败，请稍后再试".to_owned(),
+            )
+        })?
+        .ok_or_else(|| {
+            (
+                StatusCode::NOT_FOUND,
+                "account_not_found",
+                "账号不存在".to_owned(),
+            )
+        })?;
+    let nick = if u.nickname.is_empty() {
+        u.username.clone()
+    } else {
+        u.nickname
+    };
+    let muted = crate::authz::is_muted(u.muted_until, chrono::Local::now().naive_local());
+    let muted_until = if muted {
+        u.muted_until.map(crate::authz::mute_until_text)
+    } else {
+        None
+    };
+    Ok(super::auth::ProfileDto {
+        username: u.username,
+        nickname: nick,
+        nickname_auto_renamed: u.nickname_auto_renamed != 0,
+        avatar: u.avatar,
+        role: u.role,
+        muted,
+        muted_until,
+    })
+}
+
+pub(crate) async fn update_nickname_for(
+    db: &sea_orm::DatabaseConnection,
+    uid: i32,
+    raw_nickname: &str,
+) -> Result<super::auth::ProfileDto, (StatusCode, &'static str, String)> {
+    let nick = raw_nickname.trim();
+    // 按**字符**数而不是字节数限制（中文昵称按字节算会被莫名砍短）
+    if nick.is_empty() || nick.chars().count() > 20 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "invalid_nickname",
+            "昵称长度需在 1-20 个字符之间".to_owned(),
+        ));
+    }
+    let Some(u) = user::Entity::find_by_id(uid).one(db).await.unwrap_or(None) else {
+        return Err((
+            StatusCode::NOT_FOUND,
+            "account_not_found",
+            "账号不存在".to_owned(),
+        ));
+    };
+
+    // 预检排除本人；并发唯一性冲突仍由数据库约束和写入错误处理。
+    if u.nickname != nick {
+        let taken = user::Entity::find()
+            .filter(user::Column::Id.ne(uid))
+            .filter(user::Column::Nickname.eq(nick))
+            .one(db)
+            .await
+            .unwrap_or(None);
+        if taken.is_some() {
+            return Err((
+                StatusCode::CONFLICT,
+                "nickname_taken",
+                NICKNAME_TAKEN.to_owned(),
+            ));
+        }
+    }
+
+    let mut am: user::ActiveModel = u.into();
+    am.nickname = Set(nick.to_string());
+    am.nickname_auto_renamed = Set(0);
+    match am.update(db).await {
+        Ok(u) => {
+            let muted = crate::authz::is_muted(u.muted_until, chrono::Local::now().naive_local());
+            let muted_until = if muted {
+                u.muted_until.map(crate::authz::mute_until_text)
+            } else {
+                None
+            };
+            Ok(super::auth::ProfileDto {
+                username: u.username,
+                nickname: u.nickname,
+                nickname_auto_renamed: u.nickname_auto_renamed != 0,
+                avatar: u.avatar,
+                role: u.role,
+                muted,
+                muted_until,
+            })
+        }
+        Err(e) => {
+            tracing::error!("[profile] 改昵称失败 uid={}: {}", uid, e);
+            if is_duplicate_key(&e) {
+                return Err((
+                    StatusCode::CONFLICT,
+                    "nickname_taken",
+                    NICKNAME_TAKEN.to_owned(),
+                ));
+            }
+            Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "save_failed",
+                "保存失败，请稍后再试".to_owned(),
+            ))
+        }
+    }
+}
+
 pub async fn update_profile(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -75,60 +198,9 @@ pub async fn update_profile(
         Ok(uid) => uid,
         Err(e) => return Json(ApiResponse::error(e.message())),
     };
-    let nick = payload.nickname.trim();
-    // 按**字符**数而不是字节数限制（中文昵称按字节算会被莫名砍短）
-    if nick.is_empty() || nick.chars().count() > 20 {
-        return Json(ApiResponse::error("昵称长度需在 1-20 个字符之间"));
-    }
-    let Some(u) = user::Entity::find_by_id(uid)
-        .one(&state.db)
-        .await
-        .unwrap_or(None)
-    else {
-        return Json(ApiResponse::error("账号不存在"));
-    };
-
-    // 预检排除本人；并发唯一性冲突仍由数据库约束和写入错误处理。
-    if u.nickname != nick {
-        let taken = user::Entity::find()
-            .filter(user::Column::Id.ne(uid))
-            .filter(user::Column::Nickname.eq(nick))
-            .one(&state.db)
-            .await
-            .unwrap_or(None);
-        if taken.is_some() {
-            return Json(ApiResponse::error(NICKNAME_TAKEN));
-        }
-    }
-
-    let mut am: user::ActiveModel = u.into();
-    am.nickname = Set(nick.to_string());
-    am.nickname_auto_renamed = Set(0);
-    match am.update(&state.db).await {
-        Ok(u) => {
-            let muted = crate::authz::is_muted(u.muted_until, chrono::Local::now().naive_local());
-            let muted_until = if muted {
-                u.muted_until.map(crate::authz::mute_until_text)
-            } else {
-                None
-            };
-            Json(ApiResponse::success(super::auth::ProfileDto {
-                username: u.username,
-                nickname: u.nickname,
-                nickname_auto_renamed: u.nickname_auto_renamed != 0,
-                avatar: u.avatar,
-                role: u.role,
-                muted,
-                muted_until,
-            }))
-        }
-        Err(e) => {
-            tracing::error!("[profile] 改昵称失败 uid={}: {}", uid, e);
-            if is_duplicate_key(&e) {
-                return Json(ApiResponse::error(NICKNAME_TAKEN));
-            }
-            Json(ApiResponse::error("保存失败，请稍后再试"))
-        }
+    match update_nickname_for(&state.db, uid, &payload.nickname).await {
+        Ok(dto) => Json(ApiResponse::success(dto)),
+        Err((_, _, msg)) => Json(ApiResponse::error(&msg)),
     }
 }
 
@@ -136,9 +208,9 @@ pub async fn update_profile(
 pub struct ChangePasswordRequest {
     // 走前端 fetch 的驼峰口径（与本仓既有 `noteTitle`/`coverFocusX` 等待收件人一致），
     // 不是 Rust 字段名本身——前端个人中心直接发这两个键名。
-    #[serde(rename = "oldPassword")]
+    #[serde(rename = "oldPassword", alias = "old_password")]
     pub old_password: String,
-    #[serde(rename = "newPassword")]
+    #[serde(rename = "newPassword", alias = "new_password")]
     pub new_password: String,
 }
 
@@ -148,45 +220,58 @@ pub struct PasswordChangedDto {
     pub token: String,
 }
 
-pub async fn change_password(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    Json(payload): Json<ChangePasswordRequest>,
-) -> Json<ApiResponse<PasswordChangedDto>> {
-    let uid = match crate::auth_jwt::auth_uid(&state.db, &headers).await {
-        Ok(uid) => uid,
-        Err(e) => return Json(ApiResponse::error(e.message())),
-    };
-    if let Some(msg) = crate::utils::password_reject(&payload.new_password) {
-        return Json(ApiResponse::error(msg));
+pub(crate) async fn change_password_for(
+    state: &AppState,
+    headers: &HeaderMap,
+    uid: i32,
+    old_password: String,
+    new_password: String,
+) -> Result<PasswordChangedDto, (StatusCode, &'static str, String)> {
+    if let Some(msg) = crate::utils::password_reject(&new_password) {
+        return Err((StatusCode::BAD_REQUEST, "invalid_password", msg.to_owned()));
     }
     let Some(u) = user::Entity::find_by_id(uid)
         .one(&state.db)
         .await
         .unwrap_or(None)
     else {
-        return Json(ApiResponse::error("账号不存在"));
+        return Err((
+            StatusCode::NOT_FOUND,
+            "account_not_found",
+            "账号不存在".to_owned(),
+        ));
     };
     // 旧密码校验按 IP + 账号复用登录限流窗口。
-    let ip = super::auth::get_client_ip(&headers);
+    let ip = super::auth::get_client_ip(headers);
     let uname = u.username.clone();
     if let Err(msg) = state.rate_limiter.admit_auth(&ip, &uname) {
-        return Json(ApiResponse::error(&msg));
+        return Err((StatusCode::TOO_MANY_REQUESTS, "rate_limited", msg));
     }
-    let verified =
-        match verify_password_async(payload.old_password.clone(), u.password.clone()).await {
-            Ok(v) => v,
-            Err(msg) => return Json(ApiResponse::error(msg)),
-        };
+    let verified = verify_password_async(old_password, u.password.clone())
+        .await
+        .map_err(|msg| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "password_verify_failed",
+                msg.to_owned(),
+            )
+        })?;
     if !verified {
-        return Json(ApiResponse::error("原密码不正确"));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "incorrect_password",
+            "原密码不正确".to_owned(),
+        ));
     }
     let new_ver = u.token_version + 1;
     let role = u.role.clone();
-    let password_hash = match hash_password_async(payload.new_password.clone()).await {
-        Ok(v) => v,
-        Err(msg) => return Json(ApiResponse::error(msg)),
-    };
+    let password_hash = hash_password_async(new_password).await.map_err(|msg| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "password_hash_failed",
+            msg.to_owned(),
+        )
+    })?;
     // 与管理员重置/找回并发时，只接受仍是刚校验过的那份凭据。
     let updated = user::Entity::update_many()
         .col_expr(
@@ -205,13 +290,44 @@ pub async fn change_password(
     match updated {
         Ok(result) if result.rows_affected == 1 => {
             let token = crate::auth_jwt::create_token(uid, &role, new_ver);
-            Json(ApiResponse::success(PasswordChangedDto { token }))
+            Ok(PasswordChangedDto { token })
         }
-        Ok(_) => Json(ApiResponse::error("账号凭据已改变，请重新登录后再试")),
+        Ok(_) => Err((
+            StatusCode::CONFLICT,
+            "credentials_changed",
+            "账号凭据已改变，请重新登录后再试".to_owned(),
+        )),
         Err(e) => {
             tracing::error!("[profile] 改密码失败 uid={}: {}", uid, e);
-            Json(ApiResponse::error("修改失败，请稍后再试"))
+            Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "save_failed",
+                "修改失败，请稍后再试".to_owned(),
+            ))
         }
+    }
+}
+
+pub async fn change_password(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(payload): Json<ChangePasswordRequest>,
+) -> Json<ApiResponse<PasswordChangedDto>> {
+    let uid = match crate::auth_jwt::auth_uid(&state.db, &headers).await {
+        Ok(uid) => uid,
+        Err(e) => return Json(ApiResponse::error(e.message())),
+    };
+    match change_password_for(
+        &state,
+        &headers,
+        uid,
+        payload.old_password,
+        payload.new_password,
+    )
+    .await
+    {
+        Ok(dto) => Json(ApiResponse::success(dto)),
+        Err((_, _, msg)) => Json(ApiResponse::error(&msg)),
     }
 }
 
@@ -224,17 +340,11 @@ pub struct AvatarDto {
 /// 头像不进入编辑器图库的 image 表。
 const AVATAR_URL_PREFIX: &str = "/api/protect/download/avatars/";
 
-/// POST /api/protected/profile/avatar：上传裁切后的头像（multipart，单文件）。
-/// 前端按 GitHub 那套走：先选图 → 本地裁成 1:1 → 再上传，这里收到的就是裁好的结果。
-pub async fn upload_avatar(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
+pub(crate) async fn save_uploaded_avatar(
+    db: &sea_orm::DatabaseConnection,
+    uid: i32,
     mut multipart: axum::extract::Multipart,
-) -> Json<ApiResponse<AvatarDto>> {
-    let uid = match crate::auth_jwt::auth_uid(&state.db, &headers).await {
-        Ok(uid) => uid,
-        Err(e) => return Json(ApiResponse::error(e.message())),
-    };
+) -> Result<AvatarDto, (StatusCode, &'static str, String)> {
     static AVATAR_LIMITER: std::sync::OnceLock<crate::rate_limiter::LoginRateLimiter> =
         std::sync::OnceLock::new();
     if AVATAR_LIMITER
@@ -242,45 +352,68 @@ pub async fn upload_avatar(
         .hit("avatar", &uid.to_string())
         .is_err()
     {
-        return Json(ApiResponse::error("头像更换过于频繁，请稍后再试"));
+        return Err((
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate_limited",
+            "头像更换过于频繁，请稍后再试".to_owned(),
+        ));
     }
     let Ok(Some(field)) = multipart.next_field().await else {
-        return Json(ApiResponse::error("没有收到文件"));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "missing_file",
+            "没有收到文件".to_owned(),
+        ));
     };
     let data = match field.bytes().await {
         Ok(b) => b,
         Err(e) => {
             tracing::warn!("[profile] 读上传体失败 uid={}: {}", uid, e);
-            return Json(ApiResponse::error("文件读取失败（可能超过大小上限）"));
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "invalid_upload",
+                "文件读取失败（可能超过大小上限）".to_owned(),
+            ));
         }
     };
     if data.is_empty() {
-        return Json(ApiResponse::error("文件是空的"));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "empty_file",
+            "文件是空的".to_owned(),
+        ));
     }
     if data.len() > AVATAR_MAX_BYTES {
-        return Json(ApiResponse::error("头像不能超过 2MB"));
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "avatar_too_large",
+            "头像不能超过 2MB".to_owned(),
+        ));
     }
     let Some(ext) = sniff_image_ext(&data) else {
-        return Json(ApiResponse::error(&format!(
-            "只支持这些图片格式：{ALLOWED_IMAGE_EXTS_TEXT}"
-        )));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "unsupported_image",
+            format!("只支持这些图片格式：{ALLOWED_IMAGE_EXTS_TEXT}"),
+        ));
     };
-    // 后缀与内容两条都要过。这里的 `ext` 是刚从**字节头**认出来的，所以这一条今天
-    // 恒真 —— 留着是为了让"头像这扇门与图库那把尺子同源"这件事在代码里看得见：
-    // 哪天有人给 sniff 加一种"能认但不在白名单"的格式，这里就是拦它的地方。
     if !crate::utils::image_ext_allowed(ext) {
-        return Json(ApiResponse::error(&format!(
-            "只支持这些图片格式：{ALLOWED_IMAGE_EXTS_TEXT}"
-        )));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "unsupported_image",
+            format!("只支持这些图片格式：{ALLOWED_IMAGE_EXTS_TEXT}"),
+        ));
     }
 
     let dir = upload_dir().join("avatars");
     if let Err(e) = tokio::fs::create_dir_all(&dir).await {
         tracing::error!("[profile] 建头像目录失败 uid={}: {}", uid, e);
-        return Json(ApiResponse::error("服务端存储不可用，请稍后再试"));
+        return Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "storage_unavailable",
+            "服务端存储不可用，请稍后再试".to_owned(),
+        ));
     }
-    // 文件名由服务端拼（uid 来自已验证的账号、后缀为随机 UUID），客户端那串名字一个
-    // 字节都不参与——路径穿越在这里结构上不可能。
     let fname = format!("{}_{}.{}", uid, uuid::Uuid::new_v4().simple(), ext);
     let path = dir.join(&fname);
     let mut f = match tokio::fs::OpenOptions::new()
@@ -292,34 +425,44 @@ pub async fn upload_avatar(
         Ok(f) => f,
         Err(e) => {
             tracing::error!("[profile] 建头像文件失败 uid={}: {}", uid, e);
-            return Json(ApiResponse::error("保存失败，请稍后再试"));
+            return Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "save_failed",
+                "保存失败，请稍后再试".to_owned(),
+            ));
         }
     };
     if f.write_all(&data).await.is_err() || f.flush().await.is_err() {
-        let _ = tokio::fs::remove_file(&path).await; // 半截文件不留在盘上
-        return Json(ApiResponse::error("保存失败，请稍后再试"));
+        let _ = tokio::fs::remove_file(&path).await;
+        return Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "save_failed",
+            "保存失败，请稍后再试".to_owned(),
+        ));
     }
     drop(f);
 
     let url = format!("{}{}", AVATAR_URL_PREFIX, fname);
-    let Some(u) = user::Entity::find_by_id(uid)
-        .one(&state.db)
-        .await
-        .unwrap_or(None)
-    else {
+    let Some(u) = user::Entity::find_by_id(uid).one(db).await.unwrap_or(None) else {
         let _ = tokio::fs::remove_file(&path).await;
-        return Json(ApiResponse::error("账号不存在"));
+        return Err((
+            StatusCode::NOT_FOUND,
+            "account_not_found",
+            "账号不存在".to_owned(),
+        ));
     };
     let old = u.avatar.clone();
     let mut am: user::ActiveModel = u.into();
     am.avatar = Set(Some(url.clone()));
-    if let Err(e) = am.update(&state.db).await {
+    if let Err(e) = am.update(db).await {
         tracing::error!("[profile] 写头像 URL 失败 uid={}: {}", uid, e);
-        let _ = tokio::fs::remove_file(&path).await; // 库没记上就不留孤儿文件
-        return Json(ApiResponse::error("保存失败，请稍后再试"));
+        let _ = tokio::fs::remove_file(&path).await;
+        return Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "save_failed",
+            "保存失败，请稍后再试".to_owned(),
+        ));
     }
-    // 换头像后清掉上一张：**只删本用户的头像文件**（前缀 + uid_ 同时成立才删，
-    // 且必须是纯文件名），避免任何"删了别人文件"的可能。
     if let Some(old_url) = old {
         if let Some(name) = old_url.strip_prefix(AVATAR_URL_PREFIX) {
             if old_url != url && !name.contains('/') && name.starts_with(&format!("{}_", uid)) {
@@ -327,7 +470,24 @@ pub async fn upload_avatar(
             }
         }
     }
-    Json(ApiResponse::success(AvatarDto { avatar: url }))
+    Ok(AvatarDto { avatar: url })
+}
+
+/// POST /api/protected/profile/avatar：上传裁切后的头像（multipart，单文件）。
+/// 前端按 GitHub 那套走：先选图 → 本地裁成 1:1 → 再上传，这里收到的就是裁好的结果。
+pub async fn upload_avatar(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    multipart: axum::extract::Multipart,
+) -> Json<ApiResponse<AvatarDto>> {
+    let uid = match crate::auth_jwt::auth_uid(&state.db, &headers).await {
+        Ok(uid) => uid,
+        Err(e) => return Json(ApiResponse::error(e.message())),
+    };
+    match save_uploaded_avatar(&state.db, uid, multipart).await {
+        Ok(dto) => Json(ApiResponse::success(dto)),
+        Err((_, _, msg)) => Json(ApiResponse::error(&msg)),
+    }
 }
 
 #[derive(Serialize, Default)]

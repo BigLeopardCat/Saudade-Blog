@@ -7,6 +7,7 @@ mod accounts;
 mod announcements;
 mod articles;
 mod moderation;
+mod settings;
 mod taxonomy;
 mod todos;
 
@@ -23,6 +24,7 @@ pub use articles::{
     CreateArticleBody, UpdateArticleBody,
 };
 pub use moderation::{moderation_actions, reply_comment, ModerationActionBody};
+pub use settings::{get_settings, patch_settings};
 pub use taxonomy::{
     create_taxonomy, delete_taxonomy, delete_taxonomy_batch, update_taxonomy, IdCreated,
     TaxonomyBatchDeleteBody, TaxonomyCreateBody, TaxonomyUpdateBody,

@@ -5,7 +5,6 @@ import { Button, Grid, Input, Modal, Pagination, Popconfirm, Switch, Table, Tag,
 import { ReloadOutlined } from "@ant-design/icons";
 import type { ColumnsType } from 'antd/es/table';
 import type { AppDispatch } from "../../../store";
-import http from "../../../apis/axios.tsx";
 import { v1Request } from "../../../apis/v1Adapter";
 import { adminApi, useAdminBoardQuery, useWebSettingsQuery, type BoardAdminItem as BoardItem } from "../../../apis/adminApi";
 import { BOARD_REJECT_PRESETS, REJECT_REASON_MAX, aiTip } from "../ContentManage/shared";
@@ -81,7 +80,11 @@ const BoardManage = () => {
         const prev = key === 'aiReviewEnabled' ? aiOn : manualOn;
         setter(on);
         try {
-            const res = await http.post('/api/protected/websetting', { [key]: on });
+            const res = await v1Request({
+                url: '/api/v1/admin/settings',
+                method: 'PATCH',
+                data: { [key]: on },
+            });
             if (res.data?.code !== 200) {
                 setter(prev);
                 message.error(res.data?.message || '保存失败');

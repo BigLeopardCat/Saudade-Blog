@@ -21,17 +21,20 @@ async function backend(page: Page) {
     settings: {...stored}, usage: {...usage}, settingsReads: 0, usageReads: 0,
     writes: [] as Record<string, unknown>[], saveError: '', saveStatus: 200,
   }
-  await page.route('**/api/protected/websetting', route => {
+  await page.route('**/api/v1/admin/settings', route => {
     if (route.request().method() === 'GET') {
       state.settingsReads += 1
-      return route.fulfill({json: {code: 200, data: state.settings}})
+      return route.fulfill({json: {data: state.settings}})
     }
-    expect(route.request().method()).toBe('POST')
+    expect(route.request().method()).toBe('PATCH')
     const payload = route.request().postDataJSON() as Record<string, unknown>
     state.writes.push(payload)
-    if (state.saveError || state.saveStatus !== 200) return route.fulfill({status: state.saveStatus, json: {code: 500, message: state.saveError}})
+    if (state.saveError || state.saveStatus !== 200) {
+      const status = state.saveStatus !== 200 ? state.saveStatus : 400
+      return route.fulfill({status, json: {error: {code: 'invalid_setting', message: state.saveError}}})
+    }
     Object.assign(state.settings, payload)
-    return route.fulfill({json: {code: 200, data: 'Settings updated'}})
+    return route.fulfill({json: {data: {updated: true}}})
   })
   await page.route('**/api/monitor/log', route => route.fulfill({json: {code: 200}}))
   await page.route('**/api/protect/images/r2', route => {

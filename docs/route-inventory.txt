@@ -1,6 +1,6 @@
 # Saudade-Blog HTTP Route Inventory Snapshot (ADR-0041 Decision 6)
 # Auto-verified by `cargo test --test route_inventory`.
-# Total mounted routes: 275
+# Total mounted routes: 280
 
 /_site/index.html  [src/routes/mod.rs]
 /api/category  [src/routes/mod.rs]
@@ -228,6 +228,7 @@
 /api/v1/admin/quota-requests  [src/routes/v1/mod.rs]
 /api/v1/admin/quota-requests/{id}/review  [src/routes/v1/mod.rs]
 /api/v1/admin/reports  [src/routes/v1/mod.rs]
+/api/v1/admin/settings  [src/routes/v1/mod.rs]
 /api/v1/admin/support/cases  [src/routes/v1/mod.rs]
 /api/v1/admin/support/cases/{id}  [src/routes/v1/mod.rs]
 /api/v1/admin/support/cases/{id}/action  [src/routes/v1/mod.rs]
@@ -256,6 +257,8 @@
 /api/v1/internal/rag/articles  [src/routes/v1/mod.rs]
 /api/v1/internal/runs/{run_id}/settle  [src/routes/v1/mod.rs]
 /api/v1/me/activity  [src/routes/v1/mod.rs]
+/api/v1/me/avatar  [src/routes/v1/mod.rs]
+/api/v1/me/favorites  [src/routes/v1/mod.rs]
 /api/v1/me/favorites/{article_id}  [src/routes/v1/mod.rs]
 /api/v1/me/fishing  [src/routes/v1/mod.rs]
 /api/v1/me/fishing/cast  [src/routes/v1/mod.rs]
@@ -266,6 +269,8 @@
 /api/v1/me/notifications  [src/routes/v1/mod.rs]
 /api/v1/me/notifications/read  [src/routes/v1/mod.rs]
 /api/v1/me/notifications/summary  [src/routes/v1/mod.rs]
+/api/v1/me/password  [src/routes/v1/mod.rs]
+/api/v1/me/profile  [src/routes/v1/mod.rs]
 /api/v1/me/quota  [src/routes/v1/mod.rs]
 /api/v1/me/quota/apply  [src/routes/v1/mod.rs]
 /api/v1/me/support/attachments  [src/routes/v1/mod.rs]

@@ -6,7 +6,7 @@ import React, {useEffect, useState} from "react";
 import { useDispatch } from "react-redux";
 import type { AppDispatch } from "../../../store";
 import { webInfo } from "../../../interface/Setting";
-import http from "../../../apis/axios.tsx";
+import { v1Request } from "../../../apis/v1Adapter";
 import { adminApi, useWebSettingsQuery } from "../../../apis/adminApi";
 import {useLocation, useNavigate} from "react-router-dom";
 import { resetPublicProfileCache } from "../../../store/components/user";
@@ -68,9 +68,9 @@ const UserControl = () => {
 
     const handleSubmit: React.FormEventHandler<HTMLFormElement> | undefined = (e: { preventDefault: () => void; }) => {
         e.preventDefault();
-        http({
-            url: '/api/protected/websetting',
-            method: 'POST',
+        v1Request({
+            url: '/api/v1/admin/settings',
+            method: 'PATCH',
             data: webInfo
         }).then((res) => {
             if(res.status === 200 && res.data?.code === 200){

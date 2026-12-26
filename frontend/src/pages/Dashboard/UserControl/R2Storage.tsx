@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useDispatch } from 'react-redux'
 import { Alert, Button, Input, InputNumber, Progress, Space, Switch, message } from 'antd'
 import type { AppDispatch } from '../../../store'
-import http from '../../../apis/axios.tsx'
+import { v1Request } from '../../../apis/v1Adapter'
 import { getR2Usage } from '../../../apis/ImageMethods.tsx'
 import { galleryApi } from '../../../apis/galleryApi'
 import { adminApi, useWebSettingsQuery } from '../../../apis/adminApi'
@@ -73,12 +73,16 @@ const R2Storage = () => {
         }
         setSaving(true);
         try {
-            const res = await http.post('/api/protected/websetting', {
-                r2ImageEnabled: form.enabled,
-                r2ImageBucket: form.bucket,
-                r2ImagePrefix: form.prefix,
-                r2ImagePublicBase: form.publicBase,
-                r2ImageQuotaGB: form.quotaGB,
+            const res = await v1Request({
+                url: '/api/v1/admin/settings',
+                method: 'PATCH',
+                data: {
+                    r2ImageEnabled: form.enabled,
+                    r2ImageBucket: form.bucket,
+                    r2ImagePrefix: form.prefix,
+                    r2ImagePublicBase: form.publicBase,
+                    r2ImageQuotaGB: form.quotaGB,
+                },
             });
             if (res.data?.code === 200) {
                 message.success('图库存储设置已保存');

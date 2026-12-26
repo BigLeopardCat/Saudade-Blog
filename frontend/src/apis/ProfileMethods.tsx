@@ -32,23 +32,23 @@ export const errMsg = (res: { data?: Envelope<unknown> }, fallback = "操作失�
 // 用户设置
 
 function getProfile() {
-    return http<Envelope<ProfileInfo>>({
-        url: "/api/protected/profile",
+    return v1Request<ProfileInfo>({
+        url: "/api/v1/me/profile",
         method: "GET",
     });
 }
 
 function updateNickname(nickname: string) {
-    return http<Envelope<ProfileInfo>>({
-        url: "/api/protected/profile",
-        method: "PUT",
+    return v1Request<ProfileInfo>({
+        url: "/api/v1/me/profile",
+        method: "PATCH",
         data: { nickname },
     });
 }
 
 function changePassword(oldPassword: string, newPassword: string) {
-    return http<Envelope<{ token: string }>>({
-        url: "/api/protected/profile/password",
+    return v1Request<{ token: string }>({
+        url: "/api/v1/me/password",
         method: "PUT",
         data: { oldPassword, newPassword },
     });
@@ -58,8 +58,8 @@ function changePassword(oldPassword: string, newPassword: string) {
 function uploadAvatar(file: File) {
     const form = new FormData();
     form.append("avatar", file, file.name || "avatar.jpg");
-    return http<Envelope<{ avatar: string }>>({
-        url: "/api/protected/profile/avatar",
+    return v1Request<{ avatar: string }>({
+        url: "/api/v1/me/avatar",
         method: "POST",
         data: form,
         // 2MiB 上限由后端判；15s 默认超时对慢速上传偏紧，这里放宽
@@ -70,17 +70,20 @@ function uploadAvatar(file: File) {
 // 收藏的文章
 
 function getFavorites(signal?: AbortSignal) {
-    return http<Envelope<FavoriteItem[]>>({
-        url: "/api/protected/favorites",
-        method: "GET", signal,
+    return v1Request<FavoriteItem[]>({
+        url: "/api/v1/me/favorites",
+        method: "GET",
+        signal,
     });
 }
 
 export type FavoriteState = { ownerUserId: number; noteId: number; isFavorite: boolean }
 
 function getFavoriteState(noteId: number, signal?: AbortSignal) {
-    return http<Envelope<FavoriteState>>({
-        url: `/api/protected/favorites/${noteId}`, method: "GET", signal,
+    return v1Request<FavoriteState>({
+        url: `/api/v1/me/favorites/${noteId}`,
+        method: "GET",
+        signal,
     });
 }
 

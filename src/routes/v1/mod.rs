@@ -23,7 +23,8 @@ pub mod runs;
 pub mod support;
 
 use axum::{
-    routing::{delete, get, patch, post},
+    extract::DefaultBodyLimit,
+    routing::{delete, get, patch, post, put},
     Router,
 };
 use std::sync::Arc;
@@ -42,6 +43,16 @@ pub fn router() -> Router<Arc<AppState>> {
             get(fishing::public_leaderboard),
         )
         // Authenticated personal endpoints
+        .route(
+            "/api/v1/me/profile",
+            get(me::get_profile).patch(me::update_profile),
+        )
+        .route("/api/v1/me/password", put(me::change_password))
+        .route(
+            "/api/v1/me/avatar",
+            post(me::upload_avatar)
+                .layer(DefaultBodyLimit::max(super::profile::AVATAR_MAX_BYTES * 2)),
+        )
         .route("/api/v1/me/fishing", get(fishing::get_my_fishing))
         .route("/api/v1/me/fishing/cast", post(fishing::start_my_cast))
         .route("/api/v1/me/fishing/reel", post(fishing::settle_my_reel))
@@ -70,9 +81,12 @@ pub fn router() -> Router<Arc<AppState>> {
             "/api/v1/me/support/cases/{id}/action",
             post(support::my_case_action),
         )
+        .route("/api/v1/me/favorites", get(me::list_favorites))
         .route(
             "/api/v1/me/favorites/{article_id}",
-            post(me::add_favorite).delete(me::remove_favorite),
+            get(me::get_favorite_state)
+                .post(me::add_favorite)
+                .delete(me::remove_favorite),
         )
         .route(
             "/api/v1/me/notifications/summary",
@@ -178,6 +192,10 @@ pub fn router() -> Router<Arc<AppState>> {
         .route(
             "/api/v1/admin/accounts/{id}/action",
             post(admin_writes::account_action),
+        )
+        .route(
+            "/api/v1/admin/settings",
+            get(admin_writes::get_settings).patch(admin_writes::patch_settings),
         )
         // Internal RAG incremental export, domain_event outbox feed, & generic message delivery
         .route(

@@ -35,7 +35,7 @@ ok(/pub nickname_auto_renamed: i16,/.test(entityRs),
     'entity 有 nickname_auto_renamed: i16（PG smallint）');
 
 console.log('\nRust 写入侧 —— 唯一性的三条腿：');
-const upBody = profileRs.slice(profileRs.indexOf('pub async fn update_profile'));
+const upBody = profileRs.slice(profileRs.indexOf('pub(crate) async fn update_nickname_for'));
 ok(upBody.includes('const NICKNAME_TAKEN') || profileRs.includes('const NICKNAME_TAKEN'),
     '重复话术是**一个常量**（预检与 1062 兜底回同一句）');
 ok(/Column::Id\.ne\(uid\)[\s\S]{0,200}Column::Nickname\.eq\(nick\)/.test(upBody),

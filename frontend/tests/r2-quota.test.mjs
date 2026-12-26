@@ -128,8 +128,8 @@ console.log('\n⑥ 跨语言守卫：前端的判据/键名/单位必须与 Rust
         '图库页不再出现任何 r2Image* 键（配置的唯一入口是站点设置·图库存储）');
     ok(albums.includes("navigate('/dashboard/usercontrol'") && /tab:\s*'4'/.test(albums),
         '图库页那颗「R2 存储」按钮跳向站点设置的图库存储页签');
-    ok(form.includes("getR2Usage") && form.includes("'/api/protected/websetting'"),
-        '图库存储页签自己读用量（/api/protect/images/r2）与存值（/api/protected/websetting）');
+    ok(form.includes("getR2Usage") && form.includes("'/api/v1/admin/settings'"),
+        '图库存储页签自己读用量（/api/protect/images/r2）与存值（/api/v1/admin/settings）');
 
     const api = readFileSync(path.join(root, 'src/apis/ImageMethods.tsx'), 'utf8');
     ok(mod.includes('"/api/protect/images/r2"') && api.includes("'/api/protect/images/r2'"),

@@ -22,11 +22,13 @@ await esbuild.build({
             build.onLoad({ filter: /.*/, namespace: 'fake' }, () => ({
                 loader: 'js',
                 contents: `
-                    export default function http(cfg) {
+                    function http(cfg) {
                         const ctl = globalThis.__idCtl;
                         ctl.calls.push({ url: cfg.url, method: cfg.method });
                         return ctl.respond(cfg);
                     }
+                    http.request = http;
+                    export default http;
                 `,
             }));
         },
@@ -143,7 +145,7 @@ console.log('\n② 登录后拉一次，拿到的是自己的资料');
     ctl.responder = () => prof(A);
     const release = mod.retainViewer();
     await tick();
-    eq(ctl.calls.length, 1, '挂了消费者就拉一次 /api/protected/profile');
+    eq(ctl.calls.length, 1, '挂了消费者就拉一次 /api/v1/me/profile');
     eq(mod.viewerDebug().profile, { avatar: '/uploads/a.png', nickname: '泠月' }, '头像 = 自己的');
     eq(JSON.parse(store['saudade.lastUser']).username, 'sora',
         '顺手把本机那份刷成最新（三态的第 ② 态靠它）');

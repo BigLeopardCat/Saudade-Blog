@@ -103,11 +103,11 @@ const req = async (cfg: any) => {
     return r.total == null ? env(r.data)
       : { status: 200, data: { code: 200, message: 'ok', data: r.data, total: r.total } };
   }
-  if (url === '/api/protected/websetting') {
+  if (url === '/api/v1/admin/settings') {
     // 人工复核开着：这不是随手挑的取值——"待审行带 AI 判定/AI 说明"这种状态**只在它开着时
     // 才产生**（src/routes/talks.rs:444 的 `let approved = if manual_on { 0 } else { 2 }`），
     // 关着的话整个夹具那些行在库里就不该存在。它只影响几处 tooltip 的措辞（本文件不断言）。
-    return env({ aiReviewEnabled: false, manualReviewEnabled: true });
+    return { status: 200, data: { data: { aiReviewEnabled: false, manualReviewEnabled: true } } };
   }
   // 人工裁决。真后端把 approved==0 翻成写 approved=2（见 src/routes/talks.rs::audit_board），
   // 桩只回成功、不回写——这一页锁的是**请求**那一侧的契约（body 形状见第五节）。
@@ -116,9 +116,11 @@ const req = async (cfg: any) => {
 };
 
 const http = {
+  request: (cfg: any) => req(cfg || {}),
   get: (url: string, cfg?: any) => req({ ...(cfg || {}), url, method: 'GET' }),
   post: (url: string, data?: any, cfg?: any) => req({ ...(cfg || {}), url, data, method: 'POST' }),
   put: (url: string, data?: any, cfg?: any) => req({ ...(cfg || {}), url, data, method: 'PUT' }),
+  patch: (url: string, data?: any, cfg?: any) => req({ ...(cfg || {}), url, data, method: 'PATCH' }),
   delete: (url: string, cfg?: any) => req({ ...(cfg || {}), url, method: 'DELETE' }),
 };
 export default http;
