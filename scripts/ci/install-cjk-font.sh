@@ -6,11 +6,32 @@ work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
 font_name=NotoSansCJKsc-Regular.otf
 font_path="$work_dir/$font_name"
-curl --fail --silent --show-error --location --retry 3 --retry-max-time 180 \
-  --connect-timeout 15 --max-time 90 \
-  https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf \
-  -o "$font_path"
-printf '%s  %s\n' '2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b' "$font_path" | sha256sum --check
+expected_sha='2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b'
+commit_sha='f8d157532fbfaeda587e826d4cd5b21a49186f7c'
+rel_path="Sans/OTF/SimplifiedChinese/$font_name"
+urls=(
+  "https://raw.githubusercontent.com/notofonts/noto-cjk/${commit_sha}/${rel_path}"
+  "https://cdn.jsdelivr.net/gh/notofonts/noto-cjk@${commit_sha}/${rel_path}"
+)
+
+downloaded=0
+for url in "${urls[@]}"; do
+  if curl --fail --silent --show-error --location \
+      --retry 5 --retry-delay 2 --retry-all-errors --retry-max-time 180 \
+      --connect-timeout 15 --max-time 90 \
+      "$url" -o "$font_path"; then
+    downloaded=1
+    break
+  fi
+  echo "CJK font download failed from $url; trying next mirror..." >&2
+done
+
+if [ "$downloaded" -ne 1 ]; then
+  echo "Failed to download pinned CJK font from all mirrors" >&2
+  exit 1
+fi
+
+printf '%s  %s\n' "$expected_sha" "$font_path" | sha256sum --check
 font_dir="${HOME}/.local/share/fonts/saudade-ci"
 mkdir -p "$font_dir"
 install -m 644 "$font_path" "$font_dir/$font_name"
