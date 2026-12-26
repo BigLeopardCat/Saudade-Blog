@@ -96,7 +96,7 @@ describe('GuidedTour manifest, role filtering & spotlight overlay', () => {
 
         // Switch to What's New tab directly inside overlay
         fireEvent.click(screen.getByRole('tab', {name: '最新上线'}));
-        expect(await screen.findByText(/上新①：陪泠月喵钓鱼抢鱼/)).toBeTruthy();
+        expect(await screen.findByText(/上新①：陪泠月喵同心环钓鱼抢鱼/)).toBeTruthy();
 
         // Close with Escape
         fireEvent.keyDown(window, {key: 'Escape'});
@@ -109,7 +109,7 @@ describe('GuidedTour manifest, role filtering & spotlight overlay', () => {
         render(<GuidedTour />);
         window.dispatchEvent(new CustomEvent('saudade-tour-start', {detail: {tourId: 'whats-new-latest'}}));
         expect(await screen.findByRole('dialog', {name: '泠月喵交互式导览'})).toBeTruthy();
-        expect(screen.getByText(/上新①：陪泠月喵钓鱼抢鱼/)).toBeTruthy();
+        expect(screen.getByText(/上新①：陪泠月喵同心环钓鱼抢鱼/)).toBeTruthy();
     });
 
     it('broadcasts header reveal lock, scrolls off-screen targets into view, and tracks moving targets continuously', async () => {
