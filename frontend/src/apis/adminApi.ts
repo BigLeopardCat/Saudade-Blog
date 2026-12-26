@@ -1,5 +1,4 @@
 import { privateApi } from './privateApi';
-import http from './axios';
 import { v1Request } from './v1Adapter';
 import { getTodos } from './DashboardMethods';
 import { getTalkList } from './TalkMethods';
@@ -162,7 +161,9 @@ export const adminApi = privateApi
             adminBoard: builder.query<BoardAdminPage, BoardAdminQuery>({
                 async queryFn({ page, pageSize, asc, catFilter, applied }, { signal }) {
                     try {
-                        const res = await http.get('/api/protect/board', {
+                        const res = await v1Request<BoardAdminItem[]>({
+                            url: '/api/v1/admin/board',
+                            method: 'GET',
                             signal,
                             params: {
                                 page,
@@ -172,7 +173,7 @@ export const adminApi = privateApi
                                 ...(applied.trim() ? { q: applied.trim() } : {}),
                             },
                         });
-                        const rows = Array.isArray(res?.data?.data) ? (res.data.data as BoardAdminItem[]) : [];
+                        const rows = Array.isArray(res?.data?.data) ? res.data.data : [];
                         const total = typeof res?.data?.total === 'number' ? res.data.total : rows.length;
                         return { data: { items: rows, total } };
                     } catch {

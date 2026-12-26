@@ -1,6 +1,6 @@
 # Saudade-Blog HTTP Route Inventory Snapshot (ADR-0041 Decision 6)
 # Auto-verified by `cargo test --test route_inventory`.
-# Total mounted routes: 289
+# Total mounted routes: 298
 
 /_site/index.html  [src/routes/mod.rs]
 /api/category  [src/routes/mod.rs]
@@ -218,12 +218,19 @@
 /api/v1/admin/articles  [src/routes/v1/mod.rs]
 /api/v1/admin/articles/actions  [src/routes/v1/mod.rs]
 /api/v1/admin/articles/{id}  [src/routes/v1/mod.rs]
+/api/v1/admin/board  [src/routes/v1/mod.rs]
+/api/v1/admin/comments  [src/routes/v1/mod.rs]
 /api/v1/admin/comments/{id}/reply  [src/routes/v1/mod.rs]
 /api/v1/admin/diagnostics  [src/routes/v1/mod.rs]
 /api/v1/admin/gallery  [src/routes/v1/mod.rs]
 /api/v1/admin/gallery/actions  [src/routes/v1/mod.rs]
 /api/v1/admin/moderation  [src/routes/v1/mod.rs]
 /api/v1/admin/moderation/actions  [src/routes/v1/mod.rs]
+/api/v1/admin/notes  [src/routes/v1/mod.rs]
+/api/v1/admin/notes/count  [src/routes/v1/mod.rs]
+/api/v1/admin/notes/drafts/autosave  [src/routes/v1/mod.rs]
+/api/v1/admin/notes/{id}  [src/routes/v1/mod.rs]
+/api/v1/admin/notes/{id}/editor  [src/routes/v1/mod.rs]
 /api/v1/admin/overview  [src/routes/v1/mod.rs]
 /api/v1/admin/quota-requests  [src/routes/v1/mod.rs]
 /api/v1/admin/quota-requests/{id}/review  [src/routes/v1/mod.rs]
@@ -262,6 +269,8 @@
 /api/v1/internal/runs/{run_id}/settle  [src/routes/v1/mod.rs]
 /api/v1/me/activity  [src/routes/v1/mod.rs]
 /api/v1/me/avatar  [src/routes/v1/mod.rs]
+/api/v1/me/board  [src/routes/v1/mod.rs]
+/api/v1/me/board/{id}  [src/routes/v1/mod.rs]
 /api/v1/me/favorites  [src/routes/v1/mod.rs]
 /api/v1/me/favorites/{article_id}  [src/routes/v1/mod.rs]
 /api/v1/me/fishing  [src/routes/v1/mod.rs]

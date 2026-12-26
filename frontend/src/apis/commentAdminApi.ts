@@ -1,7 +1,5 @@
-import type {AxiosResponse} from 'axios'
 import {currentPrivateOwner, privateApi} from './privateApi'
 import {getLiveAuthToken} from '../utils/useAuthToken'
-import http from './axios'
 import {v1Request, type V1Response} from './v1Adapter'
 
 export interface CommentAdminItem {
@@ -18,7 +16,7 @@ export const COMMENT_PAGE_SIZE = 10
 interface CommentPage {items: CommentAdminItem[]; total: number}
 interface Envelope<T> {code: number; message?: string; data: T; total?: number}
 
-async function owned<T>(owner: number, read: () => Promise<AxiosResponse<Envelope<T>> | V1Response<T>>): Promise<Envelope<T>> {
+async function owned<T>(owner: number, read: () => Promise<V1Response<T>>): Promise<Envelope<T>> {
     const token = getLiveAuthToken()
     if (!token || currentPrivateOwner() !== owner) throw new Error('登录状态已变化')
     const response = await read()
@@ -35,8 +33,11 @@ export const commentAdminApi = privateApi.enhanceEndpoints({addTagTypes: ['Comme
         adminComments: build.query<CommentPage, CommentPageArgs>({
             async queryFn({ownerUserId, page, status, query, sort}, {signal}) {
                 try {
-                    const body = await owned<CommentAdminItem[]>(ownerUserId, () => http.get('/api/protect/comments', {
-                        signal, params: {
+                    const body = await owned<CommentAdminItem[]>(ownerUserId, () => v1Request<CommentAdminItem[]>({
+                        url: '/api/v1/admin/comments',
+                        method: 'GET',
+                        signal,
+                        params: {
                             page, page_size: COMMENT_PAGE_SIZE, q: query || undefined, sort,
                             status: status === 'all' || status === 'deleted' ? undefined : status,
                             deleted: status === 'all' ? undefined : status === 'deleted',

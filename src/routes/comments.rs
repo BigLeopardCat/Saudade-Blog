@@ -19,7 +19,7 @@ const MAX_COMMENT_CHARS: usize = 300;
 mod admin;
 #[cfg(test)]
 pub(super) use admin::comment_admin_filter;
-pub use admin::list_comments_admin;
+pub use admin::{list_comments_admin, CommentAdminQuery};
 
 /// 公开可见性与文章列表保持一致。
 pub(super) async fn note_visible(db: &sea_orm::DatabaseConnection, note_id: i32) -> bool {

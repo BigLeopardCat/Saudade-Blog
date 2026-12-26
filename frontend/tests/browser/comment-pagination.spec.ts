@@ -31,7 +31,7 @@ async function mockComments(page:Page, initial:CommentAdminItem[],
       ?{...row,isDeleted:1}:{...row,approved:body.action==='approve'?1:2,rejectReason:body.reason||null})
     await route.fulfill({status:200,json:{data:{affected:body.ids.length}}})
   })
-  await page.route('**/api/protect/comments**',async route=>{
+  await page.route('**/api/v1/admin/comments**',async route=>{
     const request=route.request(),url=new URL(request.url())
     if(request.method()!=='GET'){
       const id=Number(url.pathname.split('/')[4])

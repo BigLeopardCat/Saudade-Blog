@@ -89,7 +89,7 @@ const req = async (cfg: any) => {
   calls.push({ url, method, data: wire(cfg.data), params: wire(cfg.params) });
   await delay(20);
   // 列表：回**假后端那一份**（页数/条数/各行字段都从它派生，断言才是数据驱动的）
-  if (url === '/api/protect/board') {
+  if (url === '/api/v1/admin/board') {
     // 第八节用：把**这一次**响应扣在手里，好让"请求在途"那一段足够长、断言落得进去
     // （`delay(20)` 那 20ms 靠 evaluate 的往返去撞，是在赌时序）。扣一次就自动清掉。
     const h = (window as any).__holdNext;
@@ -361,7 +361,7 @@ def get_urls(pg):
 
 def board_gets(pg):
     """本页发出的 `GET /api/protect/board` 次数（第八节的唯一判据）。"""
-    return get_urls(pg).count("/api/protect/board")
+    return get_urls(pg).count("/api/v1/admin/board")
 
 
 def board_params(pg):
@@ -372,7 +372,7 @@ def board_params(pg):
       · 只看界面——桩自己会把过滤做掉，"页面把整库拉回来在前端 filter"也照样剩 7 行；
       · 只看参数——条件发出去了，但表格还画着上一份（`dataSource` 没跟着换）也照样绿。"""
     return pg.evaluate("""() => window.__calls.filter((c) =>
-        c.method === 'GET' && c.url === '/api/protect/board').map((c) => c.params || {})""")
+        c.method === 'GET' && c.url === '/api/v1/admin/board').map((c) => c.params || {})""")
 
 
 def click_page(pg, n):
@@ -476,7 +476,7 @@ with sync_playwright() as p:
     check("每行的留言正文就是假后端那一份（不是空壳/写死的行）",
           sorted(r["content"] for r in g["rowInfo"]) == sorted(CONTENTS),
           str(sorted(r["content"] for r in g["rowInfo"])))
-    check("列表只发了一次 GET /api/protect/board", get_urls(pg).count("/api/protect/board") == 1,
+    check("列表只发了一次 GET /api/v1/admin/board", get_urls(pg).count("/api/v1/admin/board") == 1,
           str(get_urls(pg)))
     check("每行的操作区都有「删除」入口", all(r["del_"] == 1 for r in g["rowInfo"]),
           str([r["content"] for r in g["rowInfo"] if r["del_"] != 1]))
@@ -725,7 +725,7 @@ with sync_playwright() as p:
           g1 and g1["reason"] is not None and MY_REASON in g1["reason"] and not g1["reasonNone"],
           str(g1 and (g1["reason"], g1["reasonNone"])))
     check("  全程没有为了追上后端而重拉列表（GET 列表仍只有最初那一次）",
-          get_urls(pg).count("/api/protect/board") == 1, str(get_urls(pg)))
+          get_urls(pg).count("/api/v1/admin/board") == 1, str(get_urls(pg)))
     check("第七节①无页面异常", not pg.errs, "; ".join(pg.errs[:3]))
     pg.close()
 

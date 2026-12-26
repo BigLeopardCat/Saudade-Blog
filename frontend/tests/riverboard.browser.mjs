@@ -23,7 +23,7 @@ try {
    if(r.method()==='POST') {posts.push(r.postDataJSON());data='Pending';if(failPost){code=500;data=null;}}
    else {data=emptyBoard?[]:rows;if(failBoard){code=500;data=null;}}
   } else if(path==='/api/v1/me/profile') data={nickname:'渡河人'};
-  else if(path==='/api/protect/board/mine') data=rows.slice(0,2).map(x=>({...x,mine:true}));
+  else if(path==='/api/v1/me/board') data=rows.slice(0,2).map(x=>({...x,mine:true}));
   await route.fulfill({json:{code,data,message:code===200?'ok':'injected failure'}});
  };
  await page.route('**/api/**',routeAPI);

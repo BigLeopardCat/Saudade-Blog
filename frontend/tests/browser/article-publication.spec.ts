@@ -10,23 +10,23 @@ for (const pendingSave of [false,true]) {
     const saveGate = new Promise<void>(resolve => {releaseSave=resolve})
     const publications: Record<string, unknown>[]=[]
     const saves: Record<string, unknown>[]=[]
-    await page.route('**/api/protected/draft/editor/7', route => route.fulfill({json:{code:200,data:{version,
+    await page.route('**/api/v1/admin/notes/7/editor', route => route.fulfill({json:{data:{version,
       note:{id:7,noteTitle:'原标题',noteContent:'原始正文',description:'原摘要',noteCategory:1,
         noteTags:'',status:'private',isTop:0,cover:''},draft:null}}}))
     await page.route('**/api/public/tags*', route=>route.fulfill({json:{code:200,data:[]}}))
-    await page.route('**/api/protected/draft/autosave', async route => {
+    await page.route('**/api/v1/admin/notes/drafts/autosave', async route => {
       const body=route.request().postDataJSON()
       saves.push(body)
       expect(body.expectedVersion).toBe(version)
       if (pendingSave) await saveGate
       version='v2'
-      await route.fulfill({json:{code:200,data:{id:7,draftId:70,isRevision:true,version,updateTime:'2026-11-04 12:00:00'}}})
+      await route.fulfill({json:{data:{id:7,draftId:70,isRevision:true,version,updateTime:'2026-11-04 12:00:00'}}})
     })
-    await page.route('**/api/protected/notes/7', async route => {
+    await page.route('**/api/v1/admin/notes/7', async route => {
       const body=route.request().postDataJSON()
       expect(body.expectedVersion).toBe(version)
       publications.push(body)
-      await route.fulfill({json:{code:200,data:'saved'}})
+      await route.fulfill({json:{data:'saved'}})
     })
     await page.route('**/api/protected/notes/list', route=>route.fulfill({json:{code:200,data:[]}}))
     await page.goto(sandboxURL)
@@ -78,14 +78,14 @@ for (const pendingSave of [false,true]) {
 for (const viewport of [{width:1280,height:720}, {width:390,height:660}]) {
   test(`editor fits available space and title is required, summary optional ${viewport.width}`, async ({page,sandboxURL}) => {
     await page.setViewportSize(viewport)
-    await page.route('**/api/protected/draft/editor/7', route => route.fulfill({json:{code:200,data:{version:'v1',
+    await page.route('**/api/v1/admin/notes/7/editor', route => route.fulfill({json:{data:{version:'v1',
       note:{id:7,noteTitle:'原标题',noteContent:'正文',description:'',noteCategory:1,noteTags:'',status:'private',isTop:0,cover:''},draft:null}}}))
     await page.route('**/api/public/tags*',route=>route.fulfill({json:{code:200,data:[]}}))
-    await page.route('**/api/protected/draft/autosave',route=>route.fulfill({json:{code:200,data:{id:7,version:'v1'}}}))
+    await page.route('**/api/v1/admin/notes/drafts/autosave',route=>route.fulfill({json:{data:{id:7,version:'v1'}}}))
     const publications: Record<string,unknown>[]=[]
-    await page.route('**/api/protected/notes/7',route=>{
+    await page.route('**/api/v1/admin/notes/7',route=>{
       publications.push(route.request().postDataJSON())
-      return route.fulfill({json:{code:200,data:'saved'}})
+      return route.fulfill({json:{data:'saved'}})
     })
     await page.route('**/api/protected/notes/list',route=>route.fulfill({json:{code:200,data:[]}}))
     await page.goto(sandboxURL)
@@ -112,16 +112,16 @@ test('the cover picker reads gallery metadata and autosaves the immutable stored
   const url='/api/protect/download/c0465315155f4e638361f7b512e06255.png'
   const saves:Record<string,unknown>[]=[]
   let version='v1'
-  await page.route('**/api/protected/draft/editor/7',route=>route.fulfill({json:{code:200,data:{version,
+  await page.route('**/api/v1/admin/notes/7/editor',route=>route.fulfill({json:{data:{version,
     note:{id:7,noteTitle:'原标题',noteContent:'原始正文',description:'原摘要',noteCategory:1,
       noteTags:'',status:'private',isTop:0,cover:''},draft:null}}}))
   await page.route('**/api/public/tags*',route=>route.fulfill({json:{code:200,data:[]}}))
-  await page.route('**/api/protected/draft/autosave',route=>{
+  await page.route('**/api/v1/admin/notes/drafts/autosave',route=>{
     const body=route.request().postDataJSON()
     saves.push(body)
     expect(body.expectedVersion).toBe(version)
     version='v'+(saves.length+1)
-    return route.fulfill({json:{code:200,data:{id:7,draftId:70,isRevision:true,version,updateTime:'2026-11-04 12:00:00'}}})
+    return route.fulfill({json:{data:{id:7,draftId:70,isRevision:true,version,updateTime:'2026-11-04 12:00:00'}}})
   })
   await page.route('**/api/protect/gallery/images**',route=>route.fulfill({json:{code:200,data:{items:[{
     imageKey:31,imageUrl:url,displayName:'清晨原图.png',description:'清晨封面',folderId:0,isFavorite:false,version:'a'.repeat(64),

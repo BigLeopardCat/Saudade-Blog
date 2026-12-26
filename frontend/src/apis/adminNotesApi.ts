@@ -1,5 +1,5 @@
 import {privateApi} from './privateApi'
-import http from './axios'
+import {v1Request} from './v1Adapter'
 import {normalizeNoteRows} from '../utils/noteRows'
 import type {NoteType} from '../interface/NoteType'
 
@@ -15,7 +15,12 @@ export const adminNotesApi=privateApi.enhanceEndpoints({addTagTypes:['AdminNotes
     adminNotes:builder.query<AdminNotePage,AdminNoteQuery>({
       async queryFn(query,{signal}){
         try{
-          const response=await http({url:'/api/protected/notes',params:query,signal})
+          const response=await v1Request<AdminNotePage>({
+            url:'/api/v1/admin/notes',
+            method:'GET',
+            params:query as unknown as Record<string, unknown>,
+            signal,
+          })
           const page=response.data?.data
           if(response.status!==200||response.data?.code!==200||!page||!Array.isArray(page.items)
             ||!Number.isSafeInteger(page.total)||page.total<0||!Number.isSafeInteger(page.page)||page.page<1
@@ -30,7 +35,7 @@ export const adminNotesApi=privateApi.enhanceEndpoints({addTagTypes:['AdminNotes
     adminNoteCount:builder.query<number,void>({
       async queryFn(_,{signal}){
         try{
-          const response=await http({url:'/api/protected/notes/count',signal})
+          const response=await v1Request<number>({url:'/api/v1/admin/notes/count',method:'GET',signal})
           const total=response.data?.data
           if(response.status!==200||response.data?.code!==200||!Number.isSafeInteger(total)||total<0)
             throw new Error('Invalid article count')

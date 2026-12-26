@@ -307,36 +307,40 @@ pub struct EditorNoteDto {
 }
 
 /// Administrator editor snapshot, including unpublished drafts and its concurrency version.
+pub(crate) async fn load_note_for_edit(
+    db: &sea_orm::DatabaseConnection,
+    id: i32,
+) -> Result<EditorNoteDto, sea_orm::DbErr> {
+    let txn = db.begin().await?;
+    let (root, draft) = locked_document(&txn, id).await?;
+    let version = document_version(&txn, &root, draft.as_ref()).await?;
+    let mut rows = Vec::new();
+    for row in std::iter::once(root).chain(draft) {
+        let cat = if let Some(cid) = row.category_id {
+            category::Entity::find_by_id(cid)
+                .one(&txn)
+                .await?
+                .map(|c| (c.id, c.name))
+        } else {
+            None
+        };
+        rows.push(map_note(row, cat));
+    }
+    note_tags::attach_tags(&txn, &mut rows).await;
+    txn.commit().await?;
+    let mut rows = rows.into_iter();
+    Ok(EditorNoteDto {
+        version,
+        note: rows.next().expect("document root"),
+        draft: rows.next(),
+    })
+}
+
 pub async fn get_note_for_edit(
     State(state): State<Arc<AppState>>,
     Path(id): Path<i32>,
 ) -> Response {
-    let result = async {
-        let txn = state.db.begin().await?;
-        let (root, draft) = locked_document(&txn, id).await?;
-        let version = document_version(&txn, &root, draft.as_ref()).await?;
-        let mut rows = Vec::new();
-        for row in std::iter::once(root).chain(draft) {
-            let cat = if let Some(cid) = row.category_id {
-                category::Entity::find_by_id(cid)
-                    .one(&txn)
-                    .await?
-                    .map(|c| (c.id, c.name))
-            } else {
-                None
-            };
-            rows.push(map_note(row, cat));
-        }
-        note_tags::attach_tags(&txn, &mut rows).await;
-        txn.commit().await?;
-        let mut rows = rows.into_iter();
-        Ok::<_, sea_orm::DbErr>(EditorNoteDto {
-            version,
-            note: rows.next().expect("document root"),
-            draft: rows.next(),
-        })
-    }
-    .await;
+    let result = load_note_for_edit(&state.db, id).await;
     match result {
         Ok(dto) => (StatusCode::OK, Json(ApiResponse::success(dto))).into_response(),
         Err(sea_orm::DbErr::RecordNotFound(_)) => (

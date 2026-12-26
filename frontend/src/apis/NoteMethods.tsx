@@ -1,3 +1,4 @@
+import type { NoteType } from "../interface/NoteType";
 import http from "./axios.tsx";
 import {v1Request} from "./v1Adapter";
 import React from "react";
@@ -93,9 +94,9 @@ function delAllNotes(selectedRowKeys: React.Key[]){
 }
 
 function updateNoteStatus(data: status,isEdit:string){
-    return http({
-        url: `/api/protected/notes/${isEdit}`,
-        method: 'POST',
+    return v1Request({
+        url: `/api/v1/admin/notes/${isEdit}`,
+        method: 'PUT',
         data: data
     })
 }
@@ -109,16 +110,16 @@ function getNoteById(id: string, signal?: AbortSignal){
 }
 
 function updateNote(id:string,update: updateNote){
-    return http({
-        url: `/api/protected/notes/${id}`,
-        method: 'POST',
+    return v1Request({
+        url: `/api/v1/admin/notes/${id}`,
+        method: 'PUT',
         data: update
     })
 }
 
 function createNote(data: newNote){
-    return http({
-        url: '/api/protected/notes',
+    return v1Request({
+        url: '/api/v1/admin/notes',
         method: 'POST',
         data: data
     })
@@ -162,16 +163,41 @@ function getAllNotes(){
         method: 'GET',
     })
 }
+export interface AutosaveDraftResult {
+    id: number;
+    draftId?: number;
+    isRevision?: boolean;
+    version: string;
+    updateTime?: string;
+}
+
+export type EditorNoteRow = Omit<Partial<NoteType>, 'noteTags'> & {
+    id?: number;
+    noteTitle: string;
+    noteContent: string;
+    noteTags?: string;
+    views?: number;
+    likes?: number;
+    favorites?: number;
+    comments?: number;
+};
+
+export interface EditorNotePayload {
+    version: string;
+    note: EditorNoteRow;
+    draft: EditorNoteRow | null;
+}
+
 function autosaveDraft(data: AutosaveDraftPayload){
-    return http({
-        url: '/api/protected/draft/autosave',
+    return v1Request<AutosaveDraftResult>({
+        url: '/api/v1/admin/notes/drafts/autosave',
         method: 'POST',
         data: data
     })
 }
 function getNoteForEdit(id: string){
-    return http({
-        url: `/api/protected/draft/editor/${id}`,
+    return v1Request<EditorNotePayload>({
+        url: `/api/v1/admin/notes/${id}/editor`,
         method: 'GET'
     })
 }

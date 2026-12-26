@@ -4,12 +4,16 @@ import type { Envelope } from './ProfileMethods.tsx';
 
 export interface V1Response<T> {
     status: number;
-    data: Envelope<T>;
+    data: Envelope<T> & { total?: number };
 }
 
 interface V1RawBody<T> {
     code?: number;
     data?: T;
+    total?: number;
+    meta?: {
+        total?: number;
+    };
     error?: {
         code?: string;
         message?: string;
@@ -74,12 +78,18 @@ export async function v1Request<TRaw, TOut = TRaw>(
     ) {
         const raw = body?.data as TRaw;
         const mapped = opts.map ? opts.map(raw) : (raw as unknown as TOut);
+        const total = typeof body?.meta?.total === 'number'
+            ? body.meta.total
+            : typeof body?.total === 'number'
+                ? body.total
+                : undefined;
         return {
             status: 200,
             data: {
                 code: 200,
                 message: '',
                 data: mapped,
+                ...(total !== undefined ? { total } : {}),
             },
         };
     }

@@ -10,7 +10,7 @@ const deferred=()=>{let release!:()=>void;const ready=new Promise<void>(resolve=
 async function mock(page:Page,handle:(route:Route,url:URL)=>Promise<void>){
   const calls:URL[]=[]
   await page.route('**/api/**',route=>route.fulfill({json:{code:200,data:[]}}))
-  await page.route('**/api/protected/notes?**',async route=>{
+  await page.route('**/api/v1/admin/notes?**',async route=>{
     const url=new URL(route.request().url());calls.push(url);await handle(route,url)
   })
   return calls

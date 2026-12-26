@@ -12,7 +12,7 @@ const routes = read('src/routes/mod.rs');
 const settings = read('src/routes/web_info.rs');
 const shared = read('frontend/src/pages/Dashboard/ContentManage/shared.tsx');
 const source = comp + api;
-assert.ok(api.includes("http.get('/api/protect/comments',"));
+assert.ok(api.includes("url: '/api/v1/admin/comments',"));
 assert.ok(api.includes("url: '/api/v1/admin/moderation/actions'"));
 assert.ok(api.includes("resource: 'comment'"));
 assert.ok(api.includes("action: 'delete'"));

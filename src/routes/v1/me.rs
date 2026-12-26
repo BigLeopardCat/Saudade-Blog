@@ -1176,6 +1176,32 @@ pub async fn list_my_talks(State(state): State<Arc<AppState>>, headers: HeaderMa
     )
 }
 
+/// `GET /api/v1/me/board`
+pub async fn list_my_boards(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+    if let Err(resp) = require_user(&state.db, &headers).await {
+        return *resp;
+    }
+    let resp = crate::routes::talks::list_my_boards(State(state), headers).await;
+    envelope::from_legacy(
+        resp,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "my_board_query_failed",
+    )
+}
+
+/// `DELETE /api/v1/me/board/{id}`
+pub async fn delete_my_board(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    path: Path<i32>,
+) -> Response {
+    if let Err(resp) = require_user(&state.db, &headers).await {
+        return *resp;
+    }
+    let resp = crate::routes::talks::delete_my_board(State(state), headers, path).await;
+    envelope::from_legacy(resp, StatusCode::BAD_REQUEST, "my_board_delete_failed")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

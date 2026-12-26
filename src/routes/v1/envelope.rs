@@ -91,6 +91,42 @@ pub fn from_legacy<T: Serialize>(
     if resp.code == 200 {
         ok(resp.data)
     } else {
-        err(err_status, err_code, resp.message)
+        let status = match resp.code {
+            400 => StatusCode::BAD_REQUEST,
+            403 => StatusCode::FORBIDDEN,
+            404 => StatusCode::NOT_FOUND,
+            409 => StatusCode::CONFLICT,
+            429 => StatusCode::TOO_MANY_REQUESTS,
+            _ => err_status,
+        };
+        let code = match resp.code {
+            404 => "not_found",
+            409 => "conflict",
+            429 => "rate_limited",
+            _ => err_code,
+        };
+        err(status, code, resp.message)
+    }
+}
+
+pub fn from_legacy_page<T: Serialize>(
+    Json(resp): Json<crate::utils::ApiResponsePage<T>>,
+    err_status: StatusCode,
+    err_code: &'static str,
+) -> Response {
+    if resp.base.code == 200 {
+        (
+            StatusCode::OK,
+            Json(V1Success {
+                data: resp.base.data,
+                meta: resp.total.map(|total| V1Meta {
+                    total: Some(total),
+                    ..Default::default()
+                }),
+            }),
+        )
+            .into_response()
+    } else {
+        err(err_status, err_code, resp.base.message)
     }
 }

@@ -526,7 +526,7 @@ export default function RiverBoard() {
         const token = localStorage.getItem("tokenKey");
         if (!token) return null;
         try {
-            const res = await fetch(`${runtimeBaseURL}/api/protect/board/mine`, {
+            const res = await fetch(`${runtimeBaseURL}/api/v1/me/board`, {
                 headers: { Authorization: `Bearer ${token}` },
             });
             const j = (await res.json()) as { data?: unknown };
@@ -629,12 +629,14 @@ export default function RiverBoard() {
         setReclaimErr("");
         try {
             const token = localStorage.getItem("tokenKey");
-            const res = await fetch(`${runtimeBaseURL}/api/protect/board/mine/${tk}`, {
+            const res = await fetch(`${runtimeBaseURL}/api/v1/me/board/${tk}`, {
                 method: "DELETE",
                 headers: token ? { Authorization: `Bearer ${token}` } : undefined,
             });
-            const j = (await res.json()) as { code?: number; message?: string };
-            if (!res.ok || j?.code !== 200) throw new Error(j?.message || "收回失败");
+            const j = (await res.json()) as { code?: number; message?: string; error?: { message?: string } };
+            if (!res.ok || (j?.code !== undefined && j.code !== 200) || j?.error) {
+                throw new Error(j?.error?.message || j?.message || "收回失败");
+            }
             setAlbumItems((prev) => prev.filter((x) => x.id !== tk));
             setAlbumMine((prev) => prev.filter((x) => x.id !== tk));
             if (allTalksRef.current.length) {

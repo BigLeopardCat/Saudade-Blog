@@ -5,6 +5,7 @@
 #![allow(clippy::result_large_err)]
 
 pub mod admin_gallery;
+pub mod admin_notes;
 pub mod admin_reads;
 pub mod admin_stats;
 pub mod admin_talks;
@@ -117,6 +118,8 @@ pub fn router() -> Router<Arc<AppState>> {
         )
         .route("/api/v1/me/messages/drafts/{id}", delete(me::delete_draft))
         .route("/api/v1/me/talks", get(me::list_my_talks))
+        .route("/api/v1/me/board", get(me::list_my_boards))
+        .route("/api/v1/me/board/{id}", delete(me::delete_my_board))
         // Admin aggregated reads
         .route("/api/v1/admin/overview", get(admin_reads::overview))
         .route("/api/v1/admin/diagnostics", get(admin_reads::diagnostics))
@@ -128,6 +131,25 @@ pub fn router() -> Router<Arc<AppState>> {
         .route(
             "/api/v1/admin/articles/{id}",
             get(admin_reads::get_article).patch(admin_writes::update_article),
+        )
+        .route("/api/v1/admin/board", get(admin_notes::list_board_admin))
+        .route(
+            "/api/v1/admin/comments",
+            get(admin_notes::list_comments_admin),
+        )
+        .route(
+            "/api/v1/admin/notes",
+            get(admin_notes::list_notes).post(admin_notes::create_note),
+        )
+        .route("/api/v1/admin/notes/count", get(admin_notes::count_notes))
+        .route(
+            "/api/v1/admin/notes/drafts/autosave",
+            post(admin_notes::autosave_note),
+        )
+        .route("/api/v1/admin/notes/{id}", put(admin_notes::update_note))
+        .route(
+            "/api/v1/admin/notes/{id}/editor",
+            get(admin_notes::get_note_for_edit),
         )
         .route(
             "/api/v1/admin/moderation",
