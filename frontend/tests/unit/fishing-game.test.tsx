@@ -15,6 +15,15 @@ import {
     saveGuestFishingState,
     settleLocalCatch,
 } from '../../src/components/Live2dAgent/FishingGame/catalog';
+import {
+    DREDGE_MISS_COOLDOWN_MS,
+    DREDGE_MISS_PENALTY_MS,
+    DREDGE_PERFECT_BONUS_MS,
+    advanceDredgeWheel,
+    createDredgeWheel,
+    evaluateDredgeTap,
+    normalizeDeg,
+} from '../../src/components/Live2dAgent/FishingGame/dredgeRing';
 
 describe('FishingGame v2 catalog, 10% miss & crab revenge mechanics', () => {
     beforeEach(() => {
@@ -90,6 +99,50 @@ describe('FishingGame v2 catalog, 10% miss & crab revenge mechanics', () => {
     it('falls back cleanly when localStorage has invalid data', () => {
         localStorage.setItem(FISHING_DEX_STORAGE_KEY, '{broken');
         expect(loadGuestFishingState()).toEqual(emptyFishingState());
+    });
+
+    it('runs Dredge concentric-ring progression from outer ring inward with perfect bonus and miss cooldown', () => {
+        const wheel = createDredgeWheel(['up', 'right', 'down'], 7800);
+        expect(wheel.rings).toHaveLength(3);
+        expect(wheel.activeRing).toBe(0);
+        expect(wheel.rings[0].radiusRatio).toBeGreaterThan(wheel.rings[1].radiusRatio);
+        expect(wheel.rings[1].radiusRatio).toBeGreaterThan(wheel.rings[2].radiusRatio);
+
+        // Pointer sweeps smoothly when advanced
+        advanceDredgeWheel(wheel, 0.5);
+        expect(wheel.pointerDeg).toBeGreaterThan(0);
+
+        // Miss outside segments imposes penalty and cooldown
+        wheel.pointerDeg = normalizeDeg(wheel.rings[0].segments[0].startDeg - 25);
+        const miss = evaluateDredgeTap(wheel, 1000);
+        expect(miss).toEqual({kind: 'miss', penaltyMs: DREDGE_MISS_PENALTY_MS});
+        expect(wheel.activeRing).toBe(0);
+        expect(evaluateDredgeTap(wheel, 1000 + DREDGE_MISS_COOLDOWN_MS - 10)).toEqual({kind: 'ignored'});
+
+        // Hit golden center on ring 0 -> advances inward to ring 1 with time bonus
+        const seg0 = wheel.rings[0].segments[0];
+        wheel.pointerDeg = normalizeDeg(seg0.goldStartDeg + seg0.goldSpanDeg * 0.5);
+        const perfect = evaluateDredgeTap(wheel, 1500);
+        expect(perfect).toEqual({
+            kind: 'perfect',
+            completed: false,
+            nextRing: 1,
+            bonusMs: DREDGE_PERFECT_BONUS_MS,
+        });
+        expect(wheel.rings[0].cleared).toBe(true);
+        expect(wheel.activeRing).toBe(1);
+
+        // Hit green edge on ring 1 -> advances to ring 2
+        const seg1 = wheel.rings[1].segments[0];
+        wheel.pointerDeg = normalizeDeg(seg1.startDeg + 4);
+        const hit1 = evaluateDredgeTap(wheel, 2000);
+        expect(hit1).toEqual({kind: 'hit', completed: false, nextRing: 2, bonusMs: 0});
+
+        // Hit innermost ring 2 -> completes the catch
+        const seg2 = wheel.rings[2].segments[0];
+        wheel.pointerDeg = normalizeDeg(seg2.startDeg + 4);
+        const finish = evaluateDredgeTap(wheel, 2500);
+        expect(finish).toEqual({kind: 'hit', completed: true, nextRing: 3, bonusMs: 0});
     });
 });
 
@@ -190,6 +243,13 @@ describe('FishingGame Plan-A toolbar integration, guest isolation & leaderboard 
 
         // Guest mode must not call /api/v1/me/fishing
         expect(fetchSpy).not.toHaveBeenCalled();
+
+        // Clicking top-right My Bag and Cat Stash pills opens their respective drawer views
+        fireEvent.click(screen.getByRole('button', {name: /我的鱼篓 0/}));
+        expect(screen.getByText(/鱼篓里还是空的/)).toBeTruthy();
+
+        fireEvent.click(screen.getByRole('button', {name: /猫顺走 0/}));
+        expect(screen.getByText(/这里是泠月喵偷偷藏起来的私房鱼库/)).toBeTruthy();
 
         // Open Bag & Dex drawer, verify guest banner, switch to Leaderboard tab & inspect distinct boards + avatar
         fireEvent.click(screen.getByRole('button', {name: /图鉴与排行/}));

@@ -39,17 +39,17 @@ const LEADERBOARD_CACHE_TTL_SECS: u64 = 10;
 
 /// Weighted catch table matching frontend catalog (base total = 100).
 const CATCH_WEIGHTS: &[(&str, u32, usize, u64)] = &[
-    // (id, weight, qte_len, qte_window_ms)
-    ("sardine", 20, 2, 3800),
-    ("mackerel", 16, 3, 3800),
-    ("salmon", 12, 3, 3600),
-    ("koi", 8, 4, 3600),
-    ("golden_tuna", 4, 4, 3400),
-    ("crab", 15, 3, 3500),
-    ("empty", 12, 2, 3800),
-    ("boot", 5, 2, 3800),
-    ("can", 5, 2, 3800),
-    ("sign_404", 3, 2, 3800),
+    // (id, weight, ring_count/qte_len, qte_window_ms)
+    ("sardine", 20, 2, 6500),
+    ("mackerel", 16, 3, 7800),
+    ("salmon", 12, 3, 7800),
+    ("koi", 8, 4, 9000),
+    ("golden_tuna", 4, 4, 9000),
+    ("crab", 15, 3, 7800),
+    ("empty", 12, 2, 6500),
+    ("boot", 5, 2, 6500),
+    ("can", 5, 2, 6500),
+    ("sign_404", 3, 2, 6500),
 ];
 
 #[derive(Debug, Clone)]

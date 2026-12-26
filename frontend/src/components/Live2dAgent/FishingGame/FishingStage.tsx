@@ -15,6 +15,7 @@ import {
     CATCH_BY_ID,
     CATCH_CATALOG,
     DAILY_BAIT_REFRESH,
+    FISH_IDS,
     MAX_BAIT_CAP,
     type CatchId,
     type CatchItem,
@@ -33,6 +34,13 @@ import {
     saveGuestFishingState,
     settleLocalCatch,
 } from './catalog';
+import {
+    type DredgeWheelState,
+    advanceDredgeWheel,
+    createDredgeWheel,
+    drawDredgeWheel,
+    evaluateDredgeTap,
+} from './dredgeRing';
 import {playFishingSfx} from './sound';
 import './FishingStage.css';
 
@@ -84,12 +92,15 @@ interface BgFish {
     phase: number;
 }
 
-interface QteState {
-    sequence: Direction[];
-    progress: number;
+interface DredgeUiState {
+    totalRings: number;
+    activeRing: number;
     windowMs: number;
     errorTick: number;
+    feedback: 'hit' | 'perfect' | 'miss' | null;
 }
+
+type DrawerTab = 'bag' | 'cat' | 'dex' | 'leaderboard';
 
 interface ActiveResultBanner {
     item: CatchItem;
@@ -118,21 +129,15 @@ const FISH_CATCH_SPRITE_URLS: Record<FishId, string> = {
     golden_tuna: '/mascot-fishing/catch_golden_tuna.webp',
 };
 
-const DIR_ARROW: Record<Direction, string> = {
-    up: '↑',
-    down: '↓',
-    left: '←',
-    right: '→',
-};
-
 const WATER_HEIGHT_DESKTOP = 158;
 const WATER_HEIGHT_MOBILE = 132;
 const POUNCE_DURATION_MS = 1040;
 const SNATCH_T = 0.52;
-const QTE_WRONG_PENALTY_MS = 350;
 const RESULT_AUTO_RESET_MS = 2900;
 const CRAB_RESULT_AUTO_RESET_MS = 4400;
 const DEFAULT_AVATAR_URL = '/default-avatar.png';
+const BAG_BADGE_ROW_GAP = 30;
+const DREDGE_CANVAS_SIZE = 228;
 
 function isDarkTheme(): boolean {
     if (typeof document === 'undefined') return false;
@@ -269,9 +274,9 @@ export default function FishingStage({onClose}: FishingStageProps) {
     const isLoggedIn = Boolean(token);
 
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
+    const dredgeCanvasRef = useRef<HTMLCanvasElement | null>(null);
     const catRef = useRef<HTMLDivElement | null>(null);
-    const bagPillRef = useRef<HTMLDivElement | null>(null);
-    const qteBarRef = useRef<HTMLDivElement | null>(null);
+    const bagPillRef = useRef<HTMLButtonElement | null>(null);
     const qteTimerRef = useRef<HTMLSpanElement | null>(null);
 
     const [dark, setDark] = useState(isDarkTheme);
@@ -295,9 +300,9 @@ export default function FishingStage({onClose}: FishingStageProps) {
               }
             : loadGuestFishingState(),
     );
-    const [qte, setQte] = useState<QteState | null>(null);
+    const [dredgeUi, setDredgeUi] = useState<DredgeUiState | null>(null);
     const [drawerOpen, setDrawerOpen] = useState(false);
-    const [drawerTab, setDrawerTab] = useState<'dex' | 'leaderboard'>('dex');
+    const [drawerTab, setDrawerTab] = useState<DrawerTab>('dex');
     const [lbSort, setLbSort] = useState<LeaderboardSort>('inventory');
     const [lbItems, setLbItems] = useState<LeaderboardEntry[]>([]);
     const [lbLoading, setLbLoading] = useState(false);
@@ -379,10 +384,7 @@ export default function FishingStage({onClose}: FishingStageProps) {
         statsRef.current = stats;
     }, [stats]);
 
-    const qteRef = useRef<QteState | null>(null);
-    useEffect(() => {
-        qteRef.current = qte;
-    }, [qte]);
+    const dredgeWheelRef = useRef<DredgeWheelState | null>(null);
 
     const simRef = useRef({
         phase: 'aim' as Phase,
@@ -408,7 +410,8 @@ export default function FishingStage({onClose}: FishingStageProps) {
         // Active challenge
         activeCastId: '' as string,
         pendingSequence: [] as Direction[],
-        pendingQteWindowMs: 3600,
+        pendingQteWindowMs: 6500,
+        biteStartedAt: 0,
         localRolledItem: null as CatchItem | null,
         // Pounce & Settlement animation (2-segment exact collision arc!)
         pounceStartAt: 0,
@@ -497,6 +500,32 @@ export default function FishingStage({onClose}: FishingStageProps) {
         return {x: Math.max(w - 280, w * 0.66), y: 34};
     }, []);
 
+    const pushBagFloatingBadge = useCallback(
+        (text: string, color: string, now: number, targetX: number, targetY: number) => {
+            const list = simRef.current.floatingBadges;
+            const baseY = targetY + 30;
+            // Cascade existing active badges downward so multi-fish crab drops NEVER overlap!
+            const sorted = [...list].sort((a, b) => a.y - b.y);
+            let minY = baseY + BAG_BADGE_ROW_GAP;
+            for (const existing of sorted) {
+                if (existing.y < minY) {
+                    existing.y = minY;
+                }
+                minY = existing.y + BAG_BADGE_ROW_GAP;
+            }
+            list.push({
+                x: targetX,
+                y: baseY,
+                text,
+                color,
+                startAt: now,
+                duration: 1850,
+            });
+            if (list.length > 8) list.splice(0, list.length - 8);
+        },
+        [],
+    );
+
     const resetToAim = useCallback(
         (customSpeech?: string) => {
             const s = simRef.current;
@@ -508,9 +537,9 @@ export default function FishingStage({onClose}: FishingStageProps) {
             s.escapedFishActive = false;
             s.settlingBusy = false;
             s.castingBusy = false;
-            qteRef.current = null;
+            dredgeWheelRef.current = null;
             setSettlingUi(false);
-            setQte(null);
+            setDredgeUi(null);
             setPhase('aim');
             setCatPose('idle');
             setResultBanner(null);
@@ -547,7 +576,8 @@ export default function FishingStage({onClose}: FishingStageProps) {
             s.catTargetY = pierDeckY;
             s.catFlip = s.fishApexX >= s.catStartX ? 1 : -1;
 
-            setQte(null);
+            dredgeWheelRef.current = null;
+            setDredgeUi(null);
             setPhase('pouncing');
             setCatPose('pounce');
             setSpeech(isEn ? 'POUNCE!!' : '看本喵从栈桥飞扑拦截！！');
@@ -561,14 +591,13 @@ export default function FishingStage({onClose}: FishingStageProps) {
 
     const commitReelSuccess = useCallback(async () => {
         const s = simRef.current;
-        const currentQte = qteRef.current;
-        if (s.phase !== 'biting' || !currentQte || s.settlingBusy) return;
+        if (s.phase !== 'biting' || s.settlingBusy) return;
         s.settlingBusy = true;
         setSettlingUi(true);
 
         if (token && s.activeCastId) {
             try {
-                const settled = await settleServerReel(token, s.activeCastId, currentQte.sequence);
+                const settled = await settleServerReel(token, s.activeCastId, s.pendingSequence);
                 const item = getCatchItemById(settled.catchId);
                 launchPounceSequence(item, settled.outcome, settled.recoveredIds, settled.stats);
             } catch (err) {
@@ -595,47 +624,56 @@ export default function FishingStage({onClose}: FishingStageProps) {
         launchPounceSequence(local.item, local.outcome, local.recoveredIds, local.nextState);
     }, [isEn, launchPounceSequence, resetToAim, token]);
 
-    const handleQteDirection = useCallback(
-        (dir: Direction) => {
-            const s = simRef.current;
-            const current = qteRef.current;
-            if (s.phase !== 'biting' || !current || s.settlingBusy) return;
-            if (current.progress >= current.sequence.length) return;
-
-            const expected = current.sequence[current.progress];
-            if (dir === expected) {
-                const nextProgress = current.progress + 1;
-                playFishingSfx('qte_step', s.muted, current.progress);
-                spawnParticles(s.bobberX, s.bobberY, 'drop', 6, s.dark ? '#9be0ff' : '#d8f4ff');
-                const nextQte = {...current, progress: nextProgress};
-                qteRef.current = nextQte;
-                setQte(nextQte);
-            } else {
-                // Real penalty deducted from biteDeadline so bar & countdown drop together!
-                s.biteDeadline = Math.max(performance.now(), s.biteDeadline - QTE_WRONG_PENALTY_MS);
-                playFishingSfx('qte_err', s.muted);
-                const nextQte = {...current, errorTick: current.errorTick + 1};
-                qteRef.current = nextQte;
-                setQte(nextQte);
-            }
-        },
-        [spawnParticles],
-    );
-
-    const handleQteFinalReel = useCallback(() => {
+    const handleDredgeTap = useCallback(() => {
         const s = simRef.current;
-        const current = qteRef.current;
-        if (s.phase !== 'biting' || !current || s.settlingBusy) return;
-        if (current.progress < current.sequence.length) {
-            s.biteDeadline = Math.max(performance.now(), s.biteDeadline - QTE_WRONG_PENALTY_MS);
+        const wheel = dredgeWheelRef.current;
+        if (s.phase !== 'biting' || !wheel || s.settlingBusy) return;
+
+        const now = performance.now();
+        const result = evaluateDredgeTap(wheel, now);
+        if (result.kind === 'ignored') return;
+
+        if (result.kind === 'miss') {
+            s.biteDeadline = Math.max(now, s.biteDeadline - result.penaltyMs);
             playFishingSfx('qte_err', s.muted);
-            const nextQte = {...current, errorTick: current.errorTick + 1};
-            qteRef.current = nextQte;
-            setQte(nextQte);
+            setDredgeUi(prev =>
+                prev
+                    ? {
+                          ...prev,
+                          errorTick: prev.errorTick + 1,
+                          feedback: 'miss',
+                      }
+                    : prev,
+            );
             return;
         }
-        void commitReelSuccess();
-    }, [commitReelSuccess]);
+
+        // Hit green or golden perfect zone -> advance inward into next concentric ring!
+        if (result.bonusMs > 0) {
+            const maxDeadline = s.biteStartedAt + s.pendingQteWindowMs;
+            s.biteDeadline = Math.min(maxDeadline, s.biteDeadline + result.bonusMs);
+        }
+        playFishingSfx('qte_step', s.muted, Math.max(0, result.nextRing - 1));
+        spawnParticles(
+            s.bobberX,
+            s.bobberY,
+            result.kind === 'perfect' ? 'sparkle' : 'drop',
+            result.kind === 'perfect' ? 12 : 7,
+            result.kind === 'perfect' ? '#fbbf24' : s.dark ? '#6ee7b7' : '#34d399',
+        );
+        setDredgeUi(prev =>
+            prev
+                ? {
+                      ...prev,
+                      activeRing: result.nextRing,
+                      feedback: result.kind,
+                  }
+                : prev,
+        );
+        if (result.completed) {
+            void commitReelSuccess();
+        }
+    }, [commitReelSuccess, spawnParticles]);
 
     const handleBegForBait = useCallback(() => {
         onClose();
@@ -727,7 +765,8 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 s.currentCatch = null;
 
                 setResultBanner(null);
-                setQte(null);
+                dredgeWheelRef.current = null;
+                setDredgeUi(null);
                 setPhase('waiting');
                 setCatPose('stalk');
                 setSpeech(pickLine(isEn ? EN_STALK_LINES.waiting : STALK_LINES.waiting));
@@ -755,25 +794,9 @@ export default function FishingStage({onClose}: FishingStageProps) {
         const onKey = (ev: KeyboardEvent) => {
             const s = simRef.current;
             if (s.phase === 'biting') {
-                const map: Record<string, Direction> = {
-                    ArrowUp: 'up',
-                    KeyW: 'up',
-                    ArrowDown: 'down',
-                    KeyS: 'down',
-                    ArrowLeft: 'left',
-                    KeyA: 'left',
-                    ArrowRight: 'right',
-                    KeyD: 'right',
-                };
-                const dir = map[ev.code];
-                if (dir) {
-                    ev.preventDefault();
-                    handleQteDirection(dir);
-                    return;
-                }
                 if (ev.code === 'Space' || ev.code === 'Enter') {
                     ev.preventDefault();
-                    handleQteFinalReel();
+                    handleDredgeTap();
                     return;
                 }
             } else if (ev.code === 'Space' && (s.phase === 'aim' || s.phase === 'result')) {
@@ -783,7 +806,7 @@ export default function FishingStage({onClose}: FishingStageProps) {
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [handleCast, handleQteDirection, handleQteFinalReel]);
+    }, [handleCast, handleDredgeTap]);
 
     // Main 60fps Canvas + Sprite + QTE Progress Bar loop
     useEffect(() => {
@@ -830,18 +853,20 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
                 ctx.clearRect(0, 0, w, h);
 
-                // ── State Transitions & 60fps Ref-Driven QTE Bar (100% locked-step!) ──
+                // ── State Transitions & 60fps Dredge Concentric-Ring Wheel ──
                 if (s.phase === 'waiting' && now >= s.biteAt) {
                     s.phase = 'biting';
+                    s.biteStartedAt = now;
                     s.biteDeadline = now + s.pendingQteWindowMs;
-                    const nextQte: QteState = {
-                        sequence: s.pendingSequence,
-                        progress: 0,
+                    const wheel = createDredgeWheel(s.pendingSequence, s.pendingQteWindowMs);
+                    dredgeWheelRef.current = wheel;
+                    setDredgeUi({
+                        totalRings: wheel.rings.length,
+                        activeRing: 0,
                         windowMs: s.pendingQteWindowMs,
                         errorTick: 0,
-                    };
-                    qteRef.current = nextQte;
-                    setQte(nextQte);
+                        feedback: null,
+                    });
                     setPhase('biting');
                     setCatPose('alert');
                     setSpeech(pickLine(isEn ? EN_STALK_LINES.biting : STALK_LINES.biting));
@@ -851,8 +876,23 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 } else if (s.phase === 'biting') {
                     const remaining = Math.max(0, s.biteDeadline - now);
                     const ratio = Math.max(0, Math.min(1, remaining / Math.max(1, s.pendingQteWindowMs)));
-                    if (qteBarRef.current) {
-                        qteBarRef.current.style.transform = `scaleX(${ratio.toFixed(4)})`;
+                    const wheel = dredgeWheelRef.current;
+                    if (wheel) {
+                        if (!s.settlingBusy) {
+                            advanceDredgeWheel(wheel, dt);
+                        }
+                        const dCanvas = dredgeCanvasRef.current;
+                        const dCtx = dCanvas?.getContext('2d');
+                        if (dCanvas && dCtx) {
+                            const dDpr = Math.min(window.devicePixelRatio || 1, 2);
+                            const targetPx = Math.floor(DREDGE_CANVAS_SIZE * dDpr);
+                            if (dCanvas.width !== targetPx || dCanvas.height !== targetPx) {
+                                dCanvas.width = targetPx;
+                                dCanvas.height = targetPx;
+                            }
+                            dCtx.setTransform(dDpr, 0, 0, dDpr, 0, 0);
+                            drawDredgeWheel(dCtx, DREDGE_CANVAS_SIZE, wheel, ratio, now, s.dark);
+                        }
                     }
                     if (qteTimerRef.current) {
                         qteTimerRef.current.textContent = `${(Math.ceil(remaining / 100) / 10).toFixed(1)}s`;
@@ -868,7 +908,8 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 if (s.phase === 'aim') {
                     s.catX += (benchX - s.catX) * Math.min(1, dt * 5);
                     s.catY += (pierDeckY - s.catY) * Math.min(1, dt * 6);
-                    s.catFlip = s.pointerX >= s.catX ? 1 : -1;
+                    // idle.webp naturally faces LEFT (tail on right), so flip (-1) to face RIGHT toward the rod/pointer!
+                    s.catFlip = s.pointerX >= s.catX ? -1 : 1;
                     s.catRot = 0;
                 } else if (s.phase === 'waiting' || s.phase === 'biting') {
                     const speed = s.phase === 'biting' ? 3.5 : 1.7;
@@ -1330,14 +1371,13 @@ export default function FishingStage({onClose}: FishingStageProps) {
                     if (u >= 1) {
                         s.escapedFishActive = false;
                         spawnParticles(bagTarget.x, bagTarget.y, 'sparkle', 16, '#34d399');
-                        s.floatingBadges.push({
-                            x: bagTarget.x,
-                            y: bagTarget.y + 18,
-                            text: isEn ? '+1 Bag!' : '+1 进鱼篓!',
-                            color: '#10b981',
-                            startAt: now,
-                            duration: 1100,
-                        });
+                        pushBagFloatingBadge(
+                            isEn ? `+1 ${s.currentCatch.enName}` : `+1 ${s.currentCatch.name} 进鱼篓!`,
+                            '#10b981',
+                            now,
+                            bagTarget.x,
+                            bagTarget.y,
+                        );
                         setBagPulseTick(v => v + 1);
                     }
                 }
@@ -1418,21 +1458,20 @@ export default function FishingStage({onClose}: FishingStageProps) {
                             spawnParticles(drop.targetX, drop.targetY, 'ring', 2, '#34d399');
                             spawnParticles(drop.targetX, drop.targetY, 'sparkle', 16, '#ffd447');
                             playFishingSfx('qte_step', s.muted, 2);
-                            s.floatingBadges.push({
-                                x: drop.targetX + (i - 1) * 14,
-                                y: drop.targetY + 20,
-                                text: isEn ? `+1 ${drop.item.enName}` : `+1 ${drop.item.name} 进鱼篓!`,
-                                color: '#10b981',
-                                startAt: now,
-                                duration: 1350,
-                            });
+                            pushBagFloatingBadge(
+                                isEn ? `+1 ${drop.item.enName}` : `+1 ${drop.item.name} 进鱼篓!`,
+                                '#10b981',
+                                now,
+                                drop.targetX,
+                                drop.targetY,
+                            );
                             setBagPulseTick(v => v + 1);
                             s.flyingDrops.splice(i, 1);
                         }
                     }
                 }
 
-                // Floating "+1 进鱼篓!" badges rising from the bag pill
+                // Floating "+1 进鱼篓!" badges stacked cleanly below the bag pill (zero overlap!)
                 for (let i = s.floatingBadges.length - 1; i >= 0; i--) {
                     const b = s.floatingBadges[i];
                     const u = (now - b.startAt) / b.duration;
@@ -1440,23 +1479,28 @@ export default function FishingStage({onClose}: FishingStageProps) {
                         s.floatingBadges.splice(i, 1);
                         continue;
                     }
-                    const alpha = u > 0.65 ? Math.max(0, 1 - (u - 0.65) / 0.35) : 1;
-                    const by = b.y + u * 34;
+                    const alpha = u > 0.72 ? Math.max(0, 1 - (u - 0.72) / 0.28) : 1;
+                    const by = b.y + u * 16;
                     ctx.save();
                     ctx.globalAlpha = alpha;
-                    ctx.font = '800 13px system-ui, -apple-system, sans-serif';
+                    ctx.font = '800 12.5px system-ui, -apple-system, sans-serif';
                     ctx.textAlign = 'center';
                     ctx.textBaseline = 'middle';
-                    const tw = ctx.measureText(b.text).width + 16;
-                    ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+                    const tw = ctx.measureText(b.text).width + 18;
+                    const bx = Math.max(tw * 0.5 + 12, Math.min(w - tw * 0.5 - 12, b.x));
+                    ctx.shadowColor = s.dark ? 'rgba(0, 0, 0, 0.45)' : 'rgba(15, 23, 42, 0.16)';
+                    ctx.shadowBlur = 10;
+                    ctx.shadowOffsetY = 3;
+                    ctx.fillStyle = s.dark ? 'rgba(20, 28, 40, 0.96)' : 'rgba(255, 255, 255, 0.97)';
                     ctx.strokeStyle = b.color;
                     ctx.lineWidth = 1.6;
                     ctx.beginPath();
-                    ctx.roundRect(b.x - tw * 0.5, by - 11, tw, 22, 11);
+                    ctx.roundRect(bx - tw * 0.5, by - 12, tw, 24, 12);
                     ctx.fill();
                     ctx.stroke();
-                    ctx.fillStyle = b.color;
-                    ctx.fillText(b.text, b.x, by + 0.5);
+                    ctx.shadowColor = 'transparent';
+                    ctx.fillStyle = s.dark ? '#6ee7b7' : '#059669';
+                    ctx.fillText(b.text, bx, by + 0.5);
                     ctx.restore();
                 }
 
@@ -1569,7 +1613,7 @@ export default function FishingStage({onClose}: FishingStageProps) {
             cancelAnimationFrame(rafId);
             window.removeEventListener('resize', syncSize);
         };
-    }, [getBagTarget, isEn, resetToAim, spawnParticles]);
+    }, [getBagTarget, isEn, pushBagFloatingBadge, resetToAim, spawnParticles]);
 
     const activeSpriteUrl =
         catPose === 'idle'
@@ -1588,8 +1632,25 @@ export default function FishingStage({onClose}: FishingStageProps) {
 
     const discoveredSet = new Set(stats.discoveredIds);
     const unlockedCount = discoveredSet.size;
-    const qteArrowsDone = qte ? qte.progress >= qte.sequence.length : false;
     const outOfBait = stats.baitCount <= 0;
+
+    const toggleDrawerTab = useCallback((tab: DrawerTab) => {
+        setDrawerOpen(open => {
+            if (open && drawerTab === tab) return false;
+            setDrawerTab(tab);
+            return true;
+        });
+    }, [drawerTab]);
+
+    const myBagEntries = FISH_IDS.map(fid => ({
+        item: CATCH_BY_ID[fid],
+        count: stats.inventoryCounts[fid] ?? 0,
+    })).filter(entry => entry.count > 0);
+
+    const catStashEntries = FISH_IDS.map(fid => ({
+        item: CATCH_BY_ID[fid],
+        count: stats.stolenCounts[fid] ?? 0,
+    })).filter(entry => entry.count > 0);
 
     return (
         <div
@@ -1601,7 +1662,11 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 simRef.current.pointerY = ev.clientY;
             }}
             onPointerDown={ev => {
-                if ((ev.target as HTMLElement | null)?.closest('.saudade-fishing-hud, .saudade-fishing-drawer, .saudade-fishing-qte, .saudade-fishing-prompt')) {
+                if ((ev.target as HTMLElement | null)?.closest('.saudade-fishing-hud, .saudade-fishing-drawer, .saudade-fishing-dredge, .saudade-fishing-prompt')) {
+                    return;
+                }
+                if (phase === 'biting') {
+                    handleDredgeTap();
                     return;
                 }
                 if (phase === 'aim' || phase === 'result') {
@@ -1637,51 +1702,64 @@ export default function FishingStage({onClose}: FishingStageProps) {
                 )
             )}
 
-            {/* Directional Sequence QTE Panel (60fps ref-driven progress bar + clickable virtual keys!) */}
-            {phase === 'biting' && qte && (
+            {/* Dredge-Style Concentric-Ring Fishing Minigame */}
+            {phase === 'biting' && dredgeUi && (
                 <div
-                    className={`saudade-fishing-qte${qte.errorTick > 0 ? ' is-shake' : ''}`}
+                    className={`saudade-fishing-dredge${dredgeUi.feedback === 'miss' ? ' is-shake' : ''}`}
                     role="group"
-                    aria-label={isEn ? 'Reel sequence controls' : '提竿方向序列指令'}
-                    onPointerDown={ev => ev.stopPropagation()}
+                    aria-label={isEn ? 'Concentric ring reel challenge' : '同心圆环收线挑战'}
+                    onPointerDown={ev => {
+                        ev.stopPropagation();
+                        handleDredgeTap();
+                    }}
                 >
-                    <div className="saudade-fishing-qte-header">
-                        <span>{isEn ? 'Bite! Press sequence then Reel!' : '咬钩了！按顺序点按方向键再提竿！'}</span>
-                        <span ref={qteTimerRef}>{(qte.windowMs / 1000).toFixed(1)}s</span>
+                    <div className="saudade-fishing-dredge-header">
+                        <span>
+                            {settlingUi
+                                ? isEn
+                                    ? 'Reeling in…'
+                                    : '提竿收线中…'
+                                : isEn
+                                  ? `Ring ${Math.min(dredgeUi.activeRing + 1, dredgeUi.totalRings)}/${dredgeUi.totalRings}`
+                                  : `咬钩！第 ${Math.min(dredgeUi.activeRing + 1, dredgeUi.totalRings)}/${dredgeUi.totalRings} 环`}
+                        </span>
+                        <span ref={qteTimerRef} className="saudade-fishing-dredge-timer">
+                            {(dredgeUi.windowMs / 1000).toFixed(1)}s
+                        </span>
                     </div>
-                    <div className="saudade-fishing-qte-bar">
-                        <div ref={qteBarRef} className="saudade-fishing-qte-fill" style={{transform: 'scaleX(1)'}} />
+
+                    <button
+                        type="button"
+                        className="saudade-fishing-dredge-wheel-btn"
+                        disabled={settlingUi}
+                        aria-label={isEn ? 'Tap when needle enters green zone' : '指针进入绿区时点击收线'}
+                        onPointerDown={ev => {
+                            ev.stopPropagation();
+                            handleDredgeTap();
+                        }}
+                    >
+                        <canvas
+                            ref={dredgeCanvasRef}
+                            className="saudade-fishing-dredge-canvas"
+                            style={{width: DREDGE_CANVAS_SIZE, height: DREDGE_CANVAS_SIZE}}
+                        />
+                    </button>
+
+                    <div className="saudade-fishing-dredge-status">
+                        {dredgeUi.feedback === 'perfect' ? (
+                            <span className="is-perfect">{isEn ? 'PERFECT! +0.35s' : '完美入环！+0.35s'}</span>
+                        ) : dredgeUi.feedback === 'hit' ? (
+                            <span className="is-hit">{isEn ? 'Nice! Stepping inward…' : '命中绿区！切入内环～'}</span>
+                        ) : dredgeUi.feedback === 'miss' ? (
+                            <span className="is-miss">{isEn ? 'Missed! -0.55s' : '偏了一点！-0.55s'}</span>
+                        ) : (
+                            <span>
+                                {isEn
+                                    ? 'Click anywhere or press Space in the green/gold zone'
+                                    : '指针划入绿/金区时点击屏幕或按空格，逐环收线！'}
+                            </span>
+                        )}
                     </div>
-                    <div className="saudade-fishing-qte-keys">
-                        {qte.sequence.map((dir, idx) => {
-                            const done = idx < qte.progress;
-                            const isCurrent = idx === qte.progress;
-                            return (
-                                <button
-                                    key={`${dir}-${idx}`}
-                                    type="button"
-                                    className={`saudade-fishing-qte-key${done ? ' is-done' : ''}${isCurrent ? ' is-current' : ''}`}
-                                    aria-label={dir}
-                                    onClick={() => handleQteDirection(dir)}
-                                >
-                                    {done ? '✓' : DIR_ARROW[dir]}
-                                </button>
-                            );
-                        })}
-                        <button
-                            type="button"
-                            className={`saudade-fishing-qte-key is-reel${qteArrowsDone ? ' is-current' : ''}${settlingUi ? ' is-busy' : ''}`}
-                            disabled={settlingUi}
-                            onClick={handleQteFinalReel}
-                        >
-                            {settlingUi ? (isEn ? 'Reeling…' : '提竿中…') : isEn ? 'Reel!' : '提竿!'}
-                        </button>
-                    </div>
-                    <span className="saudade-fishing-qte-hint">
-                        {isEn
-                            ? 'Keyboard ↑↓←→ / WASD + Space, or tap the buttons directly (-0.35s on miss)'
-                            : '键盘 ↑↓←→ / WASD + 空格，或直接点击上方方向按钮（按错扣 0.35s）'}
-                    </span>
                 </div>
             )}
 
@@ -1749,33 +1827,50 @@ export default function FishingStage({onClose}: FishingStageProps) {
                     </span>
                 </div>
 
-                <div
+                <button
                     ref={bagPillRef}
+                    type="button"
                     key={`bag-${bagPulseTick}`}
-                    className={`saudade-fishing-pill is-bag${bagPulseTick > 0 ? ' is-pulse' : ''}`}
-                    title={isEn ? 'Fish safely in your bag' : '你背包里拥有的鱼'}
+                    className={`saudade-fishing-pill is-bag is-clickable${bagPulseTick > 0 ? ' is-pulse' : ''}${drawerOpen && drawerTab === 'bag' ? ' is-open' : ''}`}
+                    aria-expanded={drawerOpen && drawerTab === 'bag'}
+                    title={isEn ? 'Open your fish basket' : '点击查看我的鱼篓'}
+                    onClick={ev => {
+                        ev.stopPropagation();
+                        toggleDrawerTab('bag');
+                    }}
                 >
                     <span>{isEn ? `My Bag: ${stats.inventoryTotal}` : `我的鱼篓 ${stats.inventoryTotal}`}</span>
-                </div>
-
-                <div
-                    className="saudade-fishing-pill"
-                    title={
-                        isEn
-                            ? `In Lingyue's stash: ${stats.stolenTotal} (Lifetime snatched: ${stats.lifetimeStolen})`
-                            : `泠月喵当前囤货 ${stats.stolenTotal} 条（历史共抢走 ${stats.lifetimeStolen} 条）`
-                    }
-                >
-                    <span>{isEn ? `Cat Stash: ${stats.stolenTotal}` : `猫顺走 ${stats.stolenTotal}`}</span>
-                </div>
+                </button>
 
                 <button
                     type="button"
-                    className="saudade-fishing-btn"
-                    aria-expanded={drawerOpen}
+                    className={`saudade-fishing-pill is-cat is-clickable${drawerOpen && drawerTab === 'cat' ? ' is-open' : ''}`}
+                    aria-expanded={drawerOpen && drawerTab === 'cat'}
+                    title={
+                        isEn
+                            ? `Open Lingyue's stash (${stats.stolenTotal} held · ${stats.lifetimeStolen} lifetime)`
+                            : `点击查看泠月喵顺走的私房鱼库（当前囤货 ${stats.stolenTotal} 条，历史共抢走 ${stats.lifetimeStolen} 条）`
+                    }
                     onClick={ev => {
                         ev.stopPropagation();
-                        setDrawerOpen(open => !open);
+                        toggleDrawerTab('cat');
+                    }}
+                >
+                    <span>{isEn ? `Cat Stash: ${stats.stolenTotal}` : `猫顺走 ${stats.stolenTotal}`}</span>
+                </button>
+
+                <button
+                    type="button"
+                    className={`saudade-fishing-btn${drawerOpen && (drawerTab === 'dex' || drawerTab === 'leaderboard') ? ' is-open' : ''}`}
+                    aria-expanded={drawerOpen && (drawerTab === 'dex' || drawerTab === 'leaderboard')}
+                    onClick={ev => {
+                        ev.stopPropagation();
+                        if (drawerOpen && (drawerTab === 'dex' || drawerTab === 'leaderboard')) {
+                            setDrawerOpen(false);
+                        } else {
+                            setDrawerTab('dex');
+                            setDrawerOpen(true);
+                        }
                     }}
                 >
                     {isEn ? `Dex & Rank (${unlockedCount}/${CATCH_CATALOG.length})` : `图鉴与排行 (${unlockedCount}/${CATCH_CATALOG.length})`}
@@ -1822,10 +1917,24 @@ export default function FishingStage({onClose}: FishingStageProps) {
                     <div className="saudade-fishing-tabs">
                         <button
                             type="button"
+                            className={`saudade-fishing-tab${drawerTab === 'bag' ? ' is-active' : ''}`}
+                            onClick={() => setDrawerTab('bag')}
+                        >
+                            {isEn ? 'My Bag' : '我的鱼篓'}
+                        </button>
+                        <button
+                            type="button"
+                            className={`saudade-fishing-tab${drawerTab === 'cat' ? ' is-active' : ''}`}
+                            onClick={() => setDrawerTab('cat')}
+                        >
+                            {isEn ? 'Cat Stash' : '猫顺走'}
+                        </button>
+                        <button
+                            type="button"
                             className={`saudade-fishing-tab${drawerTab === 'dex' ? ' is-active' : ''}`}
                             onClick={() => setDrawerTab('dex')}
                         >
-                            {isEn ? 'Bag & Fish Dex' : '背包与图鉴'}
+                            {isEn ? 'Fish Dex' : '鱼类图鉴'}
                         </button>
                         <button
                             type="button"
@@ -1844,7 +1953,110 @@ export default function FishingStage({onClose}: FishingStageProps) {
                         </p>
                     )}
 
-                    {drawerTab === 'dex' ? (
+                    {drawerTab === 'bag' ? (
+                        <div className="saudade-fishing-stash-view">
+                            <div className="saudade-fishing-summary">
+                                <div className="saudade-fishing-stat-box">
+                                    <span className="saudade-fishing-stat-num">{stats.inventoryTotal}</span>
+                                    <span className="saudade-fishing-stat-label">{isEn ? 'Total Fish' : '鱼篓总数'}</span>
+                                </div>
+                                <div className="saudade-fishing-stat-box">
+                                    <span className="saudade-fishing-stat-num">{myBagEntries.length}/{FISH_IDS.length}</span>
+                                    <span className="saudade-fishing-stat-label">{isEn ? 'Species Held' : '拥有鱼种'}</span>
+                                </div>
+                                <div className="saudade-fishing-stat-box">
+                                    <span className="saudade-fishing-stat-num">{stats.crabPinches}</span>
+                                    <span className="saudade-fishing-stat-label">{isEn ? 'Crab Drops' : '螃蟹追回'}</span>
+                                </div>
+                            </div>
+                            {myBagEntries.length === 0 ? (
+                                <div className="saudade-fishing-lb-empty">
+                                    {isEn
+                                        ? 'Your fish basket is empty! Wait for Lingyue to whiff (10%) or reel up a crab to shake fish loose!'
+                                        : '鱼篓里还是空的！触发 10% 扑空欧气，或钓只霸道大螃蟹夹哭泠月喵就能把鱼收进鱼篓啦～'}
+                                </div>
+                            ) : (
+                                <ul className="saudade-fishing-stash-list">
+                                    {myBagEntries.map(({item, count}) => {
+                                        const meta = RARITY_META[item.rarity];
+                                        return (
+                                            <li key={item.id} className="saudade-fishing-stash-row">
+                                                <span className="saudade-fishing-dex-icon">
+                                                    <CatchSvgIcon id={item.id} size={40} />
+                                                </span>
+                                                <div className="saudade-fishing-stash-info">
+                                                    <div className="saudade-fishing-stash-title">
+                                                        <span>{isEn ? item.enName : item.name}</span>
+                                                        <span className="saudade-fishing-rarity" style={{backgroundColor: meta.color}}>
+                                                            {isEn ? meta.enLabel : meta.label}
+                                                        </span>
+                                                    </div>
+                                                    <span className="saudade-fishing-dex-flavor">
+                                                        {isEn ? item.enFlavor : item.flavor}
+                                                    </span>
+                                                </div>
+                                                <span className="saudade-fishing-stash-count is-bag">×{count}</span>
+                                            </li>
+                                        );
+                                    })}
+                                </ul>
+                            )}
+                        </div>
+                    ) : drawerTab === 'cat' ? (
+                        <div className="saudade-fishing-stash-view">
+                            <div className="saudade-fishing-summary">
+                                <div className="saudade-fishing-stat-box">
+                                    <span className="saudade-fishing-stat-num">{stats.stolenTotal}</span>
+                                    <span className="saudade-fishing-stat-label">{isEn ? 'Held Now' : '当前囤货'}</span>
+                                </div>
+                                <div className="saudade-fishing-stat-box">
+                                    <span className="saudade-fishing-stat-num">{stats.lifetimeStolen}</span>
+                                    <span className="saudade-fishing-stat-label">{isEn ? 'Lifetime Snatched' : '历史共顺走'}</span>
+                                </div>
+                                <div className="saudade-fishing-stat-box">
+                                    <span className="saudade-fishing-stat-num">{stats.crabPinches}</span>
+                                    <span className="saudade-fishing-stat-label">{isEn ? 'Crab Pinches' : '被螃蟹夹哭'}</span>
+                                </div>
+                            </div>
+                            <p className="saudade-fishing-lb-caption">
+                                {isEn
+                                    ? 'Lingyue hides snatched fish here. Reel up a Pinchy Red Crab to shake 0–3 fish back into your basket!'
+                                    : '这里是泠月喵偷偷藏起来的私房鱼库！钓起霸道大螃蟹把她夹哭，就能趁乱夺回 0–3 条鱼～'}
+                            </p>
+                            {catStashEntries.length === 0 ? (
+                                <div className="saudade-fishing-lb-empty">
+                                    {isEn
+                                        ? 'Lingyue’s secret stash is empty right now—either she hasn’t snatched any yet, or your crabs cleaned her out!'
+                                        : '泠月喵兜里现在一条鱼也没有——要么还没开张，要么已经被你的大螃蟹洗劫一空啦喵！'}
+                                </div>
+                            ) : (
+                                <ul className="saudade-fishing-stash-list">
+                                    {catStashEntries.map(({item, count}) => {
+                                        const meta = RARITY_META[item.rarity];
+                                        return (
+                                            <li key={item.id} className="saudade-fishing-stash-row">
+                                                <span className="saudade-fishing-dex-icon">
+                                                    <CatchSvgIcon id={item.id} size={40} />
+                                                </span>
+                                                <div className="saudade-fishing-stash-info">
+                                                    <div className="saudade-fishing-stash-title">
+                                                        <span>{isEn ? item.enName : item.name}</span>
+                                                        <span className="saudade-fishing-rarity" style={{backgroundColor: meta.color}}>
+                                                            {isEn ? meta.enLabel : meta.label}
+                                                        </span>
+                                                    </div>
+                                                    <span className="saudade-fishing-dex-flavor">
+                                                        {isEn ? item.enCatLine : item.catLine}
+                                                    </span>
+                                                </div>
+                                                <span className="saudade-fishing-stash-count is-cat">×{count}</span>
+                                            </li>
+                                        );
+                                    })}
+                                </ul>
+                            )}
+                        </div>
+                    ) : drawerTab === 'dex' ? (
                         <>
                             <div className="saudade-fishing-summary">
                                 <div className="saudade-fishing-stat-box">

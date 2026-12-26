@@ -77,6 +77,36 @@ body.saudade-fishing-active #waifu-tool {
     line-height: 1;
 }
 
+.saudade-fishing-pill.is-clickable {
+    cursor: pointer;
+    transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.saudade-fishing-pill.is-clickable:hover {
+    background: #fff;
+    transform: translateY(-1px);
+    box-shadow: 0 8px 22px rgba(64, 38, 60, 0.2);
+}
+
+.saudade-fishing-pill.is-clickable:active {
+    transform: translateY(0);
+}
+
+.saudade-fishing-pill.is-bag.is-open {
+    border-color: #10b981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+}
+
+.saudade-fishing-pill.is-cat.is-open,
+.saudade-fishing-btn.is-open {
+    border-color: #c2557d;
+    box-shadow: 0 0 0 3px rgba(194, 85, 125, 0.22);
+}
+
+.saudade-fishing-stage.is-dark .saudade-fishing-pill.is-clickable:hover {
+    background: rgba(38, 34, 54, 0.96);
+}
+
 .saudade-fishing-pill.is-bag {
     border-color: rgba(46, 152, 118, 0.34);
     color: #1f6b53;
@@ -141,7 +171,37 @@ body.saudade-fishing-active #waifu-tool {
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
 }
 
-.saudade-fishing-stage.is-dark .saudade-fishing-pill.is-bag {
+.saudade-fishing-stage.is-dark .saudade-fishing-pill.is-clickable {
+    cursor: pointer;
+    transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.saudade-fishing-pill.is-clickable:hover {
+    background: #fff;
+    transform: translateY(-1px);
+    box-shadow: 0 8px 22px rgba(64, 38, 60, 0.2);
+}
+
+.saudade-fishing-pill.is-clickable:active {
+    transform: translateY(0);
+}
+
+.saudade-fishing-pill.is-bag.is-open {
+    border-color: #10b981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+}
+
+.saudade-fishing-pill.is-cat.is-open,
+.saudade-fishing-btn.is-open {
+    border-color: #c2557d;
+    box-shadow: 0 0 0 3px rgba(194, 85, 125, 0.22);
+}
+
+.saudade-fishing-stage.is-dark .saudade-fishing-pill.is-clickable:hover {
+    background: rgba(38, 34, 54, 0.96);
+}
+
+.saudade-fishing-pill.is-bag {
     border-color: rgba(112, 224, 184, 0.36);
     color: #96ecd0;
 }
@@ -216,170 +276,173 @@ body.saudade-fishing-active #waifu-tool {
     color: #f6e7f2;
 }
 
-/* QTE Sequence Control Panel (clickable / touchable virtual keys + keyboard) */
-.saudade-fishing-qte {
+/* Dredge-Style Concentric-Ring Fishing Minigame */
+.saudade-fishing-dredge {
     position: absolute;
     left: 50%;
-    bottom: 186px;
-    transform: translateX(-50%);
-    z-index: 24;
-    min-width: min(360px, calc(100vw - 24px));
-    max-width: calc(100vw - 20px);
-    padding: 12px 16px 14px;
-    border-radius: 20px;
-    background: rgba(255, 251, 253, 0.96);
-    border: 2px solid rgba(232, 74, 120, 0.55);
-    box-shadow: 0 14px 36px rgba(68, 24, 48, 0.28);
+    top: 50%;
+    transform: translate(-50%, -54%);
+    z-index: 25;
+    padding: 14px 18px 13px;
+    border-radius: 24px;
+    background: rgba(15, 23, 36, 0.9);
+    border: 1.5px solid rgba(52, 211, 153, 0.45);
+    box-shadow: 0 18px 46px rgba(4, 10, 22, 0.55), 0 0 0 1px rgba(148, 197, 238, 0.12) inset;
     backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: #eef7ff;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 10px;
-    animation: fishing-qte-in 0.2s cubic-bezier(0.22, 1.32, 0.36, 1);
+    gap: 8px;
+    cursor: pointer;
+    animation: fishing-dredge-in 0.2s cubic-bezier(0.22, 1.32, 0.36, 1);
 }
 
-.saudade-fishing-qte.is-shake {
-    animation: fishing-qte-shake 0.24s ease-in-out;
-    border-color: #ef4444;
+.saudade-fishing-dredge.is-shake {
+    animation: fishing-dredge-shake 0.24s ease-in-out;
+    border-color: rgba(244, 63, 94, 0.85);
 }
 
-.saudade-fishing-stage.is-dark .saudade-fishing-qte {
-    background: rgba(28, 24, 42, 0.95);
-    border-color: rgba(244, 114, 152, 0.65);
-    color: #fff2fa;
-}
-
-.saudade-fishing-qte-header {
+.saudade-fishing-dredge-header {
     width: 100%;
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 14px;
     font-size: 13px;
-    font-weight: 700;
-    color: #b4365e;
-}
-
-.saudade-fishing-stage.is-dark .saudade-fishing-qte-header {
-    color: #ff9ab8;
-}
-
-.saudade-fishing-qte-bar {
-    width: 100%;
-    height: 7px;
-    border-radius: 999px;
-    background: rgba(166, 78, 112, 0.16);
-    overflow: hidden;
-}
-
-.saudade-fishing-qte-fill {
-    width: 100%;
-    height: 100%;
-    border-radius: 999px;
-    background: linear-gradient(90deg, #ff6b6b, #f59e0b, #34d399);
-    transform-origin: left center;
-    will-change: transform;
-}
-
-.saudade-fishing-qte-keys {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-
-.saudade-fishing-qte-key {
-    min-width: 48px;
-    height: 48px;
-    padding: 0 12px;
-    border-radius: 14px;
-    border: 2px solid rgba(166, 78, 112, 0.26);
-    background: #fff;
-    color: #4f3149;
-    font-size: 20px;
     font-weight: 800;
+    letter-spacing: 0.02em;
+    color: #a7f3d0;
+}
+
+.saudade-fishing-dredge-timer {
+    font-variant-numeric: tabular-nums;
+    color: #fde68a;
+}
+
+.saudade-fishing-dredge-wheel-btn {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    margin: 0;
+    line-height: 0;
+    border-radius: 50%;
+    cursor: pointer;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    cursor: pointer;
-    box-shadow: 0 4px 10px rgba(64, 32, 56, 0.1);
-    transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+    transition: transform 0.08s ease;
 }
 
-.saudade-fishing-stage.is-dark .saudade-fishing-qte-key {
-    background: rgba(45, 39, 64, 0.95);
-    border-color: rgba(230, 175, 208, 0.28);
-    color: #f6e8f3;
+.saudade-fishing-dredge-wheel-btn:active {
+    transform: scale(0.975);
 }
 
-.saudade-fishing-qte-key.is-current {
-    border-color: #e84374;
-    background: linear-gradient(135deg, #fff0f5, #ffe0ec);
-    color: #c2255c;
-    transform: scale(1.1);
-    box-shadow: 0 0 0 4px rgba(232, 67, 116, 0.2);
+.saudade-fishing-dredge-canvas {
+    display: block;
+    border-radius: 50%;
 }
 
-.saudade-fishing-stage.is-dark .saudade-fishing-qte-key.is-current {
-    background: linear-gradient(135deg, #6b2442, #8c2e56);
-    color: #fff;
-    border-color: #ff85ab;
+.saudade-fishing-dredge-status {
+    min-height: 18px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #cbd5e1;
+    text-align: center;
 }
 
-.saudade-fishing-qte-key.is-done {
-    border-color: #22c55e;
-    background: rgba(34, 197, 94, 0.16);
-    color: #15803d;
-    transform: scale(0.95);
+.saudade-fishing-dredge-status .is-perfect {
+    color: #fde047;
 }
 
-.saudade-fishing-stage.is-dark .saudade-fishing-qte-key.is-done {
-    color: #86efac;
-    background: rgba(34, 197, 94, 0.24);
+.saudade-fishing-dredge-status .is-hit {
+    color: #6ee7b7;
 }
 
-.saudade-fishing-qte-key.is-reel {
+.saudade-fishing-dredge-status .is-miss {
+    color: #fda4af;
+}
+
+@keyframes fishing-dredge-in {
+    from { opacity: 0; transform: translate(-50%, -50%) scale(0.9); }
+    to { opacity: 1; transform: translate(-50%, -54%) scale(1); }
+}
+
+@keyframes fishing-dredge-shake {
+    0%, 100% { transform: translate(-50%, -54%); }
+    25% { transform: translate(calc(-50% - 7px), -54%); }
+    75% { transform: translate(calc(-50% + 7px), -54%); }
+}
+
+/* Stash Lists (My Bag / Cat Stash Drawer Views) */
+.saudade-fishing-stash-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.saudade-fishing-stash-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 11px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.78);
+    border: 1px solid rgba(166, 78, 112, 0.14);
+}
+
+.saudade-fishing-stage.is-dark .saudade-fishing-stash-row {
+    background: rgba(42, 37, 58, 0.8);
+    border-color: rgba(220, 175, 205, 0.16);
+}
+
+.saudade-fishing-stash-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.saudade-fishing-stash-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.saudade-fishing-stash-count {
     font-size: 14px;
-    padding: 0 16px;
-    gap: 4px;
+    font-weight: 800;
+    padding: 4px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
-.saudade-fishing-qte-key.is-reel.is-current {
-    background: linear-gradient(135deg, #ff7a59, #e84374);
-    color: #fff;
-    border-color: #fff;
-    animation: fishing-reel-pulse 0.38s ease-in-out infinite alternate;
+.saudade-fishing-stash-count.is-bag {
+    background: rgba(16, 185, 129, 0.14);
+    color: #0f766e;
 }
 
-.saudade-fishing-qte-key.is-reel.is-busy {
-    opacity: 0.78;
-    cursor: wait;
-    animation: none;
+.saudade-fishing-stash-count.is-cat {
+    background: rgba(194, 85, 125, 0.14);
+    color: #a63d66;
 }
 
-.saudade-fishing-qte-hint {
-    font-size: 11.5px;
-    color: #7c6278;
+.saudade-fishing-stage.is-dark .saudade-fishing-stash-count.is-bag {
+    background: rgba(16, 185, 129, 0.24);
+    color: #6ee7b7;
 }
 
-.saudade-fishing-stage.is-dark .saudade-fishing-qte-hint {
-    color: #b7a2b8;
-}
-
-@keyframes fishing-qte-in {
-    from { opacity: 0; transform: translateX(-50%) translateY(10px) scale(0.94); }
-    to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
-}
-
-@keyframes fishing-qte-shake {
-    0%, 100% { transform: translateX(-50%); }
-    25% { transform: translateX(calc(-50% - 7px)); }
-    75% { transform: translateX(calc(-50% + 7px)); }
-}
-
-@keyframes fishing-reel-pulse {
-    from { transform: scale(1.06); }
-    to { transform: scale(1.14); }
+.saudade-fishing-stage.is-dark .saudade-fishing-stash-count.is-cat {
+    background: rgba(236, 72, 153, 0.24);
+    color: #f9a8d4;
 }
 
 /* Lingyue Catgirl Sprite Actor */
@@ -1015,15 +1078,9 @@ body.saudade-fishing-active #waifu-tool {
         font-size: 11.5px;
     }
 
-    .saudade-fishing-qte {
-        bottom: 148px;
-        padding: 10px 12px 12px;
-    }
-
-    .saudade-fishing-qte-key {
-        min-width: 44px;
-        height: 44px;
-        font-size: 18px;
+    .saudade-fishing-dredge {
+        padding: 10px 14px 11px;
+        transform: translate(-50%, -56%) scale(0.9);
     }
 
     .saudade-fishing-prompt {
@@ -1039,8 +1096,7 @@ body.saudade-fishing-active #waifu-tool {
 @media (prefers-reduced-motion: reduce) {
     .saudade-fishing-cat-body,
     .saudade-fishing-mouth-fish,
-    .saudade-fishing-qte,
-    .saudade-fishing-qte-key,
+    .saudade-fishing-dredge,
     .saudade-fishing-result {
         animation: none !important;
     }
