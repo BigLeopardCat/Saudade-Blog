@@ -4,9 +4,9 @@ import type {GenerationJob} from '../../src/apis/imageGenerationApi'
 
 test.use({entry:'gallery',viewport:{width:1280,height:900}})
 test.beforeEach(async({page,sandboxURL})=>{
-  await page.route(`${sandboxURL}api/protect/gallery/transfers`,route=>{
+  await page.route(`${sandboxURL}api/v1/admin/gallery/transfers`,route=>{
     expect(route.request().method()).toBe('GET')
-    return route.fulfill({json:{code:200,data:[]}})
+    return route.fulfill({json:{data:[]}})
   })
 })
 test('image generation requires request approval and a separate visible-result acceptance',async({page,sandboxURL})=>{
