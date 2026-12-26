@@ -29,8 +29,9 @@ jobs:
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
-
       deploy: "${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}"
+      backend_candidate: ${{ steps.candidate.outputs.build }}
+      build_backend: "${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' || steps.candidate.outputs.build == 'true' }}"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,22 +54,40 @@ jobs:
               - 'frontend/public/**'
               - 'frontend/package.json'
               - 'frontend/package-lock.json'
-
               - 'frontend/index.html'
               - 'frontend/vite.config.ts'
               - 'frontend/tsconfig.json'
               - 'frontend/tsconfig.node.json'
-
               - 'frontend/widget.lock.json'
               - 'frontend/scripts/**'
             infra:
               - '.github/workflows/**'
               - 'scripts/deploy/**'
-  check:
-    runs-on: ubuntu-latest
-    outputs:
-      backend_candidate: ${{ steps.candidate.outputs.build }}
 
+      - name: Detect backend candidate changes
+        id: candidate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            BASE="$PR_BASE"
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            BASE="$PUSH_BEFORE"
+          else
+            echo 'build=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --quiet "$BASE" HEAD -- src Cargo.toml Cargo.lock .github/workflows/deploy.yml frontend/widget.lock.json; then
+            echo 'build=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'build=true' >> "$GITHUB_OUTPUT"
+          fi
+
+  check-rust:
+    needs: check-changes
+    runs-on: ubuntu-latest
     services:
       postgres:
         image: postgres:16
@@ -92,19 +111,6 @@ jobs:
       - name: Workflow syntax and expressions
         run: bash scripts/ci/lint-workflows.sh
 
-      - name: 锁文件不许带本机镜像源
-
-        run: |
-          set -euo pipefail
-          bad="$(grep -o '"resolved": "[^"]*"' frontend/package-lock.json \
-                 | grep -v 'https://registry.npmjs.org/' || true)"
-          if [ -n "$bad" ]; then
-            echo "$bad" | sed 's/^/  /'
-            echo "::error::锁文件里有非官方源的 resolved（多半是本机的 npm 镜像混进去了）"
-            exit 1
-          fi
-          echo "✓ 锁里 $(grep -c '"resolved"' frontend/package-lock.json) 条 resolved 全在 registry.npmjs.org"
-
       - name: Setup Rust
         uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f # v2.0.0
         with:
@@ -116,30 +122,17 @@ jobs:
       - name: Cache cargo (test profile)
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # 测试与发行构建使用独立 Cargo 缓存。
+          # 测试与发行构建使用独立 Cargo 缓存，避免 debug/release 互相驱逐。
           key: cargo-test
-
 
       - name: Setup optional graph tool test environment
         uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081 # v5
         with:
           enable-cache: true
           cache-dependency-glob: tools/article-graph/uv.lock
+
       - name: Optional graph derivation without Agent or provider access
         run: uv run --locked --python 3.12 --project tools/article-graph python -m unittest discover -s tools/article-graph -p 'test_*.py'
-
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Fetch widget frontend（按 widget.lock.json 钉的 sha）
-        # 先验证固定组件，避免构建并发布缺少看板娘资源的快照。
-        run: npm run fetch:widget
-        working-directory: ./frontend
 
       - name: Wait for PostgreSQL（真库集成测的服务容器）
         run: |
@@ -165,6 +158,7 @@ jobs:
           echo "✓ 结构就绪：$(docker exec ${{ job.services.postgres.id }} \
             psql -U postgres -d saudade_blog -X -q -t -A \
             -c "SELECT count(*) FROM pg_tables WHERE schemaname='public'") 张表"
+
       - name: Export and verify database index contract
         env:
           PSQL_BIN: docker exec -i ${{ job.services.postgres.id }} psql -U postgres
@@ -172,7 +166,7 @@ jobs:
           python3 scripts/deploy/database_indexes.py export --output database-indexes.json --source-commit "$GITHUB_SHA"
           python3 scripts/deploy/database_indexes.py check --contract database-indexes.json --source-commit "$GITHUB_SHA"
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: database-indexes-${{ github.sha }}
           path: database-indexes.json
@@ -214,6 +208,40 @@ jobs:
           ANNOUNCEMENT_OPERATION_TEST_PG=1 DATABASE_INDEX_TEST_PG=1 PSQL_BIN="docker exec -i ${{ job.services.postgres.id }} psql -U postgres" \
             python3 -m unittest discover -s tests/ops -v
 
+  check-frontend:
+    needs: check-changes
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 锁文件不许带本机镜像源
+        run: |
+          set -euo pipefail
+          bad="$(grep -o '"resolved": "[^"]*"' frontend/package-lock.json \
+                 | grep -v 'https://registry.npmjs.org/' || true)"
+          if [ -n "$bad" ]; then
+            echo "$bad" | sed 's/^/  /'
+            echo "::error::锁文件里有非官方源的 resolved（多半是本机的 npm 镜像混进去了）"
+            exit 1
+          fi
+          echo "✓ 锁里 $(grep -c '"resolved"' frontend/package-lock.json) 条 resolved 全在 registry.npmjs.org"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Fetch widget frontend（按 widget.lock.json 钉的 sha）
+        # 先验证固定组件，避免构建并发布缺少看板娘资源的快照。
+        run: npm run fetch:widget
+        working-directory: ./frontend
+
       - name: Install frontend deps
         run: npm ci
         working-directory: ./frontend
@@ -231,7 +259,6 @@ jobs:
         working-directory: ./frontend
 
       - name: ESLint
-
         run: npm run lint
         working-directory: ./frontend
 
@@ -244,55 +271,56 @@ jobs:
           npm run build
         working-directory: ./frontend
 
-      - name: Detect backend candidate changes
-        id: candidate
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
-        run: |
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            BASE="$PR_BASE"
-          elif [ "$EVENT_NAME" = "push" ] && [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]; then
-            BASE="$PUSH_BEFORE"
-          else
-            echo 'build=true' >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if git diff --quiet "$BASE" HEAD -- src Cargo.toml Cargo.lock .github/workflows/deploy.yml frontend/widget.lock.json; then
-            echo 'build=false' >> "$GITHUB_OUTPUT"
-          else
-            echo 'build=true' >> "$GITHUB_OUTPUT"
-          fi
+  build-backend:
+    needs: check-changes
+    if: needs.check-changes.outputs.build_backend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Build reviewable backend candidate
-        if: steps.candidate.outputs.build == 'true'
+      - name: Setup Rust
+        uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f # v2.0.0
+        with:
+          toolchain: 1.100.1
+          rustflags: "-D warnings"
+          cache: false
+
+      - name: Cache cargo (release profile)
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: cargo-release
+
+      - name: Build single-source release backend artifact
         env:
           SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           cargo build --release --locked
-          mkdir backend-candidate
+          mkdir -p backend-candidate
           cp target/release/saudade_blog_bin backend-candidate/
           python3 - <<'PY'
-          import hashlib,json,os,subprocess
+          import hashlib, json, os, subprocess
           from pathlib import Path
-          binary=Path('backend-candidate/saudade_blog_bin')
+          binary = Path('backend-candidate/saudade_blog_bin')
           Path('backend-candidate/provenance.json').write_text(json.dumps({
-            'source_head':os.environ['SOURCE_HEAD'],
-            'tested_merge':subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),
-            'sha256':hashlib.sha256(binary.read_bytes()).hexdigest()}))
+            'source_head': os.environ['SOURCE_HEAD'],
+            'tested_merge': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
+            'sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),
+          }))
           PY
 
       - name: Upload backend candidate
-        if: steps.candidate.outputs.build == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: backend-candidate-${{ github.sha }}
           path: backend-candidate/
           retention-days: 7
 
-  browser:
-    needs: check
+  cross-repo-e2e:
+    needs: [check-changes, build-backend]
+    if: needs.check-changes.outputs.backend_candidate == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -310,7 +338,74 @@ jobs:
           --health-interval=5s
           --health-timeout=5s
           --health-retries=10
-    timeout-minutes: 20
+    timeout-minutes: 10
+    env:
+      TZ: Asia/Shanghai
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout pinned Agent contract fixture
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: BigLeopardCat/saudade-blog-agent
+          ref: c1c24bdd8236347d11558e5420f39b393eaffb7a
+          path: _agent-stack
+          persist-credentials: false
+
+      - name: Setup stack Python
+        uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081 # v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: _agent-stack/uv.lock
+
+      - name: Download verified backend candidate
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: backend-candidate-${{ github.sha }}
+          path: ${{ runner.temp }}/chat-stack-bin
+
+      - name: Prepare isolated stack dependencies
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y postgresql-client
+          chmod +x '${{ runner.temp }}/chat-stack-bin/saudade_blog_bin'
+          uv sync --locked --no-dev --project _agent-stack
+
+      - name: Real cross-repo E2E contract drill
+        timeout-minutes: 4
+        working-directory: _agent-stack
+        env:
+          CHAT_STACK_PG_ADMIN_DSN: postgres://postgres:isolated-stack-ci-password@127.0.0.1:5432/postgres
+          CHAT_STACK_ARTIFACT_DIR: ${{ runner.temp }}/chat-stack-logs
+          SAUDADE_IGNORE_ENV_FILE: '1'
+        run: |
+          uv run --frozen --no-dev python scripts/ci/chat_stack.py \
+            --blog '${{ github.workspace }}' \
+            --backend '${{ runner.temp }}/chat-stack-bin/saudade_blog_bin'
+
+      - name: Keep synthetic stack evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chat-stack-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/chat-stack-logs
+          retention-days: 7
+          if-no-files-found: ignore
+
+  browser:
+    needs: check-changes
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     env:
       TZ: Asia/Shanghai
     defaults:
@@ -352,74 +447,35 @@ jobs:
         env:
           PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT: 45000
         run: npx --no-install playwright install chromium
-      - name: Checkout pinned Agent contract fixture
-        if: needs.check.outputs.backend_candidate == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: BigLeopardCat/saudade-blog-agent
-          ref: c1c24bdd8236347d11558e5420f39b393eaffb7a
-          path: _agent-stack
-          persist-credentials: false
-      - name: Setup stack Python
-        if: needs.check.outputs.backend_candidate == 'true'
-        uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081 # v5
-        with:
-          enable-cache: true
-          cache-dependency-glob: _agent-stack/uv.lock
-      - name: Prepare isolated stack dependencies and candidate
-        if: needs.check.outputs.backend_candidate == 'true'
-        timeout-minutes: 6
-        working-directory: ${{ github.workspace }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          sudo apt-get install --no-install-recommends -y postgresql-client
-          gh run download '${{ github.run_id }}' -R '${{ github.repository }}' \
-            -n 'backend-candidate-${{ github.sha }}' \
-            -D '${{ runner.temp }}/chat-stack-bin'
-          chmod +x '${{ runner.temp }}/chat-stack-bin/saudade_blog_bin'
-          uv sync --locked --no-dev --project _agent-stack
-      - name: Real cross-repo E2E contract drill
-        if: needs.check.outputs.backend_candidate == 'true'
-        timeout-minutes: 4
-        working-directory: _agent-stack
-        env:
-          CHAT_STACK_PG_ADMIN_DSN: postgres://postgres:isolated-stack-ci-password@127.0.0.1:5432/postgres
-          CHAT_STACK_ARTIFACT_DIR: ${{ runner.temp }}/chat-stack-logs
-          SAUDADE_IGNORE_ENV_FILE: '1'
-        run: |
-          uv run --frozen --no-dev python scripts/ci/chat_stack.py \
-            --blog '${{ github.workspace }}' \
-            --backend '${{ runner.temp }}/chat-stack-bin/saudade_blog_bin'
-      - name: Keep synthetic stack evidence
-        if: ${{ always() && needs.check.outputs.backend_candidate == 'true' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: chat-stack-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/chat-stack-logs
-          retention-days: 7
-          if-no-files-found: ignore
-      - run: npm run test:browser
+      - name: Run Playwright browser tests (shard ${{ matrix.shard }}/3)
+        run: npm run test:browser -- --shard=${{ matrix.shard }}/3
       - name: Keep homepage layout previews
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: homepage-layout
+          name: homepage-layout-shard-${{ matrix.shard }}
           path: frontend/test-results/**/pinned-*.png
           retention-days: 7
           if-no-files-found: ignore
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: browser-failures
+          name: browser-failures-shard-${{ matrix.shard }}
           path: |
             frontend/test-results/
             frontend/playwright-report/
           retention-days: 7
 
   build-and-deploy:
-    needs: [check-changes, check, browser]
+    needs: [check-changes, check-rust, check-frontend, browser, build-backend, cross-repo-e2e]
+    if: >-
+      always()
+      && needs.check-changes.outputs.deploy == 'true'
+      && needs.check-rust.result == 'success'
+      && needs.check-frontend.result == 'success'
+      && needs.browser.result == 'success'
+      && needs.build-backend.result == 'success'
+      && (needs.cross-repo-e2e.result == 'success' || needs.cross-repo-e2e.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -427,27 +483,36 @@ jobs:
         with:
           persist-credentials: false
 
-
-      - name: Setup Rust
-        if: needs.check-changes.outputs.deploy == 'true'
-        uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f # v2.0.0
+      - name: Download verified backend binary
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          toolchain: 1.100.1
-          rustflags: "-D warnings"
-          cache: false
+          name: backend-candidate-${{ github.sha }}
+          path: ${{ runner.temp }}/backend-candidate
 
-      - name: Cache cargo (release profile)
-        if: needs.check-changes.outputs.deploy == 'true'
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: cargo-release
-
-      - name: Build Backend
-        if: needs.check-changes.outputs.deploy == 'true'
-        run: cargo build --release --locked
+      - name: Verify backend binary provenance
+        env:
+          CANDIDATE_DIR: ${{ runner.temp }}/backend-candidate
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, sys
+          from pathlib import Path
+          cdir = Path(os.environ['CANDIDATE_DIR'])
+          prov = json.loads((cdir / 'provenance.json').read_text())
+          binary = cdir / 'saudade_blog_bin'
+          actual = hashlib.sha256(binary.read_bytes()).hexdigest()
+          expected = prov.get('sha256')
+          if actual != expected:
+              sys.exit(f'Backend binary sha256 mismatch: expected {expected}, got {actual}')
+          head = os.environ['GITHUB_SHA']
+          if prov.get('tested_merge') != head:
+              sys.exit(f'Backend provenance commit mismatch: {prov.get("tested_merge")} != {head}')
+          print(f'✓ Verified backend artifact provenance sha256={actual[:16]}... commit={head[:12]}')
+          PY
+          mkdir -p target/release
+          install -m 0755 "$CANDIDATE_DIR/saudade_blog_bin" target/release/saudade_blog_bin
 
       - name: Setup Node.js
-        if: needs.check-changes.outputs.deploy == 'true'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
@@ -456,39 +521,30 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Build Frontend
-        if: needs.check-changes.outputs.deploy == 'true'
         env:
           NODE_OPTIONS: "--max-old-space-size=4096"
           VITE_CDN_BASEURL: ${{ vars.VITE_CDN_BASEURL }}
           VITE_SITE_URL: ${{ vars.VITE_SITE_URL }}
           VITE_SITE_AUTHOR: ${{ vars.VITE_SITE_AUTHOR }}
-
           VITE_SITE_TITLE: ${{ vars.VITE_SITE_TITLE }}
           VITE_SITE_DESCRIPTION: ${{ vars.VITE_SITE_DESCRIPTION }}
           VITE_SITE_KEYWORDS: ${{ vars.VITE_SITE_KEYWORDS }}
         run: |
           npm ci
-
           npm run fetch:widget
           npm run vendor:live2d
           npm run build
-
           test -f dist/live2d-widgets/chat-stream.js
           test -f dist/live2d_model/agent_2.model3.json
         working-directory: ./frontend
 
       - name: Download verified database index contract
-        if: needs.check-changes.outputs.deploy == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-            --name "database-indexes-$GITHUB_SHA" --dir "$RUNNER_TEMP/db-index-contract"
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: database-indexes-${{ github.sha }}
+          path: ${{ runner.temp }}/db-index-contract
 
       - name: Package & Upload to R2
-
-        if: needs.check-changes.outputs.deploy == 'true'
-
         env:
           DEPLOY_SHA: ${{ github.sha }}
           DATABASE_INDEX_CONTRACT: ${{ runner.temp }}/db-index-contract/database-indexes.json
@@ -500,16 +556,13 @@ jobs:
           python3 -m pip install -r scripts/deploy/requirements.txt
           python3 scripts/deploy/upload_to_r2.py
 
-
       - name: Trigger server deploy
-        if: needs.check-changes.outputs.deploy == 'true'
         env:
           DEPLOY_SHA: ${{ github.sha }}
           SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           SSH_HOST: ${{ secrets.SERVER_HOST }}
           SSH_USER: ${{ secrets.SERVER_USER }}
-          SSH_PORT: ${{ secrets.SSH_PORT }}
-
+          SSH_PORT: ${{ secrets.SERVER_PORT }}
           DEPLOY_REPO_DIR: ${{ vars.DEPLOY_REPO_DIR }}
         run: |
           echo "$SSH_KEY" > /tmp/deploy_key
