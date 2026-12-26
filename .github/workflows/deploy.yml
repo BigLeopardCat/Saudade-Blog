@@ -351,7 +351,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: BigLeopardCat/saudade-blog-agent
-          ref: 4396345b541c436c6550e6bc351d48d16821b2c8
+          ref: 1c714978db6d9dbf1c950d0d5db7f0a6f5c26523
           path: _agent-stack
           persist-credentials: false
 

@@ -14,7 +14,7 @@
 
 审阅和冲突处理增加交互，但避免静默覆盖。正确展示差异也不证明改稿质量，内容仍需审核；已采纳不等于已保存，更不等于已发布。
 
-实现入口：[编辑器](../frontend/src/pages/Dashboard/Notes/NewNotes/index.tsx)。规范：[协作编辑](article-collaboration.md)、[文章操作](article-actions.md)、[安全边界](security-boundary.md)。验证按[前端测试规范](frontend-testing.md)和[代码导读](code-reading.md)分别检查界面回报、API 版本冲突及真实数据库，不能用合成浏览器接口证明生产已保存。
+实现入口：[编辑器](../frontend/src/pages/Dashboard/Notes/NewNotes/index.tsx)。规范：[协作编辑](article-collaboration.md)、[v2 统一接口契约](v2-api-contract.md)、[安全边界](security-boundary.md)。验证按[前端测试规范](frontend-testing.md)和[代码导读](code-reading.md)分别检查界面回报、API 版本冲突及真实数据库，不能用合成浏览器接口证明生产已保存。
 
 ## 2. 宿主、运行时和组件独立固定版本
 

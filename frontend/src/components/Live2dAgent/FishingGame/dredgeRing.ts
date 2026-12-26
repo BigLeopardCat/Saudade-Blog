@@ -53,10 +53,10 @@ export type DredgeTapResult =
 
 export const DREDGE_MIN_RINGS = 3;
 export const DREDGE_MAX_RINGS = 5;
-const EDGE_FORGIVENESS_DEG = 3.5;
+const EDGE_FORGIVENESS_DEG = 2.5;
 export const DREDGE_MISS_PENALTY_MS = 550;
 export const DREDGE_MISS_COOLDOWN_MS = 260;
-export const DREDGE_PERFECT_BONUS_MS = 350;
+export const DREDGE_PERFECT_BONUS_MS = 250;
 
 const DIR_SEED_OFFSET: Record<Direction, number> = {
     up: 22,
@@ -94,13 +94,13 @@ export function createDredgeWheel(sequence: Direction[], windowMs: number): Dred
     const rings: DredgeRing[] = Array.from({length: count}, (_, idx) => {
         const dirToken = sequence[idx] ?? 'up';
         const direction: 1 | -1 = idx % 2 === 0 ? 1 : -1;
-        // Progressive Dredge rhythm: outermost ring is approachable, inner rings accelerate briskly.
-        const tierBoost = count >= 5 ? 12 : count >= 4 ? 6 : 0;
-        const speedDegPerSec = 136 + idx * 24 + tierBoost;
+        // Progressive high-tension Dredge rhythm: brisk base sweep with sharp inner acceleration.
+        const tierBoost = count >= 5 ? 24 : count >= 4 ? 12 : 0;
+        const speedDegPerSec = 178 + idx * 32 + tierBoost;
         // Outer ring always starts safely ahead of 0° so the player gets a fair first sweep.
         const seed = DIR_SEED_OFFSET[dirToken] ?? 45;
-        const baseSpan = count >= 5 ? 46 : count >= 4 ? 48 : 50;
-        const primarySpan = Math.max(32, baseSpan - idx * 4);
+        const baseSpan = count >= 5 ? 40 : count >= 4 ? 42 : 44;
+        const primarySpan = Math.max(24, baseSpan - idx * 4);
         const primaryStart =
             idx === 0
                 ? normalizeDeg(58 + (seed % 72))

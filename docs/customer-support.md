@@ -2,17 +2,18 @@
 
 访客在 `/support` 查看公开常见问题。登录后可提问或直接提交工单，从「我的咨询与工单」查看历次回复。咨询可转为工单，沿用原编号和历史。管理员在 `/dashboard/support` 按状态筛选并回复，已解决的记录可以重新打开。
 
-## 接口
+## 接口（统一 `/api/v1/*`）
 
-公开知识条目来自 `GET /api/public/support/topics`。每个条目含稳定的 `id`、问题、答复和站内路径。其他接口需要博客登录身份。管理员队列走后台的实时角色校验，普通账号只能访问自己提交的记录。
+公开帮助条目来自 `GET /api/v1/public/support/topics`（亦兼容 `/api/public/support/topics`）。每个条目含稳定的 `id`、问题、答复和站内路径。其他接口需要博客登录身份；管理员队列走后台的实时角色校验，普通账号只能访问自己提交的记录。
 
 | 操作 | 请求 |
 | --- | --- |
-| 列出我的记录 | `GET /api/protected/support/cases` |
-| 发起咨询或工单 | `POST /api/protected/support/cases` |
-| 读取一条记录及时间线 | `GET /api/protected/support/cases/{id}` |
-| 回复、转工单、解决或重开 | `POST /api/protected/support/cases/{id}/events` |
-| 客服队列、详情与处理 | 在上述列表、详情与事件路径中将 `/protected/support/` 换为 `/protected/admin/support/` |
+| 列出我的记录 | `GET /api/v1/me/support/cases` |
+| 发起咨询或工单 | `POST /api/v1/me/support/cases` |
+| 读取一条记录及时间线 | `GET /api/v1/me/support/cases/{id}` |
+| 回复、转工单、解决、重开或评分 | `POST /api/v1/me/support/cases/{id}/events` / `/rating` |
+| 客服队列、详情、处理与报表 | `GET/POST /api/v1/admin/support/cases*`、`GET /api/v1/admin/stats/support` |
+| 内部异步协作预审与超时归档 | `GET/POST /api/v1/internal/escalations/*`（端点级时间戳 HMAC-SHA256） |
 
 创建请求包含 `kind`（`question` 或 `ticket`）、`subject`（1–120 字）、`body`（1–4000 字）和客户端生成的 UUID `requestId`。身份与发送方标签由服务端确定。列表可按 `status` 筛选，以编号倒序返回，详情页中的事件按时间顺序展示。两者每页最多 30 条，用返回的 `nextBefore` 作为下一次请求的 `before` 读取更早的数据。
 
@@ -26,27 +27,8 @@
 
 在已初始化的独立 PostgreSQL 中配置 `TEST_PG_URL` 与测试专用 `JWT_SECRET`，执行 `cargo test --locked --test customer_support_pg`。该测试使用实际路由和三个合成身份，覆盖咨询、并发重复提交、转工单、人工回复、状态冲突、关闭重开和私有记录隔离。
 
-## 启用泠月喵客服
+## 与泠月喵 Agent 及异步运营协作联动
 
-看板娘的「问题反馈」进入客服模式。Lunima 负责从公开帮助、公开文章搜索查找答案，信息不足时请求补充，敏感或超出范围的问题沿用原对话转后台工单。客服使用站内规则和公开数据，私有对话不会离开博客部署环境。后台接手、用户转人工或提交更新后，数据库拒绝旧轮次结果。
-
-已有站点按顺序执行 0040 与 [0041 客服会话迁移](../scripts/migration/pg/0041_lunima_support_turns.sql)，再发布应用。已有站点启用新进程时停止旧版首次咨询脚本。
-
-为助手单独创建一个仅可登录的 PostgreSQL 角色，例如 `support_worker`，通过站点现有的私有凭据管理方式配置登录。以表所有者授予以下权限。
-
-```sql
-GRANT USAGE ON SCHEMA public TO support_worker;
-GRANT SELECT ON public.support_pending_turn TO support_worker;
-GRANT EXECUTE ON FUNCTION public.support_publish_assistant(integer, integer, integer, text, boolean) TO support_worker;
-```
-
-在 Python 3.11+ 的专用虚拟环境中安装与服务器架构匹配的 Lunima 0.2.0 wheel 与 psycopg 3。`LUNIMA_WHEEL` 指向已取得的本地 wheel 文件。为服务配置 `SUPPORT_WORKER_DATABASE_URL`（上述角色的 DSN）、`SUPPORT_RUNTIME_DB`（该服务独占、可持久写入的 SQLite 路径）和 `SUPPORT_BLOG_URL`（可达的博客后端，默认 `http://127.0.0.1:3000`）。
-
-```sh
-python -m pip install "$LUNIMA_WHEEL" 'psycopg[binary]>=3.2,<4'
-python tools/support-worker/agent_worker.py
-```
-
-将 `agent_worker.py` 与安装好 wheel 的虚拟环境一并放入同一个固定发布目录，按 [systemd 模板](../deploy/systemd/saudade-support.service.template)配置。运行时数据库可设为 `/var/lib/saudade-support/runtime.sqlite`。同一运行时文件保持一个所有者进程。`SUPPORT_WORKERS` 默认 4，支持 1–16。从低值开始，按站内接口和数据库压测调整。首次验收可附加 `--once` 处理一批。停止助手期间博客仍可接收并人工处理工单，重启后从待处理轮次继续。
-
-用 `python -m unittest discover -s tools/support-worker -v` 可在临时 SQLite 上复验匹配、歧义转人工、私有正文和跨账号历史隔离，以及重启后复用同一任务。
+- **站内咨询与工单（`my_support`）**：登录用户在看板娘对话中可直接查询帮助、提工单、查进度或给出满意度评分。
+- **异步运营协作（ADR-0043）**：对于需要站长审批的事项（如额度调整、异议申诉），用户侧 Agent 通过 `request_operator_decision` 发起异步协作工单；站长可在 `/dashboard/support` 或通过外部 Blog MCP（`ops_list_escalations` / `ops_resolve_escalation`）审批，结果自动回写站内通知。
+- **0-Token 确定性白名单预审**：后台 `saudade-scheduler` 守护线程定期通过带防重放签名的 `/api/v1/internal/escalations/*` 检查待处理协作单，默认 Fail-Closed；仅在管理员于 `ops_memory` 显式开启 `pretriage.quota_adjust` 规则且满足全部硬性条件时自动放行并记录审计日志。

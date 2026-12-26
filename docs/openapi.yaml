@@ -1,0 +1,332 @@
+openapi: 3.1.0
+info:
+  title: Saudade-Blog Unified v1 API
+  version: 1.0.0
+  description: >
+    Machine-readable contract for the unified `/api/v1/*` surface of Saudade-Blog.
+    Human-readable behavioral semantics and invariants live in `docs/v2-api-contract.md`;
+    the exhaustive compile-time route guard lives in `docs/route-inventory.txt`.
+servers:
+  - url: https://example.com
+    description: Production deployment origin (replace with your SITE_URL)
+  - url: http://127.0.0.1:3000
+    description: Local development server
+
+tags:
+  - name: Health
+    description: Liveness and readiness probes
+  - name: Public
+    description: Unauthenticated read-only content, site overview, tours, and fishing leaderboard
+  - name: Me
+    description: Authenticated reader self-service (profile, bookmarks, inbox, support, fishing)
+  - name: Chat
+    description: Resumable SSE chat runs, HITL approval recovery, and conversation history
+  - name: Admin
+    description: RBAC-guarded administrator content, moderation, gallery, reports, and support ops
+  - name: Internal
+    description: Loopback/HMAC-authenticated service-to-service callbacks (Blog <-> Agent)
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Login JWT (or HttpOnly session cookie + X-CSRF-Token on state-changing requests) or scoped delegation token.
+    InternalHmacAuth:
+      type: apiKey
+      in: header
+      name: X-Internal-Signature
+      description: >
+        HMAC-SHA256 signature computed with `RUN_SETTLE_SECRET` (or `RAG_WEBHOOK_SECRET` for RAG events)
+        bound to `X-Internal-Timestamp` (anti-replay window) and request method/path/body.
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+      description: Deterministic client key preventing duplicate execution on retries.
+  schemas:
+    EnvelopeError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+    OkEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data: {}
+
+paths:
+  /api/health/ready:
+    get:
+      tags: [Health]
+      summary: Readiness probe (checks PostgreSQL connectivity)
+      responses:
+        '200':
+          description: Service ready
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ready: {type: boolean}
+        '503':
+          description: Database unavailable
+
+  /api/v1/public/overview:
+    get:
+      tags: [Public]
+      summary: Aggregated site overview (announcements, talks, categories, tags, stats)
+      responses:
+        '200':
+          description: Overview payload (supports weak ETag / 304)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OkEnvelope'}
+
+  /api/v1/public/articles:
+    get:
+      tags: [Public]
+      summary: Paginated public articles with optional category, tag, and keyword filters
+      parameters:
+        - {name: page, in: query, schema: {type: integer, minimum: 1}}
+        - {name: page_size, in: query, schema: {type: integer, minimum: 1, maximum: 50}}
+        - {name: category, in: query, schema: {type: string}}
+        - {name: tag, in: query, schema: {type: string}}
+        - {name: q, in: query, schema: {type: string}}
+      responses:
+        '200':
+          description: Article list
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OkEnvelope'}
+
+  /api/v1/public/articles/{id}:
+    get:
+      tags: [Public]
+      summary: Read a single public article (or draft/private when authenticated as admin)
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+      responses:
+        '200':
+          description: Article document
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OkEnvelope'}
+        '404':
+          description: Article not found or inaccessible
+
+  /api/v1/public/fishing/leaderboard:
+    get:
+      tags: [Public]
+      summary: Public fishing leaderboard (inventory / stolen / crab)
+      parameters:
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [inventory, stolen, crab]
+      responses:
+        '200':
+          description: Leaderboard rows
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OkEnvelope'}
+
+  /api/v1/me/profile:
+    get:
+      tags: [Me]
+      security: [{BearerAuth: []}]
+      summary: Current authenticated user profile, role, and chat quota summary
+      responses:
+        '200':
+          description: Profile payload
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OkEnvelope'}
+
+  /api/v1/me/inbox:
+    get:
+      tags: [Me]
+      security: [{BearerAuth: []}]
+      summary: User notifications and private messages (sensitive notices masked for delegated agents)
+      responses:
+        '200':
+          description: Inbox payload
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OkEnvelope'}
+
+  /api/v1/me/support/cases:
+    get:
+      tags: [Me]
+      security: [{BearerAuth: []}]
+      summary: List caller's own support consultations and tickets
+      responses:
+        '200':
+          description: Support case list
+    post:
+      tags: [Me]
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      summary: Create a support consultation, ticket, or async operator escalation
+      responses:
+        '201':
+          description: Case created
+
+  /api/v1/me/fishing/cast:
+    post:
+      tags: [Me]
+      security: [{BearerAuth: []}]
+      summary: Consume 1 bait and issue a server-authoritative Dredge ring cast challenge
+      responses:
+        '200':
+          description: Cast challenge payload
+
+  /api/v1/me/fishing/reel:
+    post:
+      tags: [Me]
+      security: [{BearerAuth: []}]
+      summary: Settle an active fishing cast and append to the fishing ledger
+      responses:
+        '200':
+          description: Settlement outcome and updated stats
+
+  /api/v1/chat/runs:
+    post:
+      tags: [Chat]
+      security: [{BearerAuth: []}]
+      summary: Create an asynchronous Agent v2.1 run (returns 202 Accepted with run_id)
+      responses:
+        '202':
+          description: Run accepted
+
+  /api/v1/chat/runs/{run_id}/events:
+    get:
+      tags: [Chat]
+      security: [{BearerAuth: []}]
+      summary: Stream or resume run SSE events via Last-Event-ID
+      parameters:
+        - {name: run_id, in: path, required: true, schema: {type: string}}
+        - {name: Last-Event-ID, in: header, schema: {type: string}}
+      responses:
+        '200':
+          description: Server-Sent Events stream (`text/event-stream`)
+
+  /api/v1/chat/runs/{run_id}/resume:
+    post:
+      tags: [Chat]
+      security: [{BearerAuth: []}]
+      summary: Submit HITL approval/rejection decision for an interrupted run
+      parameters:
+        - {name: run_id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Run resumed
+
+  /api/v1/admin/overview:
+    get:
+      tags: [Admin]
+      security: [{BearerAuth: []}]
+      summary: Administrator site overview and pending moderation counts
+      responses:
+        '200':
+          description: Overview metrics
+
+  /api/v1/admin/reports:
+    get:
+      tags: [Admin]
+      security: [{BearerAuth: []}]
+      summary: Traffic, user, article, and period analytics reports
+      parameters:
+        - name: kind
+          in: query
+          schema:
+            type: string
+            enum: [users, notes, daily, week, month, year]
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 26}}
+      responses:
+        '200':
+          description: Report payload
+
+  /api/v1/admin/stats/support:
+    get:
+      tags: [Admin]
+      security: [{BearerAuth: []}]
+      summary: Customer support case volume, status breakdown, and satisfaction ratings
+      responses:
+        '200':
+          description: Support analytics
+
+  /api/v1/admin/images/r2:
+    get:
+      tags: [Admin]
+      security: [{BearerAuth: []}]
+      summary: Cloudflare R2 gallery configuration and storage usage status
+      responses:
+        '200':
+          description: R2 status payload
+
+  /api/v1/admin/announcements:
+    post:
+      tags: [Admin]
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      summary: Publish a new site-wide announcement
+      responses:
+        '201':
+          description: Announcement created
+
+  /api/v1/admin/announcements/{id}:
+    patch:
+      tags: [Admin]
+      security: [{BearerAuth: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Update an existing announcement title, content, or pinned state
+      responses:
+        '200':
+          description: Announcement updated
+
+  /api/v1/internal/runs/{run_id}/settle:
+    post:
+      tags: [Internal]
+      security: [{InternalHmacAuth: []}]
+      summary: Idempotent terminal run settlement and chat history persistence callback
+      parameters:
+        - {name: run_id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Run settled
+
+  /api/v1/internal/mcp/mint-delegation:
+    post:
+      tags: [Internal]
+      security: [{InternalHmacAuth: []}]
+      summary: Issue short-lived Scope::Steward delegation token for external Blog MCP calls
+      responses:
+        '200':
+          description: Short-lived delegation token
+
+  /api/v1/internal/escalations/pending:
+    get:
+      tags: [Internal]
+      security: [{InternalHmacAuth: []}]
+      summary: List pending async operator escalations for 0-Token deterministic pretriage
+      responses:
+        '200':
+          description: Pending escalations

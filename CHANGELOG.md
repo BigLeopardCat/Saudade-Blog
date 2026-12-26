@@ -4,6 +4,11 @@
 
 ## 未发布
 
+- **安全纵深与边缘防护加固**：拆分独立 `RUN_SETTLE_SECRET` 隔离内部结算与身份断言密钥；按 `Scope::Background` / `Scope::Steward` 收窄后台委托白名单并缩短有效期至 14 天；内部升级/预审端点升级为带时间戳防重放的端点级 HMAC-SHA256；全量收敛 IP 提取至可信代理校验 `client_ip_from_connect`；Nginx 模板补齐 `limit_req` / `limit_conn` 边缘限速与慢连接超时。
+- **异步运营协作与 0-Token 预审底座（ADR-0043）**：新增 `/api/v1/internal/escalations/*` 内部预审与超时归档接口，支撑低风险额度申请的确定性白名单自动化流转与完整审计回执。
+- **交互式微聚光灯引导与渔帆暗涌式钓鱼玩法**：重构全站导览为 `useSpotlightTracker` + 声明式显形协议（`site-tours.json` 单真源）；钓鱼小游戏升级为 3–5 环同心圆盘（防剧透随机环数、加速指针、缩短窗口与高对比度鱼篓/猫顺走面板）。
+- **前端 `/api/v1/*` 收敛与体验精修**：全量清理前端对旧 `/api/protect*` 接口的业务依赖（含个人中心、看板娘历史与回滚），补齐评论锚点防偏移与文档契约单一事实源治理。
+
 ## [1.0.0](https://github.com/BigLeopardCat/Saudade-Blog/releases/tag/v1.0.0)（2026-12-20）
 
 首个生产稳定正式版本（配套 [Saudade Blog Agent v1.0.0](https://github.com/BigLeopardCat/saudade-blog-agent/releases/tag/v1.0.0)）：

@@ -39,19 +39,71 @@ const MAX_REEL_LATE_GRACE_MS: u64 = 2400;
 const LEADERBOARD_CACHE_TTL_SECS: u64 = 10;
 
 /// Weighted catch table matching frontend catalog (base total = 100).
-const CATCH_WEIGHTS: &[(&str, u32, usize, u64)] = &[
-    // (id, weight, ring_count/qte_len, qte_window_ms) — 3-ring minimum (3 / 4 / 5)
-    ("sardine", 20, 3, 7600),
-    ("mackerel", 16, 4, 9200),
-    ("salmon", 12, 4, 9200),
-    ("koi", 8, 5, 10800),
-    ("golden_tuna", 4, 5, 10800),
-    ("crab", 15, 4, 9200),
-    ("empty", 12, 3, 7600),
-    ("boot", 5, 3, 7600),
-    ("can", 5, 3, 7600),
-    ("sign_404", 3, 3, 7600),
+/// Crab base weight (5) is tuned slightly above legendary golden_tuna (4).
+const CATCH_WEIGHTS: &[(&str, u32)] = &[
+    ("sardine", 24),
+    ("mackerel", 19),
+    ("salmon", 14),
+    ("koi", 9),
+    ("golden_tuna", 4),
+    ("crab", 5),
+    ("empty", 12),
+    ("boot", 5),
+    ("can", 5),
+    ("sign_404", 3),
 ];
+
+/// Window duration (ms) derived strictly from ring count (reduced by 2s for higher tension),
+/// so timing never leaks catch rarity.
+fn ring_window_ms(ring_count: usize) -> u64 {
+    match ring_count {
+        ..=3 => 5600,
+        4 => 7200,
+        _ => 8800,
+    }
+}
+
+/// Anti-spoiling ring count roller:
+/// - High-value catches (epic/legendary) are guaranteed 5-ring difficulty;
+/// - Normal / trash / empty catches randomize across 3–5 rings so ring count never spoils rarity.
+fn roll_ring_count(catch_id: &str) -> usize {
+    let r = rand_below(100);
+    match catch_id {
+        "golden_tuna" | "koi" => 5,
+        "crab" => {
+            if r < 45 {
+                4
+            } else {
+                5
+            }
+        }
+        "salmon" => {
+            if r < 55 {
+                4
+            } else {
+                5
+            }
+        }
+        "mackerel" => {
+            if r < 30 {
+                3
+            } else if r < 75 {
+                4
+            } else {
+                5
+            }
+        }
+        _ => {
+            if r < 45 {
+                3
+            } else if r < 80 {
+                4
+            } else {
+                5
+            }
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 struct PendingCast {
@@ -252,9 +304,9 @@ fn rand_below(upper_exclusive: u64) -> u64 {
 
 fn crab_bonus_weight(stolen_total: i32) -> u32 {
     if stolen_total >= 12 {
-        14
+        2
     } else if stolen_total >= 4 {
-        8
+        1
     } else {
         0
     }
@@ -264,23 +316,24 @@ fn roll_pending_cast(stolen_total: i32) -> PendingCast {
     let crab_bonus = crab_bonus_weight(stolen_total);
     let total_weight: u32 = CATCH_WEIGHTS
         .iter()
-        .map(|(id, w, _, _)| if *id == CRAB_ID { *w + crab_bonus } else { *w })
+        .map(|(id, w)| if *id == CRAB_ID { *w + crab_bonus } else { *w })
         .sum();
     let mut cursor = rand_below(u64::from(total_weight)) as u32;
-    let mut chosen = CATCH_WEIGHTS[0];
-    for entry in CATCH_WEIGHTS {
-        let w = if entry.0 == CRAB_ID {
-            entry.1 + crab_bonus
+    let mut catch_id = CATCH_WEIGHTS[0].0;
+    for &(id, base_w) in CATCH_WEIGHTS {
+        let w = if id == CRAB_ID {
+            base_w + crab_bonus
         } else {
-            entry.1
+            base_w
         };
         if cursor < w {
-            chosen = *entry;
+            catch_id = id;
             break;
         }
         cursor -= w;
     }
-    let (catch_id, _, seq_len, qte_window_ms) = chosen;
+    let seq_len = roll_ring_count(catch_id);
+    let qte_window_ms = ring_window_ms(seq_len);
     let sequence: Vec<String> = (0..seq_len)
         .map(|_| DIRECTIONS[rand_below(DIRECTIONS.len() as u64) as usize].to_owned())
         .collect();
@@ -1307,19 +1360,31 @@ mod tests {
     #[test]
     fn test_roll_pending_cast_produces_valid_sequences_and_outcomes() {
         assert_eq!(crab_bonus_weight(0), 0);
-        assert_eq!(crab_bonus_weight(4), 8);
-        assert_eq!(crab_bonus_weight(12), 14);
+        assert_eq!(crab_bonus_weight(4), 1);
+        assert_eq!(crab_bonus_weight(12), 2);
+        assert_eq!(ring_window_ms(3), 5600);
+        assert_eq!(ring_window_ms(4), 7200);
+        assert_eq!(ring_window_ms(5), 8800);
 
         let mut saw_crab = false;
         let mut saw_empty = false;
-        for _ in 0..300 {
+        let mut saw_common_high_ring = false;
+        for _ in 0..400 {
             let c = roll_pending_cast(15);
             assert!((1800..=7200).contains(&c.wait_ms));
             assert!((3..=5).contains(&c.sequence.len()));
+            assert_eq!(c.qte_window_ms, ring_window_ms(c.sequence.len()));
             assert!(c.sequence.iter().all(|d| DIRECTIONS.contains(&d.as_str())));
             assert!(c.crab_drop_roll <= 3);
+            if c.catch_id == "golden_tuna" || c.catch_id == "koi" {
+                assert_eq!(c.sequence.len(), 5);
+            }
+            if c.catch_id == "sardine" && c.sequence.len() >= 4 {
+                saw_common_high_ring = true;
+            }
             if c.catch_id == CRAB_ID {
                 assert_eq!(c.outcome, "crab_revenge");
+                assert!((4..=5).contains(&c.sequence.len()));
                 saw_crab = true;
             }
             if c.catch_id == EMPTY_ID {
@@ -1329,8 +1394,12 @@ mod tests {
         }
         assert!(
             saw_crab,
-            "expected crab_revenge roll within 300 boosted casts"
+            "expected crab_revenge roll within 400 boosted casts"
         );
-        assert!(saw_empty, "expected empty roll within 300 casts");
+        assert!(saw_empty, "expected empty roll within 400 casts");
+        assert!(
+            saw_common_high_ring,
+            "expected common catches to roll 4-5 rings to avoid spoiling rarity"
+        );
     }
 }

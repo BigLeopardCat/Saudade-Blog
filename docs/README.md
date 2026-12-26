@@ -20,6 +20,8 @@
 | 文档 | 负责解释 |
 | --- | --- |
 | [架构](architecture.md) | 系统边界、组件职责、请求时序、数据归属及可选能力 |
+| [架构决策（ADR）](adr/README.md) | 博客宿主核心架构取舍（统一 `/api/v1/*`、动态 SEO/ETag、边缘限速与代理边界） |
+| [运维应急手册（Runbooks）](runbooks/README.md) | 密钥轮换、数据库备份恢复演练、Nginx 限流调优与快速回滚 SOP |
 | [代码导读](code-reading.md) | 请求鉴权、编辑保存、Agent 代理与事务的入口 |
 | [使用指南](user-guide.md) | 当前界面的版本化操作说明 |
 | [配置导航](configuration.md) | 必需配置、可选能力、配置归属及启用条件 |
@@ -36,18 +38,17 @@
 
 | 领域 | 真源仓库与文件 | 对端引用方式 |
 | --- | --- | --- |
-| HTTP `/api/v1/*` 接口契约与完整路由表 | 本仓 [v2-api-contract.md](v2-api-contract.md) & [route-inventory.txt](route-inventory.txt) | Agent 仓仅留薄指针 |
-| 数据边界、前端测试与部署运维 | 本仓 [architecture.md](architecture.md)、[security-boundary.md](security-boundary.md)、[deployment-and-ops.md](deployment-and-ops.md) | Agent 仓不重复维护 |
-| 架构决策（ADR-0038 ~ ADR-0044）、Runs/SSE 协议与工具风险分级 | `saudade-blog-agent` [docs/adr/README.md](https://github.com/BigLeopardCat/saudade-blog-agent/blob/main/docs/adr/README.md) & [docs/README.md](https://github.com/BigLeopardCat/saudade-blog-agent/blob/main/docs/README.md) | 本仓仅留链接指针 |
+| HTTP `/api/v1/*` 接口契约与机读规格 | 本仓 [v2-api-contract.md](v2-api-contract.md)、[openapi.yaml](openapi.yaml) & [route-inventory.txt](route-inventory.txt) | Agent 仓仅留薄指针 |
+| 数据边界、前端测试与部署运维 | 本仓 [architecture.md](architecture.md)、[security-boundary.md](security-boundary.md)、[deployment-and-ops.md](deployment-and-ops.md)、[runbooks/](runbooks/README.md) | Agent 仓不重复维护 |
+| 架构决策（博客宿主 ADR & Agent ADR） | 宿主 [docs/adr/](adr/README.md)；Agent [docs/adr/README.md](https://github.com/BigLeopardCat/saudade-blog-agent/blob/main/docs/adr/README.md) | 跨仓互链指针 |
 
 ## 业务接口契约
 
-| 领域 | 现行真源 / 历史归档 |
+| 领域 | 现行真源 |
 | --- | --- |
-| **现行 `/api/v1/*` 统一契约（推荐）** | [v2 统一接口契约](v2-api-contract.md)、[自动守卫路由清单](route-inventory.txt)、[v2 后端演进方案](v2-backend-plan.md)、[安全边界](security-boundary.md) |
-| **客服与公开流** | [问题咨询与工单](customer-support.md)、[首页文章流](public-feed-api.md)、[RAG 语料](rag-corpus-api.md)、[协作编辑](article-collaboration.md) |
+| **现行 `/api/v1/*` 统一契约（推荐）** | [v2 统一接口契约](v2-api-contract.md)、[OpenAPI 3.1 规格](openapi.yaml)、[自动守卫路由清单](route-inventory.txt)、[v2 后端演进方案](v2-backend-plan.md)、[安全边界](security-boundary.md) |
+| **专题接口与存储** | [问题咨询与工单](customer-support.md)、[首页文章流](public-feed-api.md)、[RAG 语料](rag-corpus-api.md)、[协作编辑](article-collaboration.md)、[聊天存储](chat-persistence.md) |
 | **可选设备** | [设备接口集成](iot-device-integration.md)（非安装前置条件） |
-| **历史旧轨归档（已被 `/api/v1/*` 取代，待 Contract 清理）** | [文章操作](article-actions.md)、[账号操作](account-actions.md)、[后台目录](admin-catalog-api.md)、[审核](moderation-api.md)、[通知与信箱](mailbox-api.md)、[个人活动](own-activity-api.md)、[工作队列](dashboard-queue-api.md)、[聊天存储](chat-persistence.md) |
 
 ## 文档归属
 

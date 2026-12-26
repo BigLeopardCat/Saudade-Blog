@@ -57,10 +57,10 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         name: '银背小鱼',
         enName: 'Silver Sardine',
         rarity: 'common',
-        weight: 20,
+        weight: 24,
         kind: 'fish',
         qteLength: 3,
-        qteWindowMs: 7600,
+        qteWindowMs: 5600,
         bodyColor: '#6ea8e5',
         accentColor: '#dceeff',
         scale: 0.92,
@@ -76,10 +76,10 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         name: '秋刀鱼',
         enName: 'Pacific Saury',
         rarity: 'common',
-        weight: 16,
+        weight: 19,
         kind: 'fish',
         qteLength: 4,
-        qteWindowMs: 9200,
+        qteWindowMs: 7200,
         bodyColor: '#3f76b5',
         accentColor: '#c9e8ff',
         scale: 1.08,
@@ -95,10 +95,10 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         name: '胖三文鱼',
         enName: 'Chubby Salmon',
         rarity: 'rare',
-        weight: 12,
+        weight: 14,
         kind: 'fish',
         qteLength: 4,
-        qteWindowMs: 9200,
+        qteWindowMs: 7200,
         bodyColor: '#ef7b5c',
         accentColor: '#ffe0d0',
         scale: 1.18,
@@ -114,10 +114,10 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         name: '绯红锦鲤',
         enName: 'Crimson Koi',
         rarity: 'epic',
-        weight: 8,
+        weight: 9,
         kind: 'fish',
         qteLength: 5,
-        qteWindowMs: 10800,
+        qteWindowMs: 8800,
         bodyColor: '#eb4b42',
         accentColor: '#fff6ea',
         scale: 1.24,
@@ -136,7 +136,7 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         weight: 4,
         kind: 'fish',
         qteLength: 5,
-        qteWindowMs: 10800,
+        qteWindowMs: 8800,
         bodyColor: '#f5b82e',
         accentColor: '#fff6bd',
         scale: 1.34,
@@ -152,10 +152,10 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         name: '霸道大螃蟹',
         enName: 'Pinchy Red Crab',
         rarity: 'special',
-        weight: 15,
+        weight: 5,
         kind: 'crab',
         qteLength: 4,
-        qteWindowMs: 9200,
+        qteWindowMs: 7200,
         bodyColor: '#e04238',
         accentColor: '#ff9d7a',
         scale: 1.28,
@@ -174,7 +174,7 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         weight: 5,
         kind: 'trash',
         qteLength: 3,
-        qteWindowMs: 7600,
+        qteWindowMs: 5600,
         bodyColor: '#7a543c',
         accentColor: '#4c3324',
         scale: 1.0,
@@ -193,7 +193,7 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         weight: 5,
         kind: 'trash',
         qteLength: 3,
-        qteWindowMs: 7600,
+        qteWindowMs: 5600,
         bodyColor: '#d9667a',
         accentColor: '#e8eef5',
         scale: 0.94,
@@ -212,7 +212,7 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         weight: 3,
         kind: 'trash',
         qteLength: 3,
-        qteWindowMs: 7600,
+        qteWindowMs: 5600,
         bodyColor: '#6f6587',
         accentColor: '#f5eefc',
         scale: 1.06,
@@ -233,7 +233,7 @@ export const EMPTY_CATCH_ITEM: CatchItem = {
     weight: 12,
     kind: 'empty',
     qteLength: 3,
-    qteWindowMs: 7600,
+    qteWindowMs: 5600,
     bodyColor: '#94a3b8',
     accentColor: '#e2e8f0',
     scale: 1.0,
@@ -273,14 +273,14 @@ export const RARITY_META: Record<CatchRarity, {label: string; enLabel: string; c
 export const STALK_LINES = {
     aim: ['坐在木板凳上吹风～点击水面（栈桥底下也能钓！）抛竿喵！', '主人拿鱼竿啦！快抛进水里看看有没有大鱼～'],
     waiting: ['盯——浮漂怎么还不沉喵…', '悄悄趴在栈桥边…尾巴不许暴露…', '水面底下有影子游过去了喵！'],
-    biting: ['咬钩了！！快按方向键提竿喵！！', '浮漂沉下去啦！按完指令快拉竿！'],
+    biting: ['咬钩了！！快点击轮盘或按空格突破圆环喵！！', '浮漂沉下去啦！盯紧指针逐环突破！'],
     miss_qte: ['慢了一拍鱼脱钩溜走啦…再抛一竿喵！', '差一点就拉上来了，再来一次！'],
 } as const;
 
 export const EN_STALK_LINES = {
     aim: ['Chilling on my pier bench~ Click anywhere on the water to cast!', 'Rod ready! Cast out and let’s see what bites~'],
     waiting: ['Staring from the pier… any nibbles yet?', 'Crouching low… tail stop twitching…', 'Something shiny swam past down there!'],
-    biting: ['BITE!! Press the arrow sequence then reel, nya!!', 'Bobber is under! Hit the arrows and pull!'],
+    biting: ['BITE!! Tap the wheel or press Space to clear the rings, nya!!', 'Bobber is under! Nail every ring and pull!'],
     miss_qte: ['It slipped off the hook! Cast again, nya~', 'So close! Give it another cast!'],
 } as const;
 
@@ -374,9 +374,40 @@ export function saveGuestFishingState(state: FishingStateData): void {
 }
 
 export function crabBonusWeight(stolenTotal = 0): number {
-    if (stolenTotal >= 12) return 14;
-    if (stolenTotal >= 4) return 8;
+    if (stolenTotal >= 12) return 2;
+    if (stolenTotal >= 4) return 1;
     return 0;
+}
+
+export function ringWindowMs(ringCount: number): number {
+    if (ringCount <= 3) return 5600;
+    if (ringCount === 4) return 7200;
+    return 8800;
+}
+
+/**
+ * Anti-spoiling ring-count roller mirroring the Rust server:
+ * high-value catches always roll 5 rings, while common/trash/empty catches
+ * randomize across 3–5 rings so players cannot infer rarity from ring count alone.
+ */
+export function rollChallengeProfile(
+    catchId: RollableCatchId,
+    random: () => number = Math.random,
+): {ringCount: number; qteWindowMs: number} {
+    const r = Math.max(0, Math.min(0.999999, random())) * 100;
+    let ringCount: number;
+    if (catchId === 'golden_tuna' || catchId === 'koi') {
+        ringCount = 5;
+    } else if (catchId === 'crab') {
+        ringCount = r < 45 ? 4 : 5;
+    } else if (catchId === 'salmon') {
+        ringCount = r < 55 ? 4 : 5;
+    } else if (catchId === 'mackerel') {
+        ringCount = r < 30 ? 3 : r < 75 ? 4 : 5;
+    } else {
+        ringCount = r < 45 ? 3 : r < 80 ? 4 : 5;
+    }
+    return {ringCount, qteWindowMs: ringWindowMs(ringCount)};
 }
 
 export function rollCatch(random: () => number = Math.random, stolenTotal = 0): CatchItem {
@@ -391,7 +422,7 @@ export function rollCatch(random: () => number = Math.random, stolenTotal = 0): 
 }
 
 export function rollDirectionSequence(length: number, random: () => number = Math.random): Direction[] {
-    const count = Math.max(2, Math.min(4, length));
+    const count = Math.max(3, Math.min(5, length));
     return Array.from({length: count}, () => {
         const idx = Math.floor(Math.max(0, Math.min(0.999999, random())) * DIRECTIONS.length);
         return DIRECTIONS[idx] ?? 'up';

@@ -108,8 +108,9 @@ body.saudade-fishing-active #waifu-tool {
 }
 
 .saudade-fishing-pill.is-bag {
-    border-color: rgba(46, 152, 118, 0.34);
-    color: #1f6b53;
+    border-color: rgba(15, 118, 86, 0.42);
+    background: rgba(236, 253, 245, 0.96);
+    color: #0b5d44;
 }
 
 .saudade-fishing-pill.is-bag.is-pulse {
@@ -171,39 +172,14 @@ body.saudade-fishing-active #waifu-tool {
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
 }
 
-.saudade-fishing-stage.is-dark .saudade-fishing-pill.is-clickable {
-    cursor: pointer;
-    transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
-}
-
-.saudade-fishing-pill.is-clickable:hover {
-    background: #fff;
-    transform: translateY(-1px);
-    box-shadow: 0 8px 22px rgba(64, 38, 60, 0.2);
-}
-
-.saudade-fishing-pill.is-clickable:active {
-    transform: translateY(0);
-}
-
-.saudade-fishing-pill.is-bag.is-open {
-    border-color: #10b981;
-    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
-}
-
-.saudade-fishing-pill.is-cat.is-open,
-.saudade-fishing-btn.is-open {
-    border-color: #c2557d;
-    box-shadow: 0 0 0 3px rgba(194, 85, 125, 0.22);
-}
-
 .saudade-fishing-stage.is-dark .saudade-fishing-pill.is-clickable:hover {
     background: rgba(38, 34, 54, 0.96);
 }
 
-.saudade-fishing-pill.is-bag {
-    border-color: rgba(112, 224, 184, 0.36);
-    color: #96ecd0;
+.saudade-fishing-stage.is-dark .saudade-fishing-pill.is-bag {
+    border-color: rgba(52, 211, 153, 0.48);
+    background: rgba(14, 42, 36, 0.92);
+    color: #6ee7b7;
 }
 
 .saudade-fishing-stage.is-dark .saudade-fishing-pill.is-bait {

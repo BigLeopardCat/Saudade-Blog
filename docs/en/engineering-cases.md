@@ -14,7 +14,7 @@ Sending a client operation is not proof it was applied. The Agent waits for boun
 
 **Tradeoff.** Explicit review and conflict handling add interaction, but prevent silent data loss and separate model suggestions from publication. Different content operations have their own confirmation path: for example, article-summary changes use an approval card rather than pretending every field uses the body editor workflow.
 
-**Inspect.** [Collaboration contract](../article-collaboration.md), [article actions](../article-actions.md), [editor integration](../../frontend/src/pages/Dashboard/Notes/NewNotes/index.tsx), and [security boundaries](../security-boundary.md). Frontend/component/browser checks exercise UI feedback with synthetic APIs; PostgreSQL/API checks separately cover host persistence and version conflicts. Use [code reading](../code-reading.md) and [frontend test guidance](../frontend-testing.md) for the maintained test entry points.
+**Inspect.** [Collaboration contract](../article-collaboration.md), [unified v1 API contract](../v2-api-contract.md), [editor integration](../../frontend/src/pages/Dashboard/Notes/NewNotes/index.tsx), and [security boundaries](../security-boundary.md). Frontend/component/browser checks exercise UI feedback with synthetic APIs; PostgreSQL/API checks separately cover host persistence and version conflicts. Use [code reading](../code-reading.md) and [frontend test guidance](../frontend-testing.md) for the maintained test entry points.
 
 **Limit.** A correct diff UI does not guarantee a good rewrite. Model quality needs content review, and an applied working-copy change does not prove it has been saved or published.
 

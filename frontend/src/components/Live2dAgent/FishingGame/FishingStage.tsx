@@ -30,6 +30,7 @@ import {
     loadGuestFishingState,
     pickLine,
     rollCatch,
+    rollChallengeProfile,
     rollDirectionSequence,
     saveGuestFishingState,
     settleLocalCatch,
@@ -732,8 +733,9 @@ export default function FishingStage({onClose}: FishingStageProps) {
 
                     const rolled = rollCatch(Math.random, statsRef.current.stolenTotal);
                     s.localRolledItem = rolled;
-                    sequence = rollDirectionSequence(rolled.qteLength);
-                    qteWindowMs = rolled.qteWindowMs;
+                    const profile = rollChallengeProfile(rolled.id);
+                    sequence = rollDirectionSequence(profile.ringCount);
+                    qteWindowMs = profile.qteWindowMs;
                 }
 
                 const now = performance.now();

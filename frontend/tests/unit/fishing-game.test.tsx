@@ -10,7 +10,9 @@ import {
     crabBonusWeight,
     emptyFishingState,
     loadGuestFishingState,
+    ringWindowMs,
     rollCatch,
+    rollChallengeProfile,
     rollDirectionSequence,
     saveGuestFishingState,
     settleLocalCatch,
@@ -43,13 +45,26 @@ describe('FishingGame v2 catalog, 10% miss & crab revenge mechanics', () => {
         expect(seen.size).toBe(CATCH_CATALOG.length + 1);
         expect(seen.has('crab')).toBe(true);
         expect(seen.has('empty')).toBe(true);
+        // Crab base weight sits just slightly above legendary golden_tuna (5 vs 4).
+        expect(CATCH_BY_ID.crab.weight).toBeGreaterThan(CATCH_BY_ID.golden_tuna.weight);
+        expect(CATCH_BY_ID.crab.weight).toBeLessThan(CATCH_BY_ID.koi.weight);
         expect(crabBonusWeight(0)).toBe(0);
-        expect(crabBonusWeight(4)).toBe(8);
-        expect(crabBonusWeight(12)).toBe(14);
+        expect(crabBonusWeight(4)).toBe(1);
+        expect(crabBonusWeight(12)).toBe(2);
         expect(boostedCrabs).toBeGreaterThan(baseCrabs);
 
-        const seq = rollDirectionSequence(4, () => 0.5);
-        expect(seq).toHaveLength(4);
+        // Anti-spoiling difficulty: legendary/epic always roll 5 rings, while common catches randomize 3-5.
+        expect(rollChallengeProfile('golden_tuna', () => 0.01)).toEqual({ringCount: 5, qteWindowMs: 8800});
+        expect(rollChallengeProfile('koi', () => 0.01)).toEqual({ringCount: 5, qteWindowMs: 8800});
+        expect(rollChallengeProfile('sardine', () => 0.1).ringCount).toBe(3);
+        expect(rollChallengeProfile('sardine', () => 0.6).ringCount).toBe(4);
+        expect(rollChallengeProfile('sardine', () => 0.9).ringCount).toBe(5);
+        expect(ringWindowMs(3)).toBe(5600);
+        expect(ringWindowMs(4)).toBe(7200);
+        expect(ringWindowMs(5)).toBe(8800);
+
+        const seq = rollDirectionSequence(5, () => 0.5);
+        expect(seq).toHaveLength(5);
         expect(seq.every(dir => DIRECTIONS.includes(dir))).toBe(true);
     });
 
@@ -144,12 +159,14 @@ describe('FishingGame v2 catalog, 10% miss & crab revenge mechanics', () => {
         const finish = evaluateDredgeTap(wheel, 2500);
         expect(finish).toEqual({kind: 'hit', completed: true, nextRing: 3, bonusMs: 0});
 
-        // Enforces 3-ring minimum even for short sequences, and supports up to 5 rings for epic/legendary catches
-        const minWheel = createDredgeWheel(['up', 'left'], 7600);
+        // Enforces 3-ring minimum even for short sequences, accelerated speeds, and up to 5 rings
+        const minWheel = createDredgeWheel(['up', 'left'], 5600);
         expect(minWheel.rings).toHaveLength(3);
-        const maxWheel = createDredgeWheel(['up', 'right', 'down', 'left', 'up'], 10800);
+        expect(minWheel.rings[0].speedDegPerSec).toBeGreaterThanOrEqual(175);
+        const maxWheel = createDredgeWheel(['up', 'right', 'down', 'left', 'up'], 8800);
         expect(maxWheel.rings).toHaveLength(5);
         expect(maxWheel.rings[4].segments).toHaveLength(1);
+        expect(maxWheel.rings[4].speedDegPerSec).toBeGreaterThanOrEqual(320);
         expect(CATCH_CATALOG.every(item => item.qteLength >= 3)).toBe(true);
         expect(EMPTY_CATCH_ITEM.qteLength).toBeGreaterThanOrEqual(3);
     });
