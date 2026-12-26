@@ -118,6 +118,8 @@ const STEWARD_READS: &[&str] = &[
     "/api/v1/admin/overview",
     "/api/v1/admin/diagnostics",
     "/api/v1/admin/reports",
+    "/api/v1/admin/stats/support",
+    "/api/v1/admin/images/r2",
     "/api/v1/admin/articles",
     "/api/v1/admin/articles/:id",
     "/api/v1/admin/gallery",
@@ -203,6 +205,8 @@ const READS: &[&str] = &[
     "/api/v1/admin/overview",
     "/api/v1/admin/diagnostics",
     "/api/v1/admin/reports",
+    "/api/v1/admin/stats/support",
+    "/api/v1/admin/images/r2",
     "/api/v1/admin/articles",
     "/api/v1/admin/articles/:id",
     "/api/v1/admin/gallery",
@@ -293,6 +297,7 @@ const POSTS: &[&str] = &[
 ];
 const PATCHES: &[&str] = &[
     "/api/v1/admin/articles/:id",
+    "/api/v1/admin/announcements/:id",
     "/api/v1/admin/todos/:id",
     "/api/v1/admin/talks/:id",
 ];
@@ -517,11 +522,24 @@ mod tests {
         for path in [
             "/api/v1/admin/accounts",
             "/api/v1/admin/reports",
+            "/api/v1/admin/stats/support",
+            "/api/v1/admin/images/r2",
             "/api/v1/admin/support/cases",
         ] {
             assert!(!allows(Scope::Background, &Method::GET, path), "bg {path}");
             assert!(allows(Scope::Steward, &Method::GET, path), "steward {path}");
+            assert!(allows(Scope::Tools, &Method::GET, path), "tools {path}");
         }
+        assert!(allows(
+            Scope::Tools,
+            &Method::PATCH,
+            "/api/v1/admin/announcements/1"
+        ));
+        assert!(!allows(
+            Scope::Steward,
+            &Method::PATCH,
+            "/api/v1/admin/announcements/1"
+        ));
         assert!(allows(
             Scope::Steward,
             &Method::GET,

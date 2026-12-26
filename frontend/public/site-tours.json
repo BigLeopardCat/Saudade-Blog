@@ -1,13 +1,13 @@
 {
-  "manifestVersion": "2026.12.25",
+  "manifestVersion": "2026.12.26",
   "whatsNew": {
-    "version": "2026.12.25-tour-fishing",
+    "version": "2026.12.26-dredge-tour",
     "tourId": "whats-new-latest",
     "audience": ["visitor", "user", "admin"],
-    "title": "泠月喵互动导览 & 钓鱼抢鱼上线啦！",
-    "enTitle": "Lingyue Spotlight Tour & Fishing Game are live!",
-    "summary": "新增交互式聚光灯导览、钓鱼抢鱼小游戏（方向键 QTE + 螃蟹复仇 + 全站排行）与帮助中心私密通知。",
-    "enSummary": "Interactive spotlight tour, Fishing Mini-Game (QTE + Crab Revenge + Leaderboard), and private Support notifications."
+    "title": "泠月喵互动导览 & 同心环钓鱼升级啦！",
+    "enTitle": "Lingyue Spotlight Tour & Dredge-Style Fishing!",
+    "summary": "新增交互式聚光灯导览、渔帆暗涌式 3–5 环同心圆盘钓鱼（螃蟹复仇 + 可点击鱼篓/猫顺走面板 + 全站三榜）与帮助中心私密通知。",
+    "enSummary": "Interactive spotlight tour, Dredge-style 3-5 ring concentric wheel fishing (Crab Revenge + Bag/Stolen panels + Leaderboards), and private Support notices."
   },
   "tours": [
     {
@@ -69,8 +69,8 @@
           "fallbackTarget": "#waifu-toggle, #waifu",
           "title": "隐藏小游戏：陪泠月喵钓鱼抢鱼",
           "enTitle": "Mini-Game: Fishing with Lingyue",
-          "body": "点击鱼钩就能甩竿垂钓！按方向键提竿，小心本喵从栈桥飞扑抢鱼——钓到大螃蟹还能夹哭我把私房鱼甩回你的鱼篓！",
-          "enBody": "Tap the hook to cast! Hit arrow QTEs to reel, watch out for my pounce, and hook a red crab to shake stolen fish back into your bag!",
+          "body": "点击鱼钩即可甩竿！咬钩后在 3–5 环同心圆盘里点击或按空格精准停在绿/金区逐环收竿，小心本喵飞扑抢鱼——钓到大螃蟹还能夹哭我把私房鱼甩回你的鱼篓！",
+          "enBody": "Tap the hook to cast! Click or press Space on green/gold zones across 3–5 concentric rings to reel in, watch out for my pounce, and hook a red crab to shake stolen fish back!",
           "placement": "left",
           "actionLabel": "立刻去试一竿",
           "enActionLabel": "Try Fishing Now",
@@ -262,24 +262,24 @@
     },
     {
       "id": "whats-new-latest",
-      "version": "2026.12.25-tour-fishing",
+      "version": "2026.12.26-dredge-tour",
       "audience": ["visitor", "user", "admin"],
       "badge": "最新上线",
       "enBadge": "What's New",
       "title": "最新功能巡览",
       "enTitle": "Latest Features Tour",
-      "summary": "带你看本次上新的钓鱼抢鱼小游戏、交互式聚光灯导览与帮助中心私密通知升级。",
-      "enSummary": "Highlights: Fishing Mini-Game, Interactive Spotlight Tour, and upgraded private Support notifications.",
+      "summary": "带你看本次升级的同心环钓鱼抢鱼小游戏、交互式聚光灯导览与帮助中心私密通知。",
+      "enSummary": "Highlights: Dredge-style Fishing Mini-Game, Interactive Spotlight Tour, and upgraded private Support notifications.",
       "steps": [
         {
           "id": "n-fishing",
           "route": "/",
           "target": "#waifu-tool-fishing",
           "fallbackTarget": "#waifu-toggle, #waifu",
-          "title": "上新①：陪泠月喵钓鱼抢鱼！",
-          "enTitle": "New #1: Fishing Mini-Game!",
-          "body": "点击鱼钩图标即可在页面底部开钓！支持方向键 QTE、9 种图鉴、空军彩蛋、大螃蟹夹嘴甩鱼入篓以及带头像的三维排行榜。",
-          "enBody": "Click the hook to fish right on the page! Features directional QTEs, 9 species dex, empty-hook surprises, crab revenge drops, and leaderboards.",
+          "title": "上新①：陪泠月喵同心环钓鱼抢鱼！",
+          "enTitle": "New #1: Concentric-Ring Fishing!",
+          "body": "点击鱼钩即可在页面底部开钓！采用渔帆暗涌式 3–5 环同心圆盘（点击或空格停在绿/金区逐环突破），含 9 种图鉴、大螃蟹甩鱼入篓、可点开的「我的鱼篓 / 猫顺走」面板与三维排行榜。",
+          "enBody": "Click the hook to fish! Features a Dredge-style 3–5 ring concentric wheel (click/Space on green or gold zones), 9-species dex, crab revenge drops, Bag/Stolen panels, and leaderboards.",
           "placement": "left",
           "actionLabel": "马上去钓一竿",
           "enActionLabel": "Play Fishing Now",
