@@ -278,6 +278,7 @@ const POSTS: &[&str] = &[
     "/api/v1/admin/articles",
     "/api/v1/admin/articles/actions",
     "/api/v1/admin/gallery/actions",
+    "/api/v1/admin/uploads",
     "/api/v1/admin/image-generation/jobs",
     "/api/v1/admin/image-generation/jobs/:job/approve",
     "/api/v1/admin/image-generation/jobs/:job/accept",
@@ -530,6 +531,17 @@ mod tests {
             assert!(allows(Scope::Steward, &Method::GET, path), "steward {path}");
             assert!(allows(Scope::Tools, &Method::GET, path), "tools {path}");
         }
+        assert!(allows(Scope::Tools, &Method::POST, "/api/v1/admin/uploads"));
+        assert!(!allows(
+            Scope::Background,
+            &Method::POST,
+            "/api/v1/admin/uploads"
+        ));
+        assert!(!allows(
+            Scope::Steward,
+            &Method::POST,
+            "/api/v1/admin/uploads"
+        ));
         assert!(allows(
             Scope::Tools,
             &Method::PATCH,

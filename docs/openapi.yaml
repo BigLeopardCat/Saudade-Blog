@@ -280,6 +280,30 @@ paths:
         '200':
           description: R2 status payload
 
+  /api/v1/admin/uploads:
+    post:
+      tags: [Admin]
+      security: [{BearerAuth: []}]
+      summary: Upload an image (multipart/form-data) to local or R2 gallery; returns URL in data and image_id/storage in meta
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                target:
+                  type: string
+                  enum: [local, r2]
+                  default: local
+      responses:
+        '200':
+          description: Uploaded image URL (`data`) with `meta.image_id` and `meta.storage`
+
   /api/v1/admin/announcements:
     post:
       tags: [Admin]

@@ -34,8 +34,17 @@ pub async fn upload_image(
     if let Err(resp) = require_admin(&state.db, &headers).await {
         return *resp;
     }
-    let resp = crate::routes::upload::upload_image(State(state), multipart).await;
-    envelope::from_legacy(resp, StatusCode::BAD_REQUEST, "upload_failed")
+    match crate::routes::upload::upload_image_detailed(state, multipart).await {
+        Ok(uploaded) => envelope::ok_with_meta(
+            uploaded.url,
+            envelope::V1Meta {
+                image_id: Some(uploaded.id),
+                storage: Some(uploaded.storage.to_owned()),
+                ..Default::default()
+            },
+        ),
+        Err(resp) => envelope::from_legacy(Json(resp), StatusCode::BAD_REQUEST, "upload_failed"),
+    }
 }
 
 /// `GET /api/v1/admin/images/r2`

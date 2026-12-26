@@ -17,6 +17,10 @@ pub struct V1Meta {
     pub page_size: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub idempotent_replay: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image_id: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub storage: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -41,6 +45,17 @@ pub fn ok<T: Serialize>(data: T) -> Response {
     (StatusCode::OK, Json(V1Success { data, meta: None })).into_response()
 }
 
+pub fn ok_with_meta<T: Serialize>(data: T, meta: V1Meta) -> Response {
+    (
+        StatusCode::OK,
+        Json(V1Success {
+            data,
+            meta: Some(meta),
+        }),
+    )
+        .into_response()
+}
+
 pub fn created<T: Serialize>(data: T) -> Response {
     (StatusCode::CREATED, Json(V1Success { data, meta: None })).into_response()
 }
@@ -54,7 +69,7 @@ pub fn ok_paged<T: Serialize>(data: T, total: i64, page: u64, page_size: u64) ->
                 total: Some(total),
                 page: Some(page),
                 page_size: Some(page_size),
-                idempotent_replay: None,
+                ..Default::default()
             }),
         }),
     )

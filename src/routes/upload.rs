@@ -46,12 +46,24 @@ fn validate_url(url: &str) -> Result<(), DbErr> {
     Ok(())
 }
 
-async fn register(state: &Arc<AppState>, url: &str, name: Option<&str>) -> Result<String, DbErr> {
-    let id=match name {
+#[derive(Debug, Clone)]
+pub struct UploadedImage {
+    pub id: i32,
+    pub url: String,
+    pub storage: &'static str,
+}
+
+async fn register(
+    state: &Arc<AppState>,
+    url: &str,
+    name: Option<&str>,
+) -> Result<(i32, String), DbErr> {
+    let id = match name {
         Some(name) => super::gallery::register_named_image(&state.db, url, name).await?,
         None => super::gallery::register_image(&state.db, url).await?,
     };
-    Ok(super::gallery::read(&state.db,0,id).await?.image_url)
+    let final_url = super::gallery::read(&state.db, 0, id).await?.image_url;
+    Ok((id, final_url))
 }
 
 async fn write_local(dir: &Path, name: &str, data: &[u8]) -> Result<String, DbErr> {
@@ -181,46 +193,46 @@ fn guess_content_type(name: &str) -> &'static str {
 }
 
 /// Explicit R2 failures never switch the upload to local storage.
-async fn try_r2_upload(
+async fn try_r2_upload_detailed(
     state: &Arc<AppState>,
     name: &str,
     object: &str,
     data: &[u8],
     required: bool,
     named: bool,
-) -> Option<ApiResponse<String>> {
+) -> Option<Result<UploadedImage, ApiResponse<String>>> {
     let cfg = match r2::load_config(&state.db).await {
         Ok(config) => config,
         Err(error) => {
             tracing::warn!("upload storage configuration unavailable: {error}");
-            return Some(ApiResponse::error("图库存储配置读取失败，请稍后重试"));
+            return Some(Err(ApiResponse::error("图库存储配置读取失败，请稍后重试")));
         }
     };
     if !cfg.active() {
-        return required.then(|| ApiResponse::error("R2 图库尚未完整配置，请检查存储设置"));
+        return required.then(|| Err(ApiResponse::error("R2 图库尚未完整配置，请检查存储设置")));
     }
     let Some(creds) = r2::load_creds() else {
-        return required.then(|| ApiResponse::error("R2 图库缺少服务端凭据，请检查存储配置"));
+        return required.then(|| Err(ApiResponse::error("R2 图库缺少服务端凭据，请检查存储配置")));
     };
     let key = format!("{}/{}", cfg.prefix, object);
     let url = r2::public_url(&cfg.public_base, &key);
     if validate_url(&url).is_err() {
-        return Some(ApiResponse::error("图片地址过长，请检查图库存储配置"));
+        return Some(Err(ApiResponse::error("图片地址过长，请检查图库存储配置")));
     }
     let _guard = R2_UPLOAD_LOCK.lock().await;
     let used = match r2::list_used_bytes(&creds, &cfg.bucket, &cfg.prefix).await {
         Ok(value) => value,
         Err(error) => {
             tracing::warn!("upload quota lookup failed: {error}");
-            return Some(ApiResponse::error("R2 用量暂不可用，本次没有上传文件"));
+            return Some(Err(ApiResponse::error("R2 用量暂不可用，本次没有上传文件")));
         }
     };
     if r2::quota_exceeded(used, data.len() as u64, cfg.quota_bytes) {
-        return Some(ApiResponse::error(&format!(
+        return Some(Err(ApiResponse::error(&format!(
             "R2 已用 {:.2} GB / 上限 {:.2} GB，空间不足",
             gib(used),
             gib(cfg.quota_bytes)
-        )));
+        ))));
     }
     if let Err(error) = r2::put_object(
         &creds,
@@ -232,24 +244,46 @@ async fn try_r2_upload(
     .await
     {
         tracing::warn!("upload to R2 failed: {error}");
-        return Some(ApiResponse::error("R2 上传未完成，请稍后重试"));
+        return Some(Err(ApiResponse::error("R2 上传未完成，请稍后重试")));
     }
-    let registered=register(state, &url, named.then_some(name)).await;
+    let registered = register(state, &url, named.then_some(name)).await;
     invalidate_r2_usage_cache().await;
-    if let Err(error) = &registered {
-        // A failed commit response is ambiguous; never delete a possibly registered object.
-        tracing::error!(storage_key = %key, "uploaded image registration failed: {error}");
-        return Some(ApiResponse::error(
-            "图片未完成图库登记，请刷新图库核对后重试",
-        ));
+    match registered {
+        Ok((id, final_url)) => Some(Ok(UploadedImage {
+            id,
+            url: final_url,
+            storage: "r2",
+        })),
+        Err(error) => {
+            // A failed commit response is ambiguous; never delete a possibly registered object.
+            tracing::error!(storage_key = %key, "uploaded image registration failed: {error}");
+            Some(Err(ApiResponse::error(
+                "图片未完成图库登记，请刷新图库核对后重试",
+            )))
+        }
     }
-    Some(ApiResponse::success(registered.expect("registration succeeded")))
 }
 
-pub async fn upload_image(
-    State(state): State<Arc<AppState>>,
+async fn try_r2_upload(
+    state: &Arc<AppState>,
+    name: &str,
+    object: &str,
+    data: &[u8],
+    required: bool,
+    named: bool,
+) -> Option<ApiResponse<String>> {
+    try_r2_upload_detailed(state, name, object, data, required, named)
+        .await
+        .map(|res| match res {
+            Ok(uploaded) => ApiResponse::success(uploaded.url),
+            Err(err) => err,
+        })
+}
+
+pub async fn upload_image_detailed(
+    state: Arc<AppState>,
     mut multipart: Multipart,
-) -> Json<ApiResponse<String>> {
+) -> Result<UploadedImage, ApiResponse<String>> {
     let upload_dir = upload_dir();
 
     let mut target_raw: Option<String> = None;
@@ -260,7 +294,7 @@ pub async fn upload_image(
             Ok(None) => break,
             Err(e) => {
                 tracing::warn!("[upload] 读取 multipart 失败：{}", e);
-                return Json(ApiResponse::error("读取上传内容失败（可能超过大小上限）"));
+                return Err(ApiResponse::error("读取上传内容失败（可能超过大小上限）"));
             }
         };
         let part_name = field.name().unwrap_or_default().to_string();
@@ -271,7 +305,7 @@ pub async fn upload_image(
                 Ok(b) => b,
                 Err(e) => {
                     tracing::warn!("[upload] 读文件体失败：{}", e);
-                    return Json(ApiResponse::error("文件读取失败（可能超过大小上限）"));
+                    return Err(ApiResponse::error("文件读取失败（可能超过大小上限）"));
                 }
             };
             if received.is_none() {
@@ -288,7 +322,7 @@ pub async fn upload_image(
                 Ok(t) => target_raw = Some(t),
                 Err(e) => {
                     tracing::warn!("[upload] 读 target 失败：{}", e);
-                    return Json(ApiResponse::error("读取上传目标失败"));
+                    return Err(ApiResponse::error("读取上传目标失败"));
                 }
             }
         } else {
@@ -297,37 +331,37 @@ pub async fn upload_image(
     }
 
     let Some((raw_name, data)) = received else {
-        return Json(ApiResponse::error("没有收到文件"));
+        return Err(ApiResponse::error("没有收到文件"));
     };
 
     let Some(target) = UploadTarget::parse(target_raw.as_deref()) else {
-        return Json(ApiResponse::error(
+        return Err(ApiResponse::error(
             "上传目标只认 local（本站服务器）或 r2（R2 图床）。这次没有上传任何文件。",
         ));
     };
 
     if data.len() > IMAGE_MAX_BYTES {
-        return Json(ApiResponse::error("单张图片不能超过 20 MiB，本次未上传。"));
+        return Err(ApiResponse::error("单张图片不能超过 20 MiB，本次未上传。"));
     }
 
     if !image_ext_ok(&raw_name) {
-        return Json(ApiResponse::error(&format!(
+        return Err(ApiResponse::error(&format!(
             "只收图片（{ALLOWED_IMAGE_EXTS_TEXT}）。这次没有上传任何文件。"
         )));
     }
     let Some(sniffed) = sniff_image_ext(&data) else {
-        return Json(ApiResponse::error(&format!(
+        return Err(ApiResponse::error(&format!(
             "这个文件的内容不是图片（只收 {ALLOWED_IMAGE_EXTS_TEXT}）。这次没有上传任何文件。"
         )));
     };
     let file_name = normalize_file_name(&raw_name, sniffed);
 
     if file_name.chars().count() > 255 {
-        return Json(ApiResponse::error("图片文件名不能超过 255 个字符"));
+        return Err(ApiResponse::error("图片文件名不能超过 255 个字符"));
     }
     let object = object_name("", sniffed);
     if target != UploadTarget::Local {
-        if let Some(response) = try_r2_upload(
+        if let Some(res) = try_r2_upload_detailed(
             &state,
             &file_name,
             &object,
@@ -337,23 +371,37 @@ pub async fn upload_image(
         )
         .await
         {
-            return Json(response);
+            return res;
         }
     }
     let result = async {
         let url = write_local(&upload_dir, &object, &data).await?;
-        let url=register(&state, &url, Some(&file_name)).await?;
-        Ok::<_, DbErr>(url)
+        let (id, final_url) = register(&state, &url, Some(&file_name)).await?;
+        Ok::<_, DbErr>(UploadedImage {
+            id,
+            url: final_url,
+            storage: "local",
+        })
     }
     .await;
     match result {
-        Ok(url) => Json(ApiResponse::success(url)),
+        Ok(uploaded) => Ok(uploaded),
         Err(error) => {
             tracing::error!(storage_key = %object, "local image upload failed: {error}");
-            Json(ApiResponse::error(
+            Err(ApiResponse::error(
                 "图片未完成保存或图库登记，请刷新图库核对后重试",
             ))
         }
+    }
+}
+
+pub async fn upload_image(
+    State(state): State<Arc<AppState>>,
+    multipart: Multipart,
+) -> Json<ApiResponse<String>> {
+    match upload_image_detailed(state, multipart).await {
+        Ok(uploaded) => Json(ApiResponse::success(uploaded.url)),
+        Err(err) => Json(err),
     }
 }
 
@@ -469,10 +517,7 @@ mod tests {
     #[test]
     fn upload_target_parse() {
         assert_eq!(UploadTarget::parse(None), Some(UploadTarget::Local));
-        assert_eq!(
-            UploadTarget::parse(Some("")),
-            Some(UploadTarget::Local)
-        );
+        assert_eq!(UploadTarget::parse(Some("")), Some(UploadTarget::Local));
         assert_eq!(
             UploadTarget::parse(Some(" local ")),
             Some(UploadTarget::Local)
@@ -645,9 +690,14 @@ mod tests {
         let db = sea_orm::MockDatabase::new(DatabaseBackend::Postgres)
             .append_query_results([rows])
             .into_connection();
-        let result = persist_generated(&state(db), "job-a", b"\x89PNG\r\n\x1a\n", crate::routes::gallery::storage::Kind::Local)
-            .await
-            .unwrap();
+        let result = persist_generated(
+            &state(db),
+            "job-a",
+            b"\x89PNG\r\n\x1a\n",
+            crate::routes::gallery::storage::Kind::Local,
+        )
+        .await
+        .unwrap();
         assert_eq!(result, url);
     }
 }
@@ -669,7 +719,8 @@ pub(crate) async fn persist_generated(
     }
     let object = object_name(&prefix, ext);
     if storage == crate::routes::gallery::storage::Kind::R2 {
-        let response = try_r2_upload(state, name, &object, bytes, true, false).await
+        let response = try_r2_upload(state, name, &object, bytes, true, false)
+            .await
             .ok_or_else(|| DbErr::Custom("R2 storage unavailable".into()))?;
         if response.code != 200 {
             return Err(DbErr::Custom("R2 image save incomplete".into()));
@@ -677,5 +728,7 @@ pub(crate) async fn persist_generated(
         return Ok(response.data);
     }
     let url = write_local(&upload_dir(), &object, bytes).await?;
-    register(state, &url, None).await
+    register(state, &url, None)
+        .await
+        .map(|(_, final_url)| final_url)
 }
