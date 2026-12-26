@@ -4,7 +4,7 @@
 
 ## 1. 后端核心纪律
 
-- **统一 `/api/v1/` 资源接口**：网页前端与 Agent 共用同一套清晰 REST API（`/api/v1/public/*`、`/api/v1/me/*`、`/api/v1/admin/*`、`/api/v1/internal/*`），严禁新增 Agent 专供的平行读接口或 `*-actions/prepare` 两阶段路由。
+- **统一 `/api/v1/` 资源接口**：网页前端与 Agent 已全量切换至 `/api/v1/*`（`/api/v1/public/*`、`/api/v1/me/*`、`/api/v1/admin/*`、`/api/v1/chat/*`、`/api/v1/internal/*`），严禁新增 `/api/protect*` 旧轨或平行读接口；路由真源见 [docs/route-inventory.txt](docs/route-inventory.txt) 与 [docs/v2-api-contract.md](docs/v2-api-contract.md)。
 - **聚合读减少 N+1 往返**：文章列表与搜索默认一次返回分类、标签、浏览/点赞/收藏统计与简短摘要。
 - **标准幂等与安全边界**：写操作统一通过通用 `Idempotency-Key` 中间件 + RBAC 鉴权 + 乐观锁保障安全；跨域内部签名密钥（`AGENT_ASSERTION_SECRET`、`RAG_WEBHOOK_SECRET`、`MCP_MINT_SECRET`、`INTERNAL_MESSAGE_SECRET`）按域隔离并附时间戳防重放。
 - **事件驱动 RAG 同步**：文章变更后经 `domain_event` Outbox 与轻量 HMAC Webhook 通知 Agent 增量重建索引，不再全表跑 `sha256` 导出。
@@ -22,5 +22,6 @@
 
 - `main` 即生产主线，与 `saudade-blog-agent` 的 `main` 主线保持契约联动（`deploy.yml` 固定对端提交 SHA 跑跨仓契约演练，`frontend/widget.lock.json` 固定看板娘子树；对端修改 `live2d-widgets` 后需同步更新 `widget.lock.json` 并运行 `npm run fetch:widget -- --check`）。
 - 跨仓契约变更遵循 **Expand & Contract**（先兼容扩展服务端，再切换前端，最后下线旧轨）；重大架构/安全变更先写 ADR 再实现。
+- **跨仓单一事实源（SSOT）分工**：本仓维护 HTTP `/api/v1/*` 契约（[docs/v2-api-contract.md](docs/v2-api-contract.md)）、路由清单（[docs/route-inventory.txt](docs/route-inventory.txt)）、数据安全边界与部署运维；`saudade-blog-agent` 维护 ADR 决策集（`docs/adr/`）、Runs/SSE 协议、工具静态风险策略与 Playbook，两仓只留链接指针、不重复抄表。
 - 提交信息、PR 标题与 PR 正文统一使用英文 Conventional Commits（标题 ≤ 60 字符）；推送前由 `.githooks/pre-push` 自动拦检凭据与 `.env`。
 - 功能分支从 `main` 切出，合并后立即删除；临时 `git worktree` 交付即清。

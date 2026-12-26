@@ -32,16 +32,22 @@
 | [表情资源](sticker-assets.md) | 资源制作与分发规范 |
 | [教程截图](screenshots.md) | 可复现的截图来源、文件名、插入位置与更新方式 |
 
+## 双仓单一事实源（SSOT）分工
+
+| 领域 | 真源仓库与文件 | 对端引用方式 |
+| --- | --- | --- |
+| HTTP `/api/v1/*` 接口契约与完整路由表 | 本仓 [v2-api-contract.md](v2-api-contract.md) & [route-inventory.txt](route-inventory.txt) | Agent 仓仅留薄指针 |
+| 数据边界、前端测试与部署运维 | 本仓 [architecture.md](architecture.md)、[security-boundary.md](security-boundary.md)、[deployment-and-ops.md](deployment-and-ops.md) | Agent 仓不重复维护 |
+| 架构决策（ADR-0038 ~ ADR-0044）、Runs/SSE 协议与工具风险分级 | `saudade-blog-agent` [docs/adr/README.md](https://github.com/BigLeopardCat/saudade-blog-agent/blob/main/docs/adr/README.md) & [docs/README.md](https://github.com/BigLeopardCat/saudade-blog-agent/blob/main/docs/README.md) | 本仓仅留链接指针 |
+
 ## 业务接口契约
 
-| 领域 | 文档 |
+| 领域 | 现行真源 / 历史归档 |
 | --- | --- |
-| 客服 | [问题咨询与工单](customer-support.md) |
-| 文章 | [首页文章流](public-feed-api.md)、[文章操作](article-actions.md)、[协作编辑](article-collaboration.md) |
-| 管理 | [账号操作](account-actions.md)、[后台目录](admin-catalog-api.md)、[审核](moderation-api.md) |
-| 个人数据 | [通知与信箱](mailbox-api.md)、[个人活动](own-activity-api.md)、[工作队列](dashboard-queue-api.md) |
-| Agent 接入 | [聊天存储](chat-persistence.md)、[RAG 语料](rag-corpus-api.md)、[安全边界](security-boundary.md)、[v2 统一接口契约](v2-api-contract.md)、[v2 后端演进方案](v2-backend-plan.md) |
-| 可选设备 | [设备接口集成](iot-device-integration.md)，不包含固件开发教程，也不是安装前置条件 |
+| **现行 `/api/v1/*` 统一契约（推荐）** | [v2 统一接口契约](v2-api-contract.md)、[自动守卫路由清单](route-inventory.txt)、[v2 后端演进方案](v2-backend-plan.md)、[安全边界](security-boundary.md) |
+| **客服与公开流** | [问题咨询与工单](customer-support.md)、[首页文章流](public-feed-api.md)、[RAG 语料](rag-corpus-api.md)、[协作编辑](article-collaboration.md) |
+| **可选设备** | [设备接口集成](iot-device-integration.md)（非安装前置条件） |
+| **历史旧轨归档（已被 `/api/v1/*` 取代，待 Contract 清理）** | [文章操作](article-actions.md)、[账号操作](account-actions.md)、[后台目录](admin-catalog-api.md)、[审核](moderation-api.md)、[通知与信箱](mailbox-api.md)、[个人活动](own-activity-api.md)、[工作队列](dashboard-queue-api.md)、[聊天存储](chat-persistence.md) |
 
 ## 文档归属
 

@@ -1,6 +1,8 @@
 # Saudade-Blog v2 后端联动重构方案
 
-本方案与 `saudade-blog-agent` 的 [ADR-0040](https://github.com/BigLeopardCat/saudade-blog-agent/blob/v2/docs/adr/adr-0040-v2-architecture.md) 配套执行，核心目标是消除“网页一套、Agent 一套”的双份维护负担，让博客后端成为清晰、标准的单一数据与业务真源。
+> **状态**：**已全量落地（Expand 阶段收官）**——网页前端与 Agent 运行时对 `/api/protect*` 的业务接口调用均已归零（仅保留 2 处历史下载静态路径前缀）；现行接口真源见 [v2-api-contract.md](v2-api-contract.md) 与 [route-inventory.txt](route-inventory.txt)。
+
+本方案与 `saudade-blog-agent` 的 [ADR-0040](https://github.com/BigLeopardCat/saudade-blog-agent/blob/main/docs/adr/adr-0040-v2-architecture.md) / [ADR-0041](https://github.com/BigLeopardCat/saudade-blog-agent/blob/main/docs/adr/adr-0041-v2.1-runtime-convergence.md) 配套执行，核心目标是消除“网页一套、Agent 一套”的双份维护负担，让博客后端成为清晰、标准的单一数据与业务真源。
 
 ## 1. 统一 `/api/v1/` 路由规范
 
