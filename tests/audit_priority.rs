@@ -127,7 +127,8 @@ async fn private_message_budget_is_per_sender_and_precedes_recipient_reads() {
 async fn oversized_search_filters_fail_before_any_database_query() {
     let state = state(MockDatabase::new(DatabaseBackend::Postgres).into_connection());
     let payload = serde_json::from_value(json!({"keyword":"x".repeat(129)})).unwrap();
-    let response = notes::search_notes(State(state.clone()), HeaderMap::new(), Json(payload)).await;
+    let response =
+        notes::search_notes(State(state.clone()), None, HeaderMap::new(), Json(payload)).await;
     assert_ne!(response.0.code, 200);
     assert!(Arc::try_unwrap(state)
         .ok()

@@ -73,6 +73,7 @@ async fn sql(db: &DatabaseConnection, sql: &str) {
 async fn search(ctx: &Context, payload: Value) -> Value {
     let response = search::search_all(
         State(ctx.state.clone()),
+        None,
         HeaderMap::new(),
         Json(serde_json::from_value(payload).unwrap()),
     )

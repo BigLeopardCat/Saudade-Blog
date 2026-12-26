@@ -300,9 +300,9 @@ ok(/muted\?: boolean/.test(profileType) && /mutedUntil\?: string \| null/.test(p
 ok(/#\[serde\(rename = "mutedUntil"\)\]/.test(authRs), 'ProfileDto 的 JSON 契约字段名是 mutedUntil');
 ok(/pub muted: bool/.test(authRs) && /pub muted_until: Option<String>/.test(authRs),
     'ProfileDto 两个字段都在');
-// 口径必须两处逐字相同（登录返回 / 改资料返回都带这两列）
-const authMuteLines = authRs.slice(authRs.indexOf('let muted = crate::authz::is_muted'),
-    authRs.indexOf('let muted = crate::authz::is_muted') + 200);
+// 口径必须两处逐字相同（登录返回 / 改资料返回都带这两列；兼容 rustfmt 折行）
+const authMuteIdx = authRs.search(/let muted\s*=\s*crate::authz::is_muted/);
+const authMuteLines = authMuteIdx >= 0 ? authRs.slice(authMuteIdx, authMuteIdx + 200) : '';
 ok(/crate::authz::is_muted\(u\.muted_until, chrono::Local::now\(\)\.naive_local\(\)\)/.test(profileRs)
     && /crate::authz::is_muted\(u\.muted_until, chrono::Local::now\(\)\.naive_local\(\)\)/.test(authMuteLines),
     'auth::profile 与 profile::update_profile 的判据逐字相同');
