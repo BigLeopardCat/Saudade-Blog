@@ -6,6 +6,7 @@
 
 pub mod admin_gallery;
 pub mod admin_gallery_console;
+pub mod admin_image_generation;
 pub mod admin_notes;
 pub mod admin_reads;
 pub mod admin_stats;
@@ -215,6 +216,42 @@ pub fn router() -> Router<Arc<AppState>> {
         .route(
             "/api/v1/admin/images/r2",
             get(admin_gallery_console::r2_usage),
+        )
+        .route(
+            "/api/v1/admin/image-generation/options",
+            get(admin_image_generation::options),
+        )
+        .route(
+            "/api/v1/admin/image-generation/articles/{id}",
+            get(admin_image_generation::article_context),
+        )
+        .route(
+            "/api/v1/admin/image-generation/jobs",
+            get(admin_image_generation::list_jobs).post(admin_image_generation::create_job),
+        )
+        .route(
+            "/api/v1/admin/image-generation/jobs/{id}",
+            get(admin_image_generation::get_job).delete(admin_image_generation::delete_job),
+        )
+        .route(
+            "/api/v1/admin/image-generation/jobs/{id}/approve",
+            post(admin_image_generation::approve_job),
+        )
+        .route(
+            "/api/v1/admin/image-generation/jobs/{id}/accept",
+            post(admin_image_generation::accept_job),
+        )
+        .route(
+            "/api/v1/admin/image-generation/jobs/{id}/reject",
+            post(admin_image_generation::reject_job),
+        )
+        .route(
+            "/api/v1/admin/image-generation/jobs/{id}/retry",
+            post(admin_image_generation::retry_job),
+        )
+        .route(
+            "/api/v1/admin/automation-results",
+            post(admin_image_generation::deliver_automation_result),
         )
         .route(
             "/api/v1/admin/uploads",

@@ -11,30 +11,30 @@ export interface GenerationJob {
 }
 export const imageGenerationApi=galleryApi.injectEndpoints({endpoints:builder=>({
   generationOptions:builder.query<{configured:boolean;models:string[];defaultModel:string},void>({
-    query:()=>'/api/protect/image-generation/options',
+    query:()=>'/api/v1/admin/image-generation/options',
   }),
-  generationJobs:builder.query<GenerationJobSummary[],void>({query:()=>'/api/protect/image-generation/jobs',providesTags:['GenerationJobs']}),
-  generationJob:builder.query<GenerationJob,string>({query:id=>`/api/protect/image-generation/jobs/${id}`,providesTags:['GenerationJobs']}),
+  generationJobs:builder.query<GenerationJobSummary[],void>({query:()=>'/api/v1/admin/image-generation/jobs',providesTags:['GenerationJobs']}),
+  generationJob:builder.query<GenerationJob,string>({query:id=>`/api/v1/admin/image-generation/jobs/${id}`,providesTags:['GenerationJobs']}),
   createGeneration:builder.mutation<GenerationJob,GenerationDraft>({
-    query:body=>({url:'/api/protect/image-generation/jobs',method:'POST',body}),
+    query:body=>({url:'/api/v1/admin/image-generation/jobs',method:'POST',body}),
   }),
   approveGeneration:builder.mutation<GenerationJob,{id:string;version:string}>({
-    query:({id,version})=>({url:`/api/protect/image-generation/jobs/${id}/approve`,method:'POST',body:{version}}),
+    query:({id,version})=>({url:`/api/v1/admin/image-generation/jobs/${id}/approve`,method:'POST',body:{version}}),
   }),
   acceptGeneration:builder.mutation<GenerationJob,{id:string;version:string;storage?:'local'|'r2'}>({
-    query:({id,version,storage='local'})=>({url:`/api/protect/image-generation/jobs/${id}/accept`,method:'POST',body:{version,storage}}),
+    query:({id,version,storage='local'})=>({url:`/api/v1/admin/image-generation/jobs/${id}/accept`,method:'POST',body:{version,storage}}),
     invalidatesTags:['Images','Folders'],
   }),
   rejectGeneration:builder.mutation<GenerationJob,string>({
-    query:id=>({url:`/api/protect/image-generation/jobs/${id}/reject`,method:'POST'}),
+    query:id=>({url:`/api/v1/admin/image-generation/jobs/${id}/reject`,method:'POST'}),
   }),
   deleteGeneration:builder.mutation<void,string>({
-    query:id=>({url:`/api/protect/image-generation/jobs/${id}`,method:'DELETE'}),
+    query:id=>({url:`/api/v1/admin/image-generation/jobs/${id}`,method:'DELETE'}),
   }),
   retryGeneration:builder.mutation<GenerationJob,string>({
-    query:id=>({url:`/api/protect/image-generation/jobs/${id}/retry`,method:'POST'}),
+    query:id=>({url:`/api/v1/admin/image-generation/jobs/${id}/retry`,method:'POST'}),
   }),
   generationArticle:builder.query<{title:string;description:string;content:string},number>({
-    query:id=>`/api/protect/image-generation/articles/${id}`,
+    query:id=>`/api/v1/admin/image-generation/articles/${id}`,
   }),
 })})

@@ -1,6 +1,6 @@
 # Saudade-Blog HTTP Route Inventory Snapshot (ADR-0041 Decision 6)
 # Auto-verified by `cargo test --test route_inventory`.
-# Total mounted routes: 308
+# Total mounted routes: 317
 
 /_site/index.html  [src/routes/mod.rs]
 /api/category  [src/routes/mod.rs]
@@ -218,6 +218,7 @@
 /api/v1/admin/articles  [src/routes/v1/mod.rs]
 /api/v1/admin/articles/actions  [src/routes/v1/mod.rs]
 /api/v1/admin/articles/{id}  [src/routes/v1/mod.rs]
+/api/v1/admin/automation-results  [src/routes/v1/mod.rs]
 /api/v1/admin/board  [src/routes/v1/mod.rs]
 /api/v1/admin/comments  [src/routes/v1/mod.rs]
 /api/v1/admin/comments/{id}/reply  [src/routes/v1/mod.rs]
@@ -232,6 +233,14 @@
 /api/v1/admin/gallery/images/{id}  [src/routes/v1/mod.rs]
 /api/v1/admin/gallery/transfers  [src/routes/v1/mod.rs]
 /api/v1/admin/gallery/transfers/prepare  [src/routes/v1/mod.rs]
+/api/v1/admin/image-generation/articles/{id}  [src/routes/v1/mod.rs]
+/api/v1/admin/image-generation/jobs  [src/routes/v1/mod.rs]
+/api/v1/admin/image-generation/jobs/{id}  [src/routes/v1/mod.rs]
+/api/v1/admin/image-generation/jobs/{id}/accept  [src/routes/v1/mod.rs]
+/api/v1/admin/image-generation/jobs/{id}/approve  [src/routes/v1/mod.rs]
+/api/v1/admin/image-generation/jobs/{id}/reject  [src/routes/v1/mod.rs]
+/api/v1/admin/image-generation/jobs/{id}/retry  [src/routes/v1/mod.rs]
+/api/v1/admin/image-generation/options  [src/routes/v1/mod.rs]
 /api/v1/admin/images/r2  [src/routes/v1/mod.rs]
 /api/v1/admin/moderation  [src/routes/v1/mod.rs]
 /api/v1/admin/moderation/actions  [src/routes/v1/mod.rs]

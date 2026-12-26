@@ -1,7 +1,7 @@
 //! Human approval owns paid generation and acceptance; Agent proposes only immutable jobs.
 mod acceptance;
 pub mod chat;
-mod errors;
+pub(crate) mod errors;
 pub mod events;
 mod history;
 mod jobs;

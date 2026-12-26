@@ -11,6 +11,7 @@ pub(super) fn allows(scope: Scope, method: &Method, path: &str) -> bool {
             && matches!(
                 path,
                 "/api/protected/automation-results"
+                    | "/api/v1/admin/automation-results"
                     | "/api/protected/automation-announcements"
                     | "/api/protected/automation-changes"
                     | "/api/protected/catalog/search"
@@ -23,7 +24,9 @@ pub(super) fn allows(scope: Scope, method: &Method, path: &str) -> bool {
         return match method.as_str() {
             "POST" => matches!(
                 path,
-                "/api/protected/automation-results" | "/api/v1/admin/todos"
+                "/api/protected/automation-results"
+                    | "/api/v1/admin/automation-results"
+                    | "/api/v1/admin/todos"
             ),
             "PATCH" => matches("/api/v1/admin/todos/:id", path),
             _ => false,
@@ -167,6 +170,10 @@ const READS: &[&str] = &[
     "/api/v1/admin/articles",
     "/api/v1/admin/articles/:id",
     "/api/v1/admin/gallery",
+    "/api/v1/admin/image-generation/options",
+    "/api/v1/admin/image-generation/articles/:id",
+    "/api/v1/admin/image-generation/jobs",
+    "/api/v1/admin/image-generation/jobs/:job",
     "/api/v1/admin/moderation",
     "/api/v1/admin/quota-requests",
     "/api/v1/admin/support/cases",
@@ -231,6 +238,12 @@ const POSTS: &[&str] = &[
     "/api/v1/admin/articles",
     "/api/v1/admin/articles/actions",
     "/api/v1/admin/gallery/actions",
+    "/api/v1/admin/image-generation/jobs",
+    "/api/v1/admin/image-generation/jobs/:job/approve",
+    "/api/v1/admin/image-generation/jobs/:job/accept",
+    "/api/v1/admin/image-generation/jobs/:job/reject",
+    "/api/v1/admin/image-generation/jobs/:job/retry",
+    "/api/v1/admin/automation-results",
     "/api/v1/admin/moderation/actions",
     "/api/v1/admin/comments/:id/reply",
     "/api/v1/admin/quota-requests/:id/review",
@@ -273,11 +286,22 @@ mod tests {
     fn announcement_receipts_are_typed_and_do_not_expand_background_writes() {
         let path = format!("/api/protected/announcement-operations/{}", "a".repeat(64));
         assert!(allows(Scope::Tools, &Method::GET, &path));
-        assert!(allows(Scope::Tools, &Method::POST, "/api/protected/announcement-operations"));
-        assert!(!allows(Scope::Background, &Method::POST, "/api/protected/announcement-operations"));
+        assert!(allows(
+            Scope::Tools,
+            &Method::POST,
+            "/api/protected/announcement-operations"
+        ));
+        assert!(!allows(
+            Scope::Background,
+            &Method::POST,
+            "/api/protected/announcement-operations"
+        ));
         for suffix in ["short", "../private", "%61", "a/extra"] {
-            assert!(!allows(Scope::Tools, &Method::GET,
-                &format!("/api/protected/announcement-operations/{suffix}")));
+            assert!(!allows(
+                Scope::Tools,
+                &Method::GET,
+                &format!("/api/protected/announcement-operations/{suffix}")
+            ));
         }
     }
     #[test]
@@ -435,11 +459,23 @@ mod tests {
             assert!(!allows(Scope::Steward, &method, path), "{method} {path}");
         }
         // ADR-0042 Scope::Steward hard boundary: reads + todos + automation-results only.
-        assert!(allows(Scope::Steward, &Method::GET, "/api/v1/admin/overview"));
-        assert!(allows(Scope::Steward, &Method::GET, "/api/v1/admin/diagnostics"));
+        assert!(allows(
+            Scope::Steward,
+            &Method::GET,
+            "/api/v1/admin/overview"
+        ));
+        assert!(allows(
+            Scope::Steward,
+            &Method::GET,
+            "/api/v1/admin/diagnostics"
+        ));
         assert!(allows(Scope::Steward, &Method::GET, "/api/v1/admin/talks"));
         assert!(allows(Scope::Steward, &Method::POST, "/api/v1/admin/todos"));
-        assert!(allows(Scope::Steward, &Method::PATCH, "/api/v1/admin/todos/7"));
+        assert!(allows(
+            Scope::Steward,
+            &Method::PATCH,
+            "/api/v1/admin/todos/7"
+        ));
         assert!(allows(
             Scope::Steward,
             &Method::POST,

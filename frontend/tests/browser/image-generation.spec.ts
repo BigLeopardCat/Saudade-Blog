@@ -17,8 +17,8 @@ test('image generation requires request approval and a separate visible-result a
   await page.route('**/api/v1/admin/images/r2',route=>route.fulfill({json:{code:200,data:{enabled:false,configured:false,usedBytes:0,limitBytes:100,publicBase:''}}}))
   await page.route('**/api/v1/admin/gallery/folders',route=>route.fulfill({json:{code:200,data:[]}}))
   await page.route('**/api/v1/admin/gallery/images**',route=>route.fulfill({json:{code:200,data:{items:[],nextCursor:null}}}))
-  await page.route('**/api/protect/image-generation/options',route=>route.fulfill({json:{code:200,data:{configured:true,models:['fixture-image'],defaultModel:'fixture-image'}}}))
-  await page.route('**/api/protect/image-generation/jobs**',async route=>{
+  await page.route('**/api/v1/admin/image-generation/options',route=>route.fulfill({json:{code:200,data:{configured:true,models:['fixture-image'],defaultModel:'fixture-image'}}}))
+  await page.route('**/api/v1/admin/image-generation/jobs**',async route=>{
     const path=new URL(route.request().url()).pathname
     if(route.request().method()==='POST'){
       if(path.endsWith('/approve')){
@@ -94,10 +94,10 @@ test('history menus preserve selection and layout, copy full prompts and retry o
   await page.route('**/api/v1/admin/images/r2',route=>route.fulfill({json:{code:200,data:{enabled:false,configured:false,usedBytes:0,limitBytes:100,publicBase:''}}}))
   await page.route('**/api/v1/admin/gallery/folders',route=>route.fulfill({json:{code:200,data:[]}}))
   await page.route('**/api/v1/admin/gallery/images**',route=>route.fulfill({json:{code:200,data:{items:[],nextCursor:null}}}))
-  await page.route('**/api/protect/image-generation/options',route=>route.fulfill({json:{code:200,data:{configured:true,models:['fixture-image'],defaultModel:'fixture-image'}}}))
-  await page.route('**/api/protect/image-generation/jobs**',async route=>{
+  await page.route('**/api/v1/admin/image-generation/options',route=>route.fulfill({json:{code:200,data:{configured:true,models:['fixture-image'],defaultModel:'fixture-image'}}}))
+  await page.route('**/api/v1/admin/image-generation/jobs**',async route=>{
     const path=new URL(route.request().url()).pathname
-    const id=path.split('/')[5]
+    const id=path.split('/')[6]
     if(route.request().method()==='DELETE'){
       expect(id).not.toBe(runningId)
       expect(id).not.toBe(savingId)
@@ -106,7 +106,7 @@ test('history menus preserve selection and layout, copy full prompts and retry o
       await route.fulfill({json:{code:200,data:null}})
     }else if(route.request().method()==='POST'){
       if(!path.endsWith('/retry'))paidCalls++
-      expect(path).toBe(`/api/protect/image-generation/jobs/${oldId}/retry`)
+      expect(path).toBe(`/api/v1/admin/image-generation/jobs/${oldId}/retry`)
       expect(route.request().postData()).toBeNull()
       retries++
       const draft={...records.get(oldId)!,id:retryId,status:'pending',retryOf:oldId,retrySourceStatus:'unknown'}
@@ -184,8 +184,8 @@ test('gallery deletion invalidates cached generation facts and never presents a 
   await page.route('**/api/v1/admin/images/r2',route=>route.fulfill({json:{code:200,data:{configured:false}}}))
   await page.route('**/api/v1/admin/gallery/folders',route=>route.fulfill({json:{code:200,data:[]}}))
   await page.route('**/api/v1/admin/gallery/images**',route=>route.fulfill({json:{code:200,data:{items:removed?[]:[image],nextCursor:null}}}))
-  await page.route('**/api/protect/image-generation/options',route=>route.fulfill({json:{code:200,data:{configured:true,models:['fixture-image'],defaultModel:'fixture-image'}}}))
-  await page.route('**/api/protect/image-generation/jobs**',route=>{
+  await page.route('**/api/v1/admin/image-generation/options',route=>route.fulfill({json:{code:200,data:{configured:true,models:['fixture-image'],defaultModel:'fixture-image'}}}))
+  await page.route('**/api/v1/admin/image-generation/jobs**',route=>{
     if(route.request().method()==='POST'){paidCalls++;return route.fulfill({status:500,json:{code:500}})}
     if(new URL(route.request().url()).pathname.endsWith('/jobs'))return route.fulfill({json:{code:200,data:[{id,status:'accepted',title:'保留过的图'}]}})
     detailReads++
