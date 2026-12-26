@@ -2,8 +2,8 @@ import type {Page} from '@playwright/test'
 import {test, expect} from './sandbox'
 
 test.use({entry: 'editor-images', cdnBaseURL: 'https://images.example.test', viewport: {width: 1280, height: 900}})
-const galleryAPI = '**/api/protect/gallery/images?*'
-const uploadAPI = '**/api/protect/upload'
+const galleryAPI = '**/api/v1/admin/gallery/images?*'
+const uploadAPI = '**/api/v1/admin/uploads'
 const imageAction = '.bytemd-toolbar-left > .bytemd-toolbar-icon[bytemd-tippy-path="5"]'
 const localURL = '/api/protect/download/20260912013218_EMQX.png'
 const remoteURL = 'https://original-images.example.test/gallery/20261006000000_sunset.png'
@@ -22,7 +22,9 @@ async function gallery(page: Page, data: PickerImage[] = images, code = 200) {
   await page.route(galleryAPI, route => {
     expect(route.request().method()).toBe('GET')
     requests.push(new URL(route.request().url()))
-    return route.fulfill({json: {code, data:{items:data.map(row),nextCursor:null}, message: code === 200 ? 'ok' : '图库暂时不可用'}})
+    return code === 200
+      ? route.fulfill({json: {data: {items: data.map(row), nextCursor: null}}})
+      : route.fulfill({status: code, json: {error: {code: 'gallery_list_failed', message: '图库暂时不可用'}}})
   })
   return requests
 }
@@ -116,7 +118,7 @@ test('local upload sends the original file as multipart and inserts the returned
     expect(body.includes(png)).toBe(true)
     expect(body.toString('latin1')).toContain('name="file"; filename="local.png"')
     uploads += 1
-    return route.fulfill({json: {code: 200, data: '/api/protect/download/new image.png'}})
+    return route.fulfill({json: {data: '/api/protect/download/new image.png'}})
   })
   await page.goto(sandboxURL)
   const dialog = await openPicker(page)
@@ -133,7 +135,7 @@ test('pasting a real clipboard image uses the shared upload callback and updates
     expect(route.request().method()).toBe('POST')
     expect(route.request().postDataBuffer()!.includes(Buffer.from('89504e470d0a1a0a', 'hex'))).toBe(true)
     uploads += 1
-    return route.fulfill({json: {code: 200, data: '/api/protect/download/clipboard.png'}})
+    return route.fulfill({json: {data: '/api/protect/download/clipboard.png'}})
   })
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], {origin: new URL(sandboxURL).origin})
   await page.goto(sandboxURL)
@@ -154,9 +156,9 @@ for (const failure of ['business', 'http'] as const) {
     let uploads = 0
     await page.route(uploadAPI, route => {
       uploads += 1
-      if (uploads === 1) return route.fulfill({status: failure === 'http' ? 503 : 200,
-        json: {code: 500, data: '', message: '图片额度不足'}})
-      return route.fulfill({json: {code: 200, data: '/api/protect/download/retry.png'}})
+      if (uploads === 1) return route.fulfill({status: failure === 'http' ? 503 : 400,
+        json: {error: {code: 'upload_failed', message: '图片额度不足'}}})
+      return route.fulfill({json: {data: '/api/protect/download/retry.png'}})
     })
     await page.goto(sandboxURL)
     await page.locator('.CodeMirror textarea').focus()
@@ -206,7 +208,7 @@ test('pagination sends the last image key, appends without duplicates, and block
     const all = Array.from({length: pageSize + 5}, (_, i) => ({imageKey: 3000 - i, imageUrl: `/api/protect/download/image${3000 - i}.png`}))
     const remaining=all.filter(image=>before===null||image.imageKey<Number(before))
     const items=remaining.slice(0,limit)
-    return route.fulfill({json:{code:200,data:{items:items.map(row),nextCursor:remaining.length>limit?items.at(-1)!.imageKey:null}}})
+    return route.fulfill({json:{data:{items:items.map(row),nextCursor:remaining.length>limit?items.at(-1)!.imageKey:null}}})
   })
   await page.goto(sandboxURL)
   const dialog = await openPicker(page)
@@ -251,8 +253,8 @@ test('an explicit cursor continues a short page and a failed continuation retain
   await page.route(galleryAPI,route=>{
     const before=new URL(route.request().url()).searchParams.get('before')
     cursors.push(before)
-    if(cursors.length===2)return route.fulfill({status:503,json:{code:503,message:'后续页暂不可用'}})
-    return route.fulfill({json:{code:200,data:{items:(before===null?items.slice(0,2):items.slice(2)).map(row),nextCursor:before===null?8:null}}})
+    if(cursors.length===2)return route.fulfill({status:503,json:{error:{code:'service_unavailable',message:'后续页暂不可用'}}})
+    return route.fulfill({json:{data:{items:(before===null?items.slice(0,2):items.slice(2)).map(row),nextCursor:before===null?8:null}}})
   })
   await page.goto(sandboxURL)
   const dialog=await openPicker(page)

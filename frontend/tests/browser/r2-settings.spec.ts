@@ -37,10 +37,10 @@ async function backend(page: Page) {
     return route.fulfill({json: {data: {updated: true}}})
   })
   await page.route('**/api/monitor/log', route => route.fulfill({json: {code: 200}}))
-  await page.route('**/api/protect/images/r2', route => {
+  await page.route('**/api/v1/admin/images/r2*', route => {
     expect(route.request().method()).toBe('GET')
     state.usageReads += 1
-    return route.fulfill({json: {code: 200, data: state.usage}})
+    return route.fulfill({json: {data: state.usage}})
   })
   return state
 }

@@ -5,6 +5,7 @@
 #![allow(clippy::result_large_err)]
 
 pub mod admin_gallery;
+pub mod admin_gallery_console;
 pub mod admin_notes;
 pub mod admin_reads;
 pub mod admin_stats;
@@ -174,6 +175,53 @@ pub fn router() -> Router<Arc<AppState>> {
             get(admin_reads::list_announcements),
         )
         .route("/api/v1/admin/gallery", get(admin_gallery::list_gallery))
+        .route(
+            "/api/v1/admin/gallery/images",
+            get(admin_gallery_console::list_images),
+        )
+        .route(
+            "/api/v1/admin/gallery/images/{id}",
+            put(admin_gallery_console::update_image),
+        )
+        .route(
+            "/api/v1/admin/gallery/folders",
+            get(admin_gallery_console::list_folders).post(admin_gallery_console::create_folder),
+        )
+        .route(
+            "/api/v1/admin/gallery/folders/{id}",
+            delete(admin_gallery_console::delete_folder),
+        )
+        .route(
+            "/api/v1/admin/gallery/transfers",
+            get(admin_gallery_console::list_transfers)
+                .post(admin_gallery_console::execute_transfer),
+        )
+        .route(
+            "/api/v1/admin/gallery/transfers/prepare",
+            post(admin_gallery_console::prepare_transfer),
+        )
+        .route(
+            "/api/v1/admin/gallery/image-actions/prepare",
+            post(admin_gallery_console::prepare_image_action).layer(DefaultBodyLimit::max(
+                super::gallery::actions::MAX_BODY_BYTES,
+            )),
+        )
+        .route(
+            "/api/v1/admin/gallery/image-actions",
+            post(admin_gallery_console::execute_image_action).layer(DefaultBodyLimit::max(
+                super::gallery::actions::MAX_BODY_BYTES,
+            )),
+        )
+        .route(
+            "/api/v1/admin/images/r2",
+            get(admin_gallery_console::r2_usage),
+        )
+        .route(
+            "/api/v1/admin/uploads",
+            post(admin_gallery_console::upload_image).layer(DefaultBodyLimit::max(
+                super::upload::IMAGE_MAX_BYTES + 64 * 1024,
+            )),
+        )
         .route(
             "/api/v1/admin/talks",
             get(admin_talks::list_talks)

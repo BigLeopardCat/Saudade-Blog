@@ -1,6 +1,6 @@
 # Saudade-Blog HTTP Route Inventory Snapshot (ADR-0041 Decision 6)
 # Auto-verified by `cargo test --test route_inventory`.
-# Total mounted routes: 298
+# Total mounted routes: 308
 
 /_site/index.html  [src/routes/mod.rs]
 /api/category  [src/routes/mod.rs]
@@ -224,6 +224,15 @@
 /api/v1/admin/diagnostics  [src/routes/v1/mod.rs]
 /api/v1/admin/gallery  [src/routes/v1/mod.rs]
 /api/v1/admin/gallery/actions  [src/routes/v1/mod.rs]
+/api/v1/admin/gallery/folders  [src/routes/v1/mod.rs]
+/api/v1/admin/gallery/folders/{id}  [src/routes/v1/mod.rs]
+/api/v1/admin/gallery/image-actions  [src/routes/v1/mod.rs]
+/api/v1/admin/gallery/image-actions/prepare  [src/routes/v1/mod.rs]
+/api/v1/admin/gallery/images  [src/routes/v1/mod.rs]
+/api/v1/admin/gallery/images/{id}  [src/routes/v1/mod.rs]
+/api/v1/admin/gallery/transfers  [src/routes/v1/mod.rs]
+/api/v1/admin/gallery/transfers/prepare  [src/routes/v1/mod.rs]
+/api/v1/admin/images/r2  [src/routes/v1/mod.rs]
 /api/v1/admin/moderation  [src/routes/v1/mod.rs]
 /api/v1/admin/moderation/actions  [src/routes/v1/mod.rs]
 /api/v1/admin/notes  [src/routes/v1/mod.rs]
@@ -249,6 +258,7 @@
 /api/v1/admin/taxonomy/{resource}/{id}  [src/routes/v1/mod.rs]
 /api/v1/admin/todos  [src/routes/v1/mod.rs]
 /api/v1/admin/todos/{id}  [src/routes/v1/mod.rs]
+/api/v1/admin/uploads  [src/routes/v1/mod.rs]
 /api/v1/chat/conversations/{id}/messages  [src/routes/v1/mod.rs]
 /api/v1/chat/conversations/{id}/rewind  [src/routes/v1/mod.rs]
 /api/v1/chat/runs  [src/routes/v1/mod.rs]

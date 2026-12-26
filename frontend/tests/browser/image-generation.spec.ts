@@ -14,9 +14,9 @@ test('image generation requires request approval and a separate visible-result a
   let job:GenerationJob|null=null
   let paidCalls=0,accepts=0
   const prompt='为 Rust 异步编程文章绘制清晰温柔的封面，不加文字。'
-  await page.route('**/api/protect/images/r2',route=>route.fulfill({json:{code:200,data:{enabled:false,configured:false,usedBytes:0,limitBytes:100,publicBase:''}}}))
-  await page.route('**/api/protect/gallery/folders',route=>route.fulfill({json:{code:200,data:[]}}))
-  await page.route('**/api/protect/gallery/images**',route=>route.fulfill({json:{code:200,data:{items:[],nextCursor:null}}}))
+  await page.route('**/api/v1/admin/images/r2',route=>route.fulfill({json:{code:200,data:{enabled:false,configured:false,usedBytes:0,limitBytes:100,publicBase:''}}}))
+  await page.route('**/api/v1/admin/gallery/folders',route=>route.fulfill({json:{code:200,data:[]}}))
+  await page.route('**/api/v1/admin/gallery/images**',route=>route.fulfill({json:{code:200,data:{items:[],nextCursor:null}}}))
   await page.route('**/api/protect/image-generation/options',route=>route.fulfill({json:{code:200,data:{configured:true,models:['fixture-image'],defaultModel:'fixture-image'}}}))
   await page.route('**/api/protect/image-generation/jobs**',async route=>{
     const path=new URL(route.request().url()).pathname
@@ -91,9 +91,9 @@ test('history menus preserve selection and layout, copy full prompts and retry o
   const deleted:string[]=[]
   await page.context().grantPermissions(['clipboard-read','clipboard-write'])
   await page.route('**/fixture/reference.svg',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>'}))
-  await page.route('**/api/protect/images/r2',route=>route.fulfill({json:{code:200,data:{enabled:false,configured:false,usedBytes:0,limitBytes:100,publicBase:''}}}))
-  await page.route('**/api/protect/gallery/folders',route=>route.fulfill({json:{code:200,data:[]}}))
-  await page.route('**/api/protect/gallery/images**',route=>route.fulfill({json:{code:200,data:{items:[],nextCursor:null}}}))
+  await page.route('**/api/v1/admin/images/r2',route=>route.fulfill({json:{code:200,data:{enabled:false,configured:false,usedBytes:0,limitBytes:100,publicBase:''}}}))
+  await page.route('**/api/v1/admin/gallery/folders',route=>route.fulfill({json:{code:200,data:[]}}))
+  await page.route('**/api/v1/admin/gallery/images**',route=>route.fulfill({json:{code:200,data:{items:[],nextCursor:null}}}))
   await page.route('**/api/protect/image-generation/options',route=>route.fulfill({json:{code:200,data:{configured:true,models:['fixture-image'],defaultModel:'fixture-image'}}}))
   await page.route('**/api/protect/image-generation/jobs**',async route=>{
     const path=new URL(route.request().url()).pathname
@@ -181,9 +181,9 @@ test('gallery deletion invalidates cached generation facts and never presents a 
     previewUrl:'/fixture/retained.svg',outputHash:'b'.repeat(64),requestHash:'c'.repeat(64),error:null,usage:null,
     request:{provider:'https://api.openai.com/v1',model:'fixture-image',prompt:'保留过的图',size:'1024x1024',quality:'high',references:[]},createdAt:'2026-11-07T00:00:00Z'})
   await page.route('**/fixture/retained.svg',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="80"/>'}))
-  await page.route('**/api/protect/images/r2',route=>route.fulfill({json:{code:200,data:{configured:false}}}))
-  await page.route('**/api/protect/gallery/folders',route=>route.fulfill({json:{code:200,data:[]}}))
-  await page.route('**/api/protect/gallery/images**',route=>route.fulfill({json:{code:200,data:{items:removed?[]:[image],nextCursor:null}}}))
+  await page.route('**/api/v1/admin/images/r2',route=>route.fulfill({json:{code:200,data:{configured:false}}}))
+  await page.route('**/api/v1/admin/gallery/folders',route=>route.fulfill({json:{code:200,data:[]}}))
+  await page.route('**/api/v1/admin/gallery/images**',route=>route.fulfill({json:{code:200,data:{items:removed?[]:[image],nextCursor:null}}}))
   await page.route('**/api/protect/image-generation/options',route=>route.fulfill({json:{code:200,data:{configured:true,models:['fixture-image'],defaultModel:'fixture-image'}}}))
   await page.route('**/api/protect/image-generation/jobs**',route=>{
     if(route.request().method()==='POST'){paidCalls++;return route.fulfill({status:500,json:{code:500}})}
@@ -191,12 +191,12 @@ test('gallery deletion invalidates cached generation facts and never presents a 
     detailReads++
     return route.fulfill({json:{code:200,data:job()}})
   })
-  await page.route('**/api/protect/gallery/image-actions/prepare',route=>{
+  await page.route('**/api/v1/admin/gallery/image-actions/prepare',route=>{
     expect(route.request().postDataJSON()).toEqual(intent)
     return route.fulfill({json:{code:200,data:{...frozen,matchedIds:[31],destination:null,previewTruncated:false,
       preview:[{imageId:31,displayName:image.displayName,folderId:0,isFavorite:false}]}}})
   })
-  await page.route('**/api/protect/gallery/image-actions',route=>{
+  await page.route('**/api/v1/admin/gallery/image-actions',route=>{
     expect(route.request().postDataJSON()).toEqual(frozen)
     removed=true
     return route.fulfill({json:{code:200,data:{action:'delete',changed:true,beforeVersion:frozen.version,

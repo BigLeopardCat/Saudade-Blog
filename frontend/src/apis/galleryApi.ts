@@ -37,12 +37,18 @@ const baseQuery:BaseQueryFn<string|FetchArgs,unknown,{status:string|number;error
   const result=await request(args,api,extra)
   if(result.error?.status===401) clearAuthToken(token)
   if(result.error){
-    const failure='data' in result.error?result.error.data as {message?:unknown}:undefined
-    return {error:{status:result.error.status,error:typeof failure?.message==='string'?failure.message:'图库请求失败，请稍后重试'}}
+    const failure='data' in result.error?result.error.data as {message?:unknown;error?:{message?:unknown}}:undefined
+    const msg=typeof failure?.error?.message==='string'
+      ?failure.error.message
+      :typeof failure?.message==='string'
+        ?failure.message
+        :'图库请求失败，请稍后重试'
+    return {error:{status:result.error.status,error:msg}}
   }
-  const body=result.data as {code?:number;message?:string;data?:unknown}
-  if(body?.code!==200) return {error:{status:body?.code??500,error:body?.message||'图库请求失败'}}
-  return {data:body.data}
+  const body=result.data as {code?:number;message?:string;error?:{message?:string};data?:unknown}
+  if(body?.error) return {error:{status:500,error:body.error.message||'图库请求失败'}}
+  if(body?.code!==undefined && body.code!==200) return {error:{status:body.code,error:body?.message||'图库请求失败'}}
+  return {data:body?.data}
 }
 
 export const galleryApi=createApi({
@@ -50,40 +56,40 @@ export const galleryApi=createApi({
   endpoints:builder=>({
     images:builder.infiniteQuery<GalleryPage,GalleryFilters,number|undefined>({
       infiniteQueryOptions:{initialPageParam:undefined,getNextPageParam:page=>page.nextCursor??undefined},
-      query:({queryArg,pageParam})=>({url:'/api/protect/gallery/images',params:{...queryArg,before:pageParam,limit:30}}),
+      query:({queryArg,pageParam})=>({url:'/api/v1/admin/gallery/images',params:{...queryArg,before:pageParam,limit:30}}),
       providesTags:['Images'],
     }),
     r2Usage:builder.query<R2Usage,void>({
-      query:()=>'/api/protect/images/r2',
+      query:()=>'/api/v1/admin/images/r2',
       providesTags:['R2Usage'],
     }),
-    transfers:builder.query<GalleryTransferJob[],void>({query:()=>'/api/protect/gallery/transfers',providesTags:['Transfers']}),
+    transfers:builder.query<GalleryTransferJob[],void>({query:()=>'/api/v1/admin/gallery/transfers',providesTags:['Transfers']}),
     prepareTransfer:builder.mutation<GalleryTransferPreview,GalleryTransferIntent>({
-      query:body=>({url:'/api/protect/gallery/transfers/prepare',method:'POST',body}),
+      query:body=>({url:'/api/v1/admin/gallery/transfers/prepare',method:'POST',body}),
     }),
     changeTransfer:builder.mutation<GalleryTransferJob,Pick<GalleryTransferPreview,'version'|'expiresAt'|'intent'>>({
-      query:body=>({url:'/api/protect/gallery/transfers',method:'POST',body}),invalidatesTags:['Transfers','R2Usage'],
+      query:body=>({url:'/api/v1/admin/gallery/transfers',method:'POST',body}),invalidatesTags:['Transfers','R2Usage'],
     }),
-    folders:builder.query<GalleryFolder[],void>({query:()=>'/api/protect/gallery/folders',providesTags:['Folders']}),
+    folders:builder.query<GalleryFolder[],void>({query:()=>'/api/v1/admin/gallery/folders',providesTags:['Folders']}),
     updateImage:builder.mutation<{changed:boolean;state:GalleryImage},{id:number;version:string;patch:GalleryPatch}>({
-      query:({id,version,patch})=>({url:`/api/protect/gallery/images/${id}`,method:'PUT',body:{version,...patch}}),
+      query:({id,version,patch})=>({url:`/api/v1/admin/gallery/images/${id}`,method:'PUT',body:{version,...patch}}),
       invalidatesTags:['Images','Folders'],
     }),
     prepareImageAction:builder.mutation<GalleryImageActionPreview,GalleryImageActionIntent>({
-      query:body=>({url:'/api/protect/gallery/image-actions/prepare',method:'POST',body}),
+      query:body=>({url:'/api/v1/admin/gallery/image-actions/prepare',method:'POST',body}),
     }),
     changeImages:builder.mutation<GalleryImageActionResult,Pick<GalleryImageActionPreview,'version'|'expiresAt'|'intent'>>({
-      query:body=>({url:'/api/protect/gallery/image-actions',method:'POST',body}),
+      query:body=>({url:'/api/v1/admin/gallery/image-actions',method:'POST',body}),
       invalidatesTags:result=>result?.action==='delete'?['Images','Folders','GenerationJobs','R2Usage']:['Images','Folders'],
     }),
     createFolder:builder.mutation<GalleryFolder,{parentId:number;name:string}>({
-      query:body=>({url:'/api/protect/gallery/folders',method:'POST',body}),invalidatesTags:['Folders'],
+      query:body=>({url:'/api/v1/admin/gallery/folders',method:'POST',body}),invalidatesTags:['Folders'],
     }),
     deleteFolder:builder.mutation<boolean,number>({
-      query:id=>({url:`/api/protect/gallery/folders/${id}`,method:'DELETE'}),invalidatesTags:['Folders'],
+      query:id=>({url:`/api/v1/admin/gallery/folders/${id}`,method:'DELETE'}),invalidatesTags:['Folders'],
     }),
     resolveImage:builder.query<GalleryImage,string>({
-      query:url=>({url:'/api/protect/gallery/images',params:{url,limit:1}}),
+      query:url=>({url:'/api/v1/admin/gallery/images',params:{url,limit:1}}),
       transformResponse:(page:GalleryPage)=>{
         if(!page.items[0]) throw new Error('上传已完成，但未找到图库记录')
         return page.items[0]

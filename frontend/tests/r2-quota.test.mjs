@@ -129,18 +129,22 @@ console.log('\n⑥ 跨语言守卫：前端的判据/键名/单位必须与 Rust
     ok(albums.includes("navigate('/dashboard/usercontrol'") && /tab:\s*'4'/.test(albums),
         '图库页那颗「R2 存储」按钮跳向站点设置的图库存储页签');
     ok(form.includes("getR2Usage") && form.includes("'/api/v1/admin/settings'"),
-        '图库存储页签自己读用量（/api/protect/images/r2）与存值（/api/v1/admin/settings）');
+        '图库存储页签自己读用量（/api/v1/admin/images/r2）与存值（/api/v1/admin/settings）');
 
     const api = readFileSync(path.join(root, 'src/apis/ImageMethods.tsx'), 'utf8');
-    ok(mod.includes('"/api/protect/images/r2"') && api.includes("'/api/protect/images/r2'"),
-        '用量接口的路径两边一致（Rust 挂载点 vs 前端请求）');
+    const v1mod = readFileSync(path.join(repo, 'src/routes/v1/mod.rs'), 'utf8');
+    const v1console = readFileSync(path.join(repo, 'src/routes/v1/admin_gallery_console.rs'), 'utf8');
+    ok(v1mod.includes('"/api/v1/admin/images/r2"') && api.includes("'/api/v1/admin/images/r2'"),
+        '用量接口的路径两边一致（Rust v1 挂载点 vs 前端请求）');
+    ok(/pub async fn r2_usage\([\s\S]*?require_admin\(/.test(v1console),
+        'v1 用量接口校验管理员身份（require_admin）');
     const lines = mod.split('\n');
     const pstart = lines.findIndex((l) => l.includes('let protected_routes'));
     const tail = lines.slice(pstart + 1);
     const pend = tail.findIndex((l) => /let \w+_routes\s*=\s*Router::new\(\)/.test(l));
     const block = pend < 0 ? tail : tail.slice(0, pend);
     ok(pstart >= 0 && block.some((l) => l.includes('"/api/protect/images/r2"')),
-        '用量接口挂在 `protected_routes` 那一块里（挪出这一块 = 匿名可读运维读数）');
+        '旧轨用量接口仍挂在 `protected_routes` 那一块里（挪出这一块 = 匿名可读运维读数）');
 
     ok(/#\[serde\(rename_all = "camelCase"\)\]/.test(upload) && /pub list_error: Option<String>/.test(upload),
         'Rust `R2Usage` 用 camelCase 序列化 `list_error`');

@@ -123,7 +123,7 @@ test('the cover picker reads gallery metadata and autosaves the immutable stored
     version='v'+(saves.length+1)
     return route.fulfill({json:{data:{id:7,draftId:70,isRevision:true,version,updateTime:'2026-11-04 12:00:00'}}})
   })
-  await page.route('**/api/protect/gallery/images**',route=>route.fulfill({json:{code:200,data:{items:[{
+  await page.route('**/api/v1/admin/gallery/images**',route=>route.fulfill({json:{data:{items:[{
     imageKey:31,imageUrl:url,displayName:'清晨原图.png',description:'清晨封面',folderId:0,isFavorite:false,version:'a'.repeat(64),
   }],nextCursor:null}}}))
   await page.route('**/api/protect/download/**',route=>route.fulfill({contentType:'image/svg+xml',

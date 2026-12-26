@@ -153,7 +153,11 @@ fn digest(spec: &Spec, expires: i64) -> Result<String, DbErr> {
         .map_err(|_| storage::error())?,
     )))
 }
-async fn prepare_in(db: &DatabaseConnection, uid: i32, intent: Intent) -> Result<Preview, DbErr> {
+pub(crate) async fn prepare_in(
+    db: &DatabaseConnection,
+    uid: i32,
+    intent: Intent,
+) -> Result<Preview, DbErr> {
     let intent = intent.normalize()?;
     let spec = plan(db, uid, intent.clone()).await?;
     let expires_at = chrono::Utc::now().timestamp() + 900;
@@ -168,7 +172,7 @@ async fn prepare_in(db: &DatabaseConnection, uid: i32, intent: Intent) -> Result
         images: spec.images,
     })
 }
-async fn enqueue(
+pub(crate) async fn enqueue(
     db: &DatabaseConnection,
     uid: i32,
     input: Approval,
@@ -254,10 +258,25 @@ pub async fn status(
 #[cfg(test)]
 mod tests;
 
+pub(crate) async fn list_for(
+    db: &DatabaseConnection,
+    uid: i32,
+) -> Result<Vec<serde_json::Value>, DbErr> {
+    let rows = db
+        .query_all(sql(
+            "SELECT id,status,result,last_error FROM image_transfer WHERE requested_by=$1 ORDER BY created_at DESC LIMIT 20",
+            vec![uid.into()],
+        ))
+        .await?;
+    rows.into_iter().map(job_value).collect()
+}
+
 pub async fn list(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
-    respond(async {
-        let uid=actor(&state,&headers).await?;
-        let rows=state.db.query_all(sql("SELECT id,status,result,last_error FROM image_transfer WHERE requested_by=$1 ORDER BY created_at DESC LIMIT 20",vec![uid.into()])).await?;
-        rows.into_iter().map(job_value).collect::<Result<Vec<_>,DbErr>>()
-    }.await)
+    respond(
+        async {
+            let uid = actor(&state, &headers).await?;
+            list_for(&state.db, uid).await
+        }
+        .await,
+    )
 }

@@ -33,7 +33,7 @@ async function mockGallery(page:Page,list:(input:Listing)=>ListingResponse|Promi
     if(path.endsWith('/images/r2'))data={enabled:false,configured:false,usedBytes:0,limitBytes:100,publicBase:''}
     return route.fulfill({json:{code:200,data}})
   })
-  await page.route('**/api/protect/gallery/images**',async route=>{
+  await page.route('**/api/v1/admin/gallery/images**',async route=>{
     const url=new URL(route.request().url())
     const number=(key:string)=>url.searchParams.has(key)?Number(url.searchParams.get(key)):null
     const input={before:number('before'),folderId:number('folderId'),search:url.searchParams.get('search')}
@@ -41,8 +41,8 @@ async function mockGallery(page:Page,list:(input:Listing)=>ListingResponse|Promi
     expect(route.request().method()).toBe('GET')
     expect(url.searchParams.get('limit')).toBe('30')
     const result=await list(input)
-    if('error' in result)await route.fulfill({status:503,json:{code:503,message:result.error}})
-    else await route.fulfill({json:{code:200,data:result}})
+    if('error' in result)await route.fulfill({status:503,json:{error:{code:'service_unavailable',message:result.error}}})
+    else await route.fulfill({json:{data:result}})
   })
   await page.route('**/fixture/gallery.svg',route=>route.fulfill({contentType:'image/svg+xml',
     body:'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="80"><rect width="100" height="80" fill="pink"/></svg>'}))
@@ -92,7 +92,7 @@ for(const mobile of [false,true]){
 }
 
 test.beforeEach(async({page})=>{
-  await page.route('**/api/protect/gallery/transfers',route=>route.fulfill({json:{code:200,data:[]}}))
+  await page.route('**/api/v1/admin/gallery/transfers',route=>route.fulfill({json:{data:[]}}))
 })
 
 test('an underfilled first screen keeps fetching cursors without requiring a scroll event',async({page,sandboxURL})=>{
@@ -181,7 +181,7 @@ test('folder and search changes clear old results while an earlier page is still
   expect(calls.filter(call=>call.folderId===10).map(call=>call.before)).toEqual([null,209])
   const oldResponse=page.waitForResponse(response=>{
     const url=new URL(response.url())
-    return url.pathname==='/api/protect/gallery/images'&&url.searchParams.get('before')==='31'
+    return url.pathname==='/api/v1/admin/gallery/images'&&url.searchParams.get('before')==='31'
       &&!url.searchParams.has('folderId')
   })
   old.release()

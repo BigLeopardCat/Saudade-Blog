@@ -13,7 +13,7 @@ import 'bytemd/dist/index.css'
 import zhCN from 'bytemd/locales/zh_Hans.json'
 import 'github-markdown-css/github-markdown-light.css'
 import './index.css'
-import http from "../../apis/axios.tsx";
+import { v1Request } from "../../apis/v1Adapter";
 import { message } from "antd";
 import { bytemdStickers } from "../../utils/stickers";
 import ImagePicker from './ImagePicker.tsx'
@@ -39,10 +39,10 @@ async function postUpload(file: File) {
     const formData = new FormData();
     formData.append('file', file);
     try {
-        return await http({
-            url: '/api/protect/upload',
+        return await v1Request<string>({
+            url: '/api/v1/admin/uploads',
             method: 'POST',
-            data: formData
+            data: formData,
         });
     } catch (error) {
         console.error('Error during image upload:', error);

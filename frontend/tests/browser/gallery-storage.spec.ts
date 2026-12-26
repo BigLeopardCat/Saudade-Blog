@@ -10,24 +10,24 @@ test('local-only library copies with approval and refreshes after durable comple
   let approvals=0
   const filters:string[]=[]
   await page.route('**/fixture/*.svg',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'}))
-  await page.route('**/api/protect/images/r2',route=>route.fulfill({json:{code:200,data:{configured:false,enabled:false,credentials:false,usedBytes:0,limitBytes:100}}}))
-  await page.route('**/api/protect/gallery/folders',route=>route.fulfill({json:{code:200,data:[]}}))
-  await page.route('**/api/protect/gallery/images**',route=>{
+  await page.route('**/api/v1/admin/images/r2',route=>route.fulfill({json:{data:{configured:false,enabled:false,credentials:false,usedBytes:0,limitBytes:100}}}))
+  await page.route('**/api/v1/admin/gallery/folders',route=>route.fulfill({json:{data:[]}}))
+  await page.route('**/api/v1/admin/gallery/images**',route=>{
     const storage=new URL(route.request().url()).searchParams.get('storage');if(storage)filters.push(storage)
-    return route.fulfill({json:{code:200,data:{items:storage==='r2'?[]:rows,nextCursor:null}}})
+    return route.fulfill({json:{data:{items:storage==='r2'?[]:rows,nextCursor:null}}})
   })
-  await page.route('**/api/protect/gallery/transfers/prepare',route=>{
+  await page.route('**/api/v1/admin/gallery/transfers/prepare',route=>{
     expect(approvals).toBe(0)
     prepared={version:'b'.repeat(64),expiresAt:Math.floor(Date.now()/1000)+900,intent:route.request().postDataJSON(),destinationName:'未分类',images:[image]}
-    return route.fulfill({json:{code:200,data:prepared}})
+    return route.fulfill({json:{data:prepared}})
   })
-  await page.route('**/api/protect/gallery/transfers',route=>{
+  await page.route('**/api/v1/admin/gallery/transfers',route=>{
     if(route.request().method()==='POST'){
       approvals++;expect(route.request().postDataJSON()).toEqual({version:prepared!.version,expiresAt:prepared!.expiresAt,intent:prepared!.intent})
       job={id:prepared!.version,status:'queued',result:null,error:null}
-      return route.fulfill({json:{code:200,data:job}})
+      return route.fulfill({json:{data:job}})
     }
-    return route.fulfill({json:{code:200,data:job?[job]:[]}})
+    return route.fulfill({json:{data:job?[job]:[]}})
   })
   await page.goto(sandboxURL)
   await expect(page.getByRole('button',{name:'传到本站'})).toBeEnabled()

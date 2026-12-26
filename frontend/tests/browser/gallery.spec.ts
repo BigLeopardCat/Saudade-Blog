@@ -17,8 +17,8 @@ test('gallery opens details, selects explicitly, uses two list columns and updat
   const folders=[{id:10,parentId:0,name:'封面',imageCount:0}]
   let deletes=0,changes=0
   await page.route('**/fixture/image-*',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="80"><rect width="100" height="80" fill="pink"/></svg>'}))
-  await page.route('**/api/protect/images/r2',route=>route.fulfill({json:{code:200,data:{enabled:false,configured:false,credentials:false,usedBytes:0,limitBytes:100,publicBase:''}}}))
-  await page.route('**/api/protect/gallery/folders',async route=>{
+  await page.route('**/api/v1/admin/images/r2',route=>route.fulfill({json:{code:200,data:{enabled:false,configured:false,credentials:false,usedBytes:0,limitBytes:100,publicBase:''}}}))
+  await page.route('**/api/v1/admin/gallery/folders',async route=>{
     if(route.request().method()==='POST'){
       const body=route.request().postDataJSON()
       expect(body).toMatchObject({parentId:0,name:'旅行'})
@@ -26,7 +26,7 @@ test('gallery opens details, selects explicitly, uses two list columns and updat
       await route.fulfill({json:{code:200,data:folders.at(-1)}})
     }else await route.fulfill({json:{code:200,data:folders}})
   })
-  await page.route('**/api/protect/gallery/images**',async route=>{
+  await page.route('**/api/v1/admin/gallery/images**',async route=>{
     const url=new URL(route.request().url())
     if(route.request().method()==='PUT'){
       const id=Number(url.pathname.split('/').at(-1)),{version,...patch}=route.request().postDataJSON()
@@ -107,9 +107,9 @@ test('mobile gallery separates failed-image retry from viewing and deletion', as
   let reads=0
   const image:GalleryImage={imageKey:1,imageUrl:'/fixture/retry.svg',displayName:'重试图片',description:'',folderId:0,isFavorite:false,version:'a'.repeat(64)}
   await page.route('**/api/monitor/log',route=>route.fulfill({json:{code:200}}))
-  await page.route('**/api/protect/images/r2',route=>route.fulfill({json:{code:200,data:{enabled:false,configured:false,credentials:false,usedBytes:0,limitBytes:100,publicBase:''}}}))
-  await page.route('**/api/protect/gallery/folders',route=>route.fulfill({json:{code:200,data:[]}}))
-  await page.route('**/api/protect/gallery/images**',route=>route.fulfill({json:{code:200,data:{items:[image],nextCursor:null}}}))
+  await page.route('**/api/v1/admin/images/r2',route=>route.fulfill({json:{code:200,data:{enabled:false,configured:false,credentials:false,usedBytes:0,limitBytes:100,publicBase:''}}}))
+  await page.route('**/api/v1/admin/gallery/folders',route=>route.fulfill({json:{code:200,data:[]}}))
+  await page.route('**/api/v1/admin/gallery/images**',route=>route.fulfill({json:{code:200,data:{items:[image],nextCursor:null}}}))
   await page.route('**/fixture/retry.svg',route=>{
     reads++
     return reads===1?route.fulfill({status:403,body:'denied'}):route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="300" height="3000"><rect width="300" height="3000" fill="pink"/></svg>'})
@@ -132,8 +132,8 @@ test('top folder tabs preserve hierarchy, sibling switching and explicit directo
     {id:11,parentId:10,name:'旅行',imageCount:0},{id:12,parentId:0,name:'插画',imageCount:1}]
   const visits:(string|null)[]=[]
   let deletes=0
-  await page.route('**/api/protect/images/r2',route=>route.fulfill({json:{code:200,data:{enabled:false,configured:false,credentials:false,usedBytes:0,limitBytes:100,publicBase:''}}}))
-  await page.route('**/api/protect/gallery/folders**',async route=>{
+  await page.route('**/api/v1/admin/images/r2',route=>route.fulfill({json:{code:200,data:{enabled:false,configured:false,credentials:false,usedBytes:0,limitBytes:100,publicBase:''}}}))
+  await page.route('**/api/v1/admin/gallery/folders**',async route=>{
     if(route.request().method()==='DELETE'){
       deletes++
       expect(route.request().url()).toMatch(/\/11$/)
@@ -142,7 +142,7 @@ test('top folder tabs preserve hierarchy, sibling switching and explicit directo
     }else await route.fulfill({json:{code:200,data:folders}})
   })
   await page.route('**/fixture/all-only.svg',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="80"/>'}))
-  await page.route('**/api/protect/gallery/images**',route=>{
+  await page.route('**/api/v1/admin/gallery/images**',route=>{
     const folder=new URL(route.request().url()).searchParams.get('folderId')
     visits.push(folder)
     return route.fulfill({json:{code:200,data:{items:folder===null?[{imageKey:1,imageUrl:'/fixture/all-only.svg',
@@ -200,9 +200,9 @@ test('mobile folder tabs expose overflow categories without widening the gallery
   const folders=Array.from({length:12},(_,index)=>({id:index+1,parentId:0,name:`旅行相册分类${index+1}`,imageCount:0}))
   folders[11].name+='远行'.repeat(30)
   const visits:(string|null)[]=[]
-  await page.route('**/api/protect/images/r2',route=>route.fulfill({json:{code:200,data:{configured:false}}}))
-  await page.route('**/api/protect/gallery/folders',route=>route.fulfill({json:{code:200,data:folders}}))
-  await page.route('**/api/protect/gallery/images**',route=>{
+  await page.route('**/api/v1/admin/images/r2',route=>route.fulfill({json:{code:200,data:{configured:false}}}))
+  await page.route('**/api/v1/admin/gallery/folders',route=>route.fulfill({json:{code:200,data:folders}}))
+  await page.route('**/api/v1/admin/gallery/images**',route=>{
     visits.push(new URL(route.request().url()).searchParams.get('folderId'))
     return route.fulfill({json:{code:200,data:{items:[],nextCursor:null}}})
   })
@@ -229,27 +229,27 @@ for(const conflict of [false,true]){
     const intent={action:'move',imageIds:[1,2],folderId:10}
     const frozen={version:'b'.repeat(64),expiresAt:4_000_000_000,intent}
     await page.route('**/fixture/image-*',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="80"/>'}))
-    await page.route('**/api/protect/images/r2',route=>route.fulfill({json:{code:200,data:{configured:false}}}))
-    await page.route('**/api/protect/gallery/folders',route=>route.fulfill({json:{code:200,data:[
+    await page.route('**/api/v1/admin/images/r2',route=>route.fulfill({json:{code:200,data:{configured:false}}}))
+    await page.route('**/api/v1/admin/gallery/folders',route=>route.fulfill({json:{code:200,data:[
       {id:10,parentId:0,name:'封面',imageCount:rows.filter(row=>row.folderId===10).length},
     ]}}))
-    await page.route('**/api/protect/gallery/images**',route=>{
+    await page.route('**/api/v1/admin/gallery/images**',route=>{
       if(route.request().method()==='PUT')singleWrites++
       const folder=new URL(route.request().url()).searchParams.get('folderId')
       return route.fulfill({json:{code:200,data:{items:rows.filter(row=>folder===null||row.folderId===Number(folder)),nextCursor:null}}})
     })
-    await page.route('**/api/protect/gallery/image-actions/prepare',route=>{
+    await page.route('**/api/v1/admin/gallery/image-actions/prepare',route=>{
       prepares.push(route.request().postDataJSON())
       expect(prepares.at(-1)).toEqual(intent)
       return route.fulfill({json:{code:200,data:{...frozen,matchedIds:[1,2],
         preview:rows.map(row=>({imageId:row.imageKey,displayName:row.displayName,folderId:row.folderId,isFavorite:row.isFavorite})),
         previewTruncated:false,destination:{id:10,parentId:0,name:'封面'}}}})
     })
-    await page.route('**/api/protect/gallery/image-actions',async route=>{
+    await page.route('**/api/v1/admin/gallery/image-actions',async route=>{
       writes.push(route.request().postDataJSON())
       expect(writes.at(-1)).toEqual(frozen)
       if(writes.length===1)await waiting
-      if(conflict&&writes.length===1)return route.fulfill({status:409,json:{code:409,message:'图片已变化，请重新预览'}})
+      if(conflict&&writes.length===1)return route.fulfill({status:409,json:{error:{code:'gallery_conflict',message:'图片已变化，请重新预览'}}})
       rows=rows.map(row=>({...row,folderId:10,version:'c'.repeat(64)}))
       return route.fulfill({json:{code:200,data:{action:'move',changed:true,beforeVersion:frozen.version,
         matchedIds:[1,2],changedIds:[1,2],cleanupPendingIds:[]}}})
@@ -315,18 +315,18 @@ for(const detail of [false,true]){
     const frozen={version:'d'.repeat(64),expiresAt:4_000_000_000,intent}
     let preparations=0,writes=0,legacyDeletes=0
     await page.route('**/fixture/delete-*',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="80"/>'}))
-    await page.route('**/api/protect/images/r2',route=>route.fulfill({json:{code:200,data:{configured:false}}}))
-    await page.route('**/api/protect/gallery/folders',route=>route.fulfill({json:{code:200,data:[]}}))
-    await page.route('**/api/protect/gallery/images**',route=>route.fulfill({json:{code:200,data:{items:rows,nextCursor:null}}}))
+    await page.route('**/api/v1/admin/images/r2',route=>route.fulfill({json:{code:200,data:{configured:false}}}))
+    await page.route('**/api/v1/admin/gallery/folders',route=>route.fulfill({json:{code:200,data:[]}}))
+    await page.route('**/api/v1/admin/gallery/images**',route=>route.fulfill({json:{code:200,data:{items:rows,nextCursor:null}}}))
     await page.route('**/api/protect/delImg',route=>{legacyDeletes++;return route.fulfill({json:{code:200,data:'legacy'}})})
-    await page.route('**/api/protect/gallery/image-actions/prepare',route=>{
+    await page.route('**/api/v1/admin/gallery/image-actions/prepare',route=>{
       preparations++
       expect(route.request().postDataJSON()).toEqual(intent)
       return route.fulfill({json:{code:200,data:{...frozen,matchedIds:imageIds,destination:null,previewTruncated:false,
         preview:rows.filter(row=>imageIds.includes(row.imageKey)).map(row=>({imageId:row.imageKey,
           displayName:row.displayName,folderId:row.folderId,isFavorite:row.isFavorite}))}}})
     })
-    await page.route('**/api/protect/gallery/image-actions',route=>{
+    await page.route('**/api/v1/admin/gallery/image-actions',route=>{
       writes++
       expect(route.request().postDataJSON()).toEqual(frozen)
       rows=rows.filter(row=>!imageIds.includes(row.imageKey))
@@ -362,14 +362,14 @@ for(const detail of [false,true]){
 
 test('a referenced-image deletion cannot advance without a valid prepared preview',async({page,sandboxURL})=>{
   let writes=0
-  await page.route('**/api/protect/images/r2',route=>route.fulfill({json:{code:200,data:{configured:false}}}))
-  await page.route('**/api/protect/gallery/folders',route=>route.fulfill({json:{code:200,data:[]}}))
+  await page.route('**/api/v1/admin/images/r2',route=>route.fulfill({json:{code:200,data:{configured:false}}}))
+  await page.route('**/api/v1/admin/gallery/folders',route=>route.fulfill({json:{code:200,data:[]}}))
   await page.route('**/fixture/referenced.svg',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="80"/>'}))
-  await page.route('**/api/protect/gallery/images**',route=>route.fulfill({json:{code:200,data:{items:[{
+  await page.route('**/api/v1/admin/gallery/images**',route=>route.fulfill({json:{code:200,data:{items:[{
     imageKey:1,imageUrl:'/fixture/referenced.svg',displayName:'已引用图片',description:'',folderId:0,isFavorite:false,version:'a'.repeat(64),
   }],nextCursor:null}}}))
-  await page.route('**/api/protect/gallery/image-actions/prepare',route=>route.fulfill({status:409,json:{code:409,message:'图片仍被文章引用，不能删除'}}))
-  await page.route('**/api/protect/gallery/image-actions',route=>{writes++;return route.fulfill({status:500,json:{code:500}})})
+  await page.route('**/api/v1/admin/gallery/image-actions/prepare',route=>route.fulfill({status:409,json:{error:{code:'image_referenced',message:'图片仍被文章引用，不能删除'}}}))
+  await page.route('**/api/v1/admin/gallery/image-actions',route=>{writes++;return route.fulfill({status:500,json:{code:500}})})
   await page.goto(sandboxURL)
   await page.getByRole('checkbox',{name:'选择图片 已引用图片'}).check()
   await page.getByRole('button',{name:'删除选中',exact:true}).click()

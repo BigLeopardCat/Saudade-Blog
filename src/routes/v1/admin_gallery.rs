@@ -291,7 +291,7 @@ fn resolve_single_image_id(body: &GalleryActionBody) -> Option<i32> {
     })
 }
 
-fn map_gallery_action_err(err: ActionError) -> Response {
+pub(super) fn map_gallery_action_err(err: ActionError) -> Response {
     match err {
         ActionError::Invalid => envelope::err(
             StatusCode::BAD_REQUEST,
