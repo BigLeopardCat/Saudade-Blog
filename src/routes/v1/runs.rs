@@ -451,6 +451,17 @@ pub async fn get_run(
     }
 }
 
+fn build_proxied_sse_event(id: String, event: String, data: String) -> Event {
+    let mut out = Event::default();
+    if !id.is_empty() {
+        out = out.id(id);
+    }
+    if !event.is_empty() {
+        out = out.event(event);
+    }
+    out.data(data)
+}
+
 /// `GET /api/v1/chat/runs/{run_id}/events`
 pub async fn stream_run_events(
     State(state): State<Arc<AppState>>,
@@ -513,14 +524,9 @@ pub async fn stream_run_events(
             };
             match item {
                 Ok(ev) => {
-                    let mut out = Event::default().data(ev.data);
-                    if !ev.event.is_empty() {
-                        out = out.event(ev.event);
-                    }
-                    if !ev.id.is_empty() {
-                        out = out.id(ev.id);
-                    }
-                    yield Ok::<Event, Infallible>(out);
+                    yield Ok::<Event, Infallible>(build_proxied_sse_event(
+                        ev.id, ev.event, ev.data,
+                    ));
                 }
                 Err(e) => {
                     tracing::warn!(error = %e, "v2.1 SSE event proxy interrupted");
@@ -1080,5 +1086,29 @@ mod tests {
         assert_eq!(parse_conversation_from_thread_id("u7:c42"), Some(42));
         assert_eq!(parse_conversation_from_thread_id("u1:c0"), None);
         assert_eq!(parse_conversation_from_thread_id("invalid"), None);
+    }
+
+    #[tokio::test]
+    async fn proxied_sse_event_emits_id_and_event_before_data() {
+        let ev = build_proxied_sse_event(
+            "7".to_owned(),
+            "done".to_owned(),
+            r#"{"reply":"ok"}"#.to_owned(),
+        );
+        let resp = Sse::new(futures::stream::once(
+            async move { Ok::<Event, Infallible>(ev) },
+        ))
+        .into_response();
+        let bytes = axum::body::to_bytes(resp.into_body(), 4096)
+            .await
+            .expect("read sse body");
+        let text = String::from_utf8(bytes.to_vec()).expect("utf8 sse");
+        let id_pos = text.find("id: 7").expect("id line");
+        let event_pos = text.find("event: done").expect("event line");
+        let data_pos = text.find(r#"data: {"reply":"ok"}"#).expect("data line");
+        assert!(
+            id_pos < event_pos && event_pos < data_pos,
+            "unexpected order: {text:?}"
+        );
     }
 }
