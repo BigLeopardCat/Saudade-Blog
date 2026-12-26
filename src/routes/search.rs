@@ -7,7 +7,7 @@ use crate::{
     utils::ApiResponse,
 };
 use axum::{
-    extract::State,
+    extract::{ConnectInfo, Extension, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Json,
@@ -17,6 +17,7 @@ use sea_orm::{
     TransactionTrait,
 };
 use serde::{Deserialize, Serialize};
+use std::net::SocketAddr;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tokio::sync::Semaphore;
@@ -104,6 +105,7 @@ fn failure(status: StatusCode, message: impl Into<String>) -> Response {
 
 pub async fn search_all(
     State(state): State<Arc<AppState>>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     Json(payload): Json<SearchAllRequest>,
 ) -> Response {
@@ -124,7 +126,10 @@ pub async fn search_all(
         .into_response();
     }
     static LIMITER: OnceLock<crate::rate_limiter::LoginRateLimiter> = OnceLock::new();
-    let ip = super::auth::get_client_ip(&headers);
+    let ip = super::auth::client_ip_from_connect(
+        peer.map(|Extension(ConnectInfo(addr))| addr),
+        &headers,
+    );
     if ip.len() > 128
         || LIMITER
             .get_or_init(|| crate::rate_limiter::LoginRateLimiter::new(120, 60, 30))

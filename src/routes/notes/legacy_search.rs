@@ -1,6 +1,7 @@
 //! Compatibility array search, with finite work and explicit broad-query rejection.
 use super::*;
-use std::{sync::OnceLock, time::Duration};
+use axum::extract::{ConnectInfo, Extension};
+use std::{net::SocketAddr, sync::OnceLock, time::Duration};
 use tokio::sync::Semaphore;
 pub(super) const CANDIDATE_LIMIT: u64 = 1000;
 
@@ -26,6 +27,7 @@ fn valid(payload: &SearchRequest) -> bool {
 }
 pub async fn search_notes(
     State(state): State<Arc<AppState>>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     Json(payload): Json<SearchRequest>,
 ) -> Json<ApiResponse<Vec<NoteDto>>> {
@@ -33,7 +35,10 @@ pub async fn search_notes(
         return Json(ApiResponse::error("搜索条件最多 128 个字符"));
     }
     static LIMITER: OnceLock<crate::rate_limiter::LoginRateLimiter> = OnceLock::new();
-    let ip = crate::routes::auth::get_client_ip(&headers);
+    let ip = crate::routes::auth::client_ip_from_connect(
+        peer.map(|Extension(ConnectInfo(addr))| addr),
+        &headers,
+    );
     if ip.len() > 128
         || LIMITER
             .get_or_init(|| crate::rate_limiter::LoginRateLimiter::new(60, 60, 30))

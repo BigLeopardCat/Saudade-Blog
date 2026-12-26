@@ -170,9 +170,34 @@ def nginx_text(tls, site):
     server_name _;
     root /srv/frontend/dist;
     client_max_body_size 25m;
+    limit_conn saudade_conn 60;
     include /etc/nginx/snippets/blog-headers/*.conf;
     location = /healthz { access_log off; return 200 'ok\\n'; }
+    location = /api/login {
+        limit_req zone=saudade_auth burst=5 nodelay;
+        limit_conn saudade_conn 10;
+        proxy_pass http://backend:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 30s;
+    }
+    location = /api/password/reset {
+        limit_req zone=saudade_auth burst=5 nodelay;
+        limit_conn saudade_conn 10;
+        proxy_pass http://backend:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 30s;
+    }
     location /api/ {
+        limit_req zone=saudade_api burst=60 nodelay;
+        limit_conn saudade_conn 30;
         proxy_pass http://backend:3000;
         proxy_http_version 1.1;
         proxy_set_header Host $host;

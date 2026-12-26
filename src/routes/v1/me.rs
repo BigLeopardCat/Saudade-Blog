@@ -993,6 +993,7 @@ pub async fn update_profile(
 /// `PUT /api/v1/me/password`
 pub async fn change_password(
     State(state): State<Arc<AppState>>,
+    peer: Option<axum::extract::Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>>,
     headers: HeaderMap,
     Json(body): Json<crate::routes::profile::ChangePasswordRequest>,
 ) -> Response {
@@ -1002,6 +1003,7 @@ pub async fn change_password(
     };
     match crate::routes::profile::change_password_for(
         &state,
+        peer.map(|axum::extract::Extension(axum::extract::ConnectInfo(addr))| addr),
         &headers,
         actor.id,
         body.old_password,

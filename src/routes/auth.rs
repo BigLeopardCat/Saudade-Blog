@@ -1,17 +1,22 @@
+use crate::entity::{password_reset_token, user};
+use crate::routes::AppState;
+use crate::utils::{
+    encrypt_password, hash_password_async, needs_rehash, verify_password_async, ApiResponse,
+};
 use axum::{
     extract::{ConnectInfo, Extension, State},
     http::HeaderMap,
     Json,
 };
-use sea_orm::{ActiveModelTrait, EntityTrait, ColumnTrait, QueryFilter, QueryOrder, QuerySelect, Set, TransactionTrait};
 use chrono::Utc;
 use ipnet::IpNet;
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
+    TransactionTrait,
+};
+use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
-use crate::entity::{password_reset_token, user};
-use crate::routes::AppState;
-use crate::utils::{ApiResponse, encrypt_password, hash_password_async, needs_rehash, verify_password_async};
-use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
 pub struct ResetPasswordRequest {
@@ -27,8 +32,8 @@ pub struct LoginRequest {
 }
 
 fn trusted_proxy_cidrs() -> Vec<IpNet> {
-    let raw = std::env::var("TRUSTED_PROXY_CIDRS")
-        .unwrap_or_else(|_| "127.0.0.1/32,::1/128".to_string());
+    let raw =
+        std::env::var("TRUSTED_PROXY_CIDRS").unwrap_or_else(|_| "127.0.0.1/32,::1/128".to_string());
     raw.split(',')
         .filter_map(|part| part.trim().parse::<IpNet>().ok())
         .collect()
@@ -69,10 +74,6 @@ pub(crate) fn client_ip_from_connect(peer: Option<SocketAddr>, headers: &HeaderM
     }
 }
 
-pub(crate) fn get_client_ip(headers: &HeaderMap) -> String {
-    forwarded_ip_from_headers(headers).unwrap_or_else(|| "unknown".to_string())
-}
-
 fn is_secure_cookie_request(headers: &HeaderMap) -> bool {
     if std::env::var("COOKIE_SECURE")
         .ok()
@@ -99,7 +100,10 @@ pub async fn login(
         return Json(ApiResponse::<String>::error(&msg)).into_response();
     }
 
-    for name in [payload.username.clone(), encrypt_password(&payload.username)] {
+    for name in [
+        payload.username.clone(),
+        encrypt_password(&payload.username),
+    ] {
         let Some(u) = user::Entity::find()
             .filter(user::Column::Username.eq(&name))
             .one(&state.db)
@@ -108,15 +112,17 @@ pub async fn login(
         else {
             continue;
         };
-        let verified = match verify_password_async(payload.password.clone(), u.password.clone()).await {
-            Ok(v) => v,
-            Err(msg) => return Json(ApiResponse::<String>::error(msg)).into_response(),
-        };
+        let verified =
+            match verify_password_async(payload.password.clone(), u.password.clone()).await {
+                Ok(v) => v,
+                Err(msg) => return Json(ApiResponse::<String>::error(msg)).into_response(),
+            };
         if !verified {
             continue;
         }
         if crate::authz::is_frozen(u.status) {
-            return Json(ApiResponse::<String>::error("账号已被冻结，请联系管理员")).into_response();
+            return Json(ApiResponse::<String>::error("账号已被冻结，请联系管理员"))
+                .into_response();
         }
         // 登录成功后升级 SHA-256 密码哈希；升级失败记日志，不中断本次登录。
         if needs_rehash(&u.password) {
@@ -126,14 +132,23 @@ pub async fn login(
                 Err(msg) => return Json(ApiResponse::<String>::error(msg)).into_response(),
             };
             let upgraded = user::Entity::update_many()
-                .col_expr(user::Column::Password, sea_orm::sea_query::Expr::value(password_hash))
+                .col_expr(
+                    user::Column::Password,
+                    sea_orm::sea_query::Expr::value(password_hash),
+                )
                 .filter(user::Column::Id.eq(uid))
                 .filter(user::Column::Password.eq(u.password.clone()))
                 .filter(user::Column::TokenVersion.eq(u.token_version))
-                .exec(&state.db).await;
+                .exec(&state.db)
+                .await;
             match upgraded {
-                Ok(r) if r.rows_affected == 1 => tracing::info!("用户 {} 的密码哈希已升级为 Argon2id", uid),
-                Ok(_) => return Json(ApiResponse::<String>::error("账号凭据已改变，请重新登录")).into_response(),
+                Ok(r) if r.rows_affected == 1 => {
+                    tracing::info!("用户 {} 的密码哈希已升级为 Argon2id", uid)
+                }
+                Ok(_) => {
+                    return Json(ApiResponse::<String>::error("账号凭据已改变，请重新登录"))
+                        .into_response()
+                }
                 Err(e) => tracing::warn!("用户 {} 的密码哈希升级失败: {}", uid, e),
             }
         }
@@ -181,12 +196,8 @@ pub async fn reset_password(
         return Json(ApiResponse::error(&msg));
     }
     match reset_password_inner(&state, &payload).await {
-        Ok(msg) => {
-            Json(ApiResponse::success(msg))
-        }
-        Err(msg) => {
-            Json(ApiResponse::error(&msg))
-        }
+        Ok(msg) => Json(ApiResponse::success(msg)),
+        Err(msg) => Json(ApiResponse::error(&msg)),
     }
 }
 
@@ -227,14 +238,17 @@ async fn reset_password_inner(
     if candidates.len() > 1 {
         tracing::warn!(
             "[auth] uid={} 有 {} 条未使用的恢复码（正常 ≤1，只校验最近 4 条）",
-            account.id, candidates.len()
+            account.id,
+            candidates.len()
         );
     }
     // 一次性恢复码沿用密码校验器，不为即将失效的记录升级哈希。
     let mut matched = None;
     for candidate in candidates {
-        if verify_password_async(code.to_string(), candidate.token_hash.clone()).await
-            .map_err(str::to_string)? {
+        if verify_password_async(code.to_string(), candidate.token_hash.clone())
+            .await
+            .map_err(str::to_string)?
+        {
             matched = Some(candidate);
             break;
         }
@@ -250,9 +264,18 @@ async fn reset_password_inner(
     }
 
     // 哈希在锁外计算；事务按“用户 → 恢复码”的顺序与签发入口保持一致。
-    let password_hash = hash_password_async(payload.new_password.clone()).await.map_err(str::to_string)?;
-    let txn = state.db.begin().await.map_err(|_| "密码修改失败，请稍后再试".to_string())?;
-    let current = user::Entity::find_by_id(account.id).lock_exclusive().one(&txn).await
+    let password_hash = hash_password_async(payload.new_password.clone())
+        .await
+        .map_err(str::to_string)?;
+    let txn = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| "密码修改失败，请稍后再试".to_string())?;
+    let current = user::Entity::find_by_id(account.id)
+        .lock_exclusive()
+        .one(&txn)
+        .await
         .map_err(|_| "密码修改失败，请稍后再试".to_string())?
         .ok_or_else(|| "账号或恢复码无效".to_string())?;
     if crate::authz::is_frozen(current.status) {
@@ -260,12 +283,17 @@ async fn reset_password_inner(
     }
     let claimed_at = Utc::now().naive_utc();
     let claimed = password_reset_token::Entity::update_many()
-        .col_expr(password_reset_token::Column::UsedAt, sea_orm::sea_query::Expr::value(Some(claimed_at)))
+        .col_expr(
+            password_reset_token::Column::UsedAt,
+            sea_orm::sea_query::Expr::value(Some(claimed_at)),
+        )
         .filter(password_reset_token::Column::Id.eq(token.id))
         .filter(password_reset_token::Column::UserId.eq(current.id))
         .filter(password_reset_token::Column::UsedAt.is_null())
         .filter(password_reset_token::Column::ExpiresAt.gt(claimed_at))
-        .exec(&txn).await.map_err(|_| "密码修改失败，请稍后再试".to_string())?;
+        .exec(&txn)
+        .await
+        .map_err(|_| "密码修改失败，请稍后再试".to_string())?;
     if claimed.rows_affected != 1 {
         return Err("账号或恢复码无效".to_string());
     }
@@ -273,7 +301,10 @@ async fn reset_password_inner(
     let mut user_active: user::ActiveModel = current.into();
     user_active.password = Set(password_hash);
     user_active.token_version = Set(new_ver);
-    user_active.update(&txn).await.map_err(|_| "密码修改失败，请稍后再试".to_string())?;
+    user_active
+        .update(&txn)
+        .await
+        .map_err(|_| "密码修改失败，请稍后再试".to_string())?;
     txn.commit().await.map_err(|e| {
         tracing::error!("[auth] 提交密码找回失败: {e}");
         "密码修改失败，请稍后再试".to_string()
@@ -301,10 +332,19 @@ pub async fn profile(
     headers: HeaderMap,
 ) -> Json<ApiResponse<ProfileDto>> {
     match crate::auth_jwt::auth_uid(&state.db, &headers).await {
-        Ok(id) => match user::Entity::find_by_id(id).one(&state.db).await.unwrap_or(None) {
+        Ok(id) => match user::Entity::find_by_id(id)
+            .one(&state.db)
+            .await
+            .unwrap_or(None)
+        {
             Some(u) => {
-                let nick = if u.nickname.is_empty() { u.username.clone() } else { u.nickname };
-                let muted = crate::authz::is_muted(u.muted_until, chrono::Local::now().naive_local());
+                let nick = if u.nickname.is_empty() {
+                    u.username.clone()
+                } else {
+                    u.nickname
+                };
+                let muted =
+                    crate::authz::is_muted(u.muted_until, chrono::Local::now().naive_local());
                 let muted_until = if muted {
                     u.muted_until.map(crate::authz::mute_until_text)
                 } else {

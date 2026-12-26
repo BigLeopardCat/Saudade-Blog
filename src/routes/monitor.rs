@@ -204,7 +204,11 @@ fn dedupe_count(key: &str) -> u32 {
 }
 
 pub async fn report_log(State(state): State<Arc<AppState>>, req: Request<Body>) -> Response {
-    let ip = super::auth::get_client_ip(req.headers());
+    let peer = req
+        .extensions()
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .map(|axum::extract::ConnectInfo(addr)| *addr);
+    let ip = super::auth::client_ip_from_connect(peer, req.headers());
     if let Err(msg) = state.report_limiter.hit(&ip, "report") {
         return (
             StatusCode::TOO_MANY_REQUESTS,

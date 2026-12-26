@@ -222,6 +222,7 @@ pub struct PasswordChangedDto {
 
 pub(crate) async fn change_password_for(
     state: &AppState,
+    peer: Option<std::net::SocketAddr>,
     headers: &HeaderMap,
     uid: i32,
     old_password: String,
@@ -241,8 +242,8 @@ pub(crate) async fn change_password_for(
             "账号不存在".to_owned(),
         ));
     };
-    // 旧密码校验按 IP + 账号复用登录限流窗口。
-    let ip = super::auth::get_client_ip(headers);
+    // 旧密码校验按 IP + 账号复用登录限流窗口（严格验代理来源）。
+    let ip = super::auth::client_ip_from_connect(peer, headers);
     let uname = u.username.clone();
     if let Err(msg) = state.rate_limiter.admit_auth(&ip, &uname) {
         return Err((StatusCode::TOO_MANY_REQUESTS, "rate_limited", msg));
@@ -310,6 +311,7 @@ pub(crate) async fn change_password_for(
 
 pub async fn change_password(
     State(state): State<Arc<AppState>>,
+    peer: Option<axum::extract::Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>>,
     headers: HeaderMap,
     Json(payload): Json<ChangePasswordRequest>,
 ) -> Json<ApiResponse<PasswordChangedDto>> {
@@ -319,6 +321,7 @@ pub async fn change_password(
     };
     match change_password_for(
         &state,
+        peer.map(|axum::extract::Extension(axum::extract::ConnectInfo(addr))| addr),
         &headers,
         uid,
         payload.old_password,

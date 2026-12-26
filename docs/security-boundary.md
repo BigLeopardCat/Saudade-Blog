@@ -87,4 +87,6 @@ PNG/JPEG/WebP/GIF 文件头。此检查先于会话创建、扣额和消息落�
 
 使用随机服务端密钥与最小权限数据库/对象存储账号。生产凭据不进入仓库；发现泄漏按 [SECURITY.md](../SECURITY.md)处理。
 
+边缘层（Nginx）默认开启 `limit_req_zone`（`/api/login` 与 `/api/password/reset` 5 次/分钟、`burst=5`；`/api/` 全局 30 次/秒、`burst=60`）、`limit_conn_zone`（单 IP 并发连接上限）与慢连接超时（`client_body_timeout 10s`、`client_header_timeout 10s`、`send_timeout 30s`、`reset_timedout_connection on`）。后端所有 IP 限流入口均经 `TRUSTED_PROXY_CIDRS`（默认 `127.0.0.1/32,::1/128`）校验真实对端后才采信转发头；`/api/v1/internal/escalations/*` 内部端点强制校验 `X-Internal-Timestamp`（±60s）与绑定方法/路径查询串/请求体的 `X-Internal-Signature` HMAC-SHA256 签名。数据库连接池与登录限流参数可通过 `DB_MAX_CONNECTIONS`（默认 25）、`DB_ACQUIRE_TIMEOUT_SECS`（默认 5）、`LOGIN_MAX_ATTEMPTS`、`LOGIN_WINDOW_SECS` 与 `LOGIN_LOCKOUT_SECS` 调整。
+
 默认测试不连接维护者服务。关键验证包括跨账号和角色拒绝、令牌过期/撤销、确认重放、资源归属、数据库事务与版本冲突。跳过项和未知结果分别报告，不能算作通过。检查和探针不构成完整安全审计保证。

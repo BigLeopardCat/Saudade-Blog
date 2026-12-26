@@ -76,6 +76,44 @@ fn build_signed_payload(timestamp: &str, body: &[u8]) -> Vec<u8> {
     payload
 }
 
+fn build_signed_request_payload(
+    timestamp: &str,
+    method: &str,
+    path_and_query: &str,
+    body: &[u8],
+) -> Vec<u8> {
+    let mut payload =
+        Vec::with_capacity(timestamp.len() + method.len() + path_and_query.len() + 3 + body.len());
+    payload.extend_from_slice(timestamp.as_bytes());
+    payload.push(b'\n');
+    payload.extend_from_slice(method.as_bytes());
+    payload.push(b'\n');
+    payload.extend_from_slice(path_and_query.as_bytes());
+    payload.push(b'\n');
+    payload.extend_from_slice(body);
+    payload
+}
+
+fn extract_signed_headers(headers: &HeaderMap) -> Option<(String, Vec<u8>)> {
+    let ts_str = headers
+        .get("x-internal-timestamp")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?;
+    let ts = ts_str.parse::<i64>().ok()?;
+    if (Utc::now().timestamp() - ts).abs() > MAX_INTERNAL_TIMESTAMP_SKEW_SECS {
+        return None;
+    }
+    let given_hex = headers
+        .get("x-internal-signature")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .and_then(|s| s.strip_prefix("sha256="))
+        .map(|s| s.trim().to_ascii_lowercase())?;
+    let given_tag = hex::decode(&given_hex).ok()?;
+    Some((ts_str.to_owned(), given_tag))
+}
+
 /// Verify `X-Internal-Timestamp` (±60s) and `X-Internal-Signature: sha256=<hex>` in constant time.
 pub(super) fn verify_internal_signature_with_secret(
     headers: &HeaderMap,
@@ -85,35 +123,48 @@ pub(super) fn verify_internal_signature_with_secret(
     let Some(secret) = secret else {
         return false;
     };
-    let Some(ts_str) = headers
-        .get("x-internal-timestamp")
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    else {
-        return false;
-    };
-    let Ok(ts) = ts_str.parse::<i64>() else {
-        return false;
-    };
-    if (Utc::now().timestamp() - ts).abs() > MAX_INTERNAL_TIMESTAMP_SKEW_SECS {
-        return false;
-    }
-    let Some(given_hex) = headers
-        .get("x-internal-signature")
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .and_then(|s| s.strip_prefix("sha256="))
-        .map(|s| s.trim().to_ascii_lowercase())
-    else {
-        return false;
-    };
-    let Ok(given_tag) = hex::decode(&given_hex) else {
+    let Some((ts_str, given_tag)) = extract_signed_headers(headers) else {
         return false;
     };
     let key = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
-    let signed_payload = build_signed_payload(ts_str, body);
+    let signed_payload = build_signed_payload(&ts_str, body);
     hmac::verify(&key, &signed_payload, &given_tag).is_ok()
+}
+
+/// Verify endpoint-scoped `X-Internal-Timestamp` (±60s) + `X-Internal-Signature` bound to
+/// `<timestamp>\n<METHOD>\n<path_and_query>\n<body>`.
+pub(super) fn verify_internal_request_signature_with_secret(
+    headers: &HeaderMap,
+    method: &axum::http::Method,
+    path_and_query: &str,
+    body: &[u8],
+    secret: Option<String>,
+) -> bool {
+    let Some(secret) = secret else {
+        return false;
+    };
+    let Some((ts_str, given_tag)) = extract_signed_headers(headers) else {
+        return false;
+    };
+    let key = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
+    let signed_payload =
+        build_signed_request_payload(&ts_str, method.as_str(), path_and_query, body);
+    hmac::verify(&key, &signed_payload, &given_tag).is_ok()
+}
+
+pub(super) fn verify_internal_escalation_signature(
+    headers: &HeaderMap,
+    method: &axum::http::Method,
+    path_and_query: &str,
+    body: &[u8],
+) -> bool {
+    verify_internal_request_signature_with_secret(
+        headers,
+        method,
+        path_and_query,
+        body,
+        internal_message_secret(),
+    )
 }
 
 pub(super) fn verify_mcp_mint_signature(headers: &HeaderMap, body: &[u8]) -> bool {
@@ -467,6 +518,56 @@ mod tests {
             &stale_headers,
             body,
             Some(secret)
+        ));
+    }
+
+    #[test]
+    fn internal_request_signature_binds_method_path_query_and_body() {
+        let secret = "e91a5420bc3f4711906a1d88f274c310".to_string();
+        let path_q = "/api/v1/internal/escalations/91/auto-approve";
+        let body = br#"{"version":1,"note":"ok"}"#;
+        let ts = Utc::now().timestamp().to_string();
+        let sig = format!(
+            "sha256={}",
+            hmac_sha256_hex(
+                secret.as_bytes(),
+                &build_signed_request_payload(&ts, "POST", path_q, body),
+            )
+        );
+        let mut headers = HeaderMap::new();
+        headers.insert("x-internal-timestamp", ts.parse().unwrap());
+        headers.insert("x-internal-signature", sig.parse().unwrap());
+
+        assert!(verify_internal_request_signature_with_secret(
+            &headers,
+            &axum::http::Method::POST,
+            path_q,
+            body,
+            Some(secret.clone()),
+        ));
+        // Wrong method rejected.
+        assert!(!verify_internal_request_signature_with_secret(
+            &headers,
+            &axum::http::Method::GET,
+            path_q,
+            body,
+            Some(secret.clone()),
+        ));
+        // Wrong path/target ID rejected (prevents cross-endpoint replay).
+        assert!(!verify_internal_request_signature_with_secret(
+            &headers,
+            &axum::http::Method::POST,
+            "/api/v1/internal/escalations/92/auto-approve",
+            body,
+            Some(secret.clone()),
+        ));
+        // Tampered body rejected.
+        assert!(!verify_internal_request_signature_with_secret(
+            &headers,
+            &axum::http::Method::POST,
+            path_q,
+            br#"{"version":2,"note":"ok"}"#,
+            Some(secret),
         ));
     }
 }

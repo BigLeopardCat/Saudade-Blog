@@ -2,7 +2,7 @@
 
 use axum::{
     body::Bytes,
-    extract::{Query, State},
+    extract::{ConnectInfo, Extension, Query, State},
     http::{HeaderMap, StatusCode},
     response::Response,
     Json,
@@ -13,12 +13,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
+    net::SocketAddr,
     num::NonZeroU32,
     sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
-use crate::routes::{auth::get_client_ip, AppState};
+use crate::routes::{auth::client_ip_from_connect, AppState};
 
 use super::{auth::require_user, envelope, rag_webhook};
 
@@ -1143,10 +1144,11 @@ pub struct LeaderboardResponse {
 /// `GET /api/v1/public/fishing/leaderboard`
 pub async fn public_leaderboard(
     State(state): State<Arc<AppState>>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     Query(query): Query<LeaderboardQuery>,
 ) -> Response {
-    let ip = get_client_ip(&headers);
+    let ip = client_ip_from_connect(peer.map(|Extension(ConnectInfo(addr))| addr), &headers);
     if leaderboard_ip_limiter().check_key(&ip).is_err() {
         return envelope::err(
             StatusCode::TOO_MANY_REQUESTS,

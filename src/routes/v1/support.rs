@@ -1,9 +1,9 @@
 //! Unified `/api/v1/{public,me,admin}/support/*` endpoints for chat-native support tickets & 5-star ratings.
 
 use axum::{
-    body::Body,
+    body::{Body, Bytes},
     extract::{DefaultBodyLimit, Multipart, Path, Query, State},
-    http::{header, HeaderMap, HeaderValue, StatusCode},
+    http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri},
     response::{IntoResponse, Response},
     Json,
 };
@@ -1189,10 +1189,20 @@ pub async fn create_my_escalation(
 pub async fn list_pending_escalation_injections(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
+    uri: Uri,
     Query(query): Query<PendingInjectionQuery>,
 ) -> Response {
-    if !rag_webhook::verify_internal_message_token(&headers) {
-        return envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "内部凭据无效");
+    let path_and_query = uri
+        .path_and_query()
+        .map(|pq| pq.as_str())
+        .unwrap_or(uri.path());
+    if !rag_webhook::verify_internal_escalation_signature(
+        &headers,
+        &Method::GET,
+        path_and_query,
+        b"",
+    ) {
+        return envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "内部签名无效");
     }
     if query.user_id <= 0 || query.conversation_id <= 0 {
         return envelope::err(StatusCode::BAD_REQUEST, "invalid_params", "参数无效");
@@ -1207,11 +1217,24 @@ pub async fn list_pending_escalation_injections(
 pub async fn mark_escalation_injected(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    Json(body): Json<MarkInjectedBody>,
+    uri: Uri,
+    body_bytes: Bytes,
 ) -> Response {
-    if !rag_webhook::verify_internal_message_token(&headers) {
-        return envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "内部凭据无效");
+    let path_and_query = uri
+        .path_and_query()
+        .map(|pq| pq.as_str())
+        .unwrap_or(uri.path());
+    if !rag_webhook::verify_internal_escalation_signature(
+        &headers,
+        &Method::POST,
+        path_and_query,
+        &body_bytes,
+    ) {
+        return envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "内部签名无效");
     }
+    let Ok(body) = serde_json::from_slice::<MarkInjectedBody>(&body_bytes) else {
+        return envelope::err(StatusCode::BAD_REQUEST, "invalid_params", "请求体格式无效");
+    };
     if body.user_id <= 0 || body.conversation_id <= 0 {
         return envelope::err(StatusCode::BAD_REQUEST, "invalid_params", "参数无效");
     }
@@ -1238,9 +1261,20 @@ pub struct AutoApprovePretriageBody {
 pub async fn expire_stale_escalations(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
+    uri: Uri,
+    body_bytes: Bytes,
 ) -> Response {
-    if !rag_webhook::verify_internal_message_token(&headers) {
-        return envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "内部凭据无效");
+    let path_and_query = uri
+        .path_and_query()
+        .map(|pq| pq.as_str())
+        .unwrap_or(uri.path());
+    if !rag_webhook::verify_internal_escalation_signature(
+        &headers,
+        &Method::POST,
+        path_and_query,
+        &body_bytes,
+    ) {
+        return envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "内部签名无效");
     }
     match store::expire_stale_escalations(&state.db).await {
         Ok(expired) => {
@@ -1271,9 +1305,19 @@ pub async fn expire_stale_escalations(
 pub async fn list_pending_pretriage(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
+    uri: Uri,
 ) -> Response {
-    if !rag_webhook::verify_internal_message_token(&headers) {
-        return envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "内部凭据无效");
+    let path_and_query = uri
+        .path_and_query()
+        .map(|pq| pq.as_str())
+        .unwrap_or(uri.path());
+    if !rag_webhook::verify_internal_escalation_signature(
+        &headers,
+        &Method::GET,
+        path_and_query,
+        b"",
+    ) {
+        return envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "内部签名无效");
     }
     match store::list_pending_pretriage(&state.db).await {
         Ok(items) => envelope::ok(items),
@@ -1288,12 +1332,25 @@ pub async fn list_pending_pretriage(
 pub async fn auto_approve_pretriage(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
+    uri: Uri,
     Path(id): Path<i32>,
-    Json(body): Json<AutoApprovePretriageBody>,
+    body_bytes: Bytes,
 ) -> Response {
-    if !rag_webhook::verify_internal_message_token(&headers) {
-        return envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "内部凭据无效");
+    let path_and_query = uri
+        .path_and_query()
+        .map(|pq| pq.as_str())
+        .unwrap_or(uri.path());
+    if !rag_webhook::verify_internal_escalation_signature(
+        &headers,
+        &Method::POST,
+        path_and_query,
+        &body_bytes,
+    ) {
+        return envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "内部签名无效");
     }
+    let Ok(body) = serde_json::from_slice::<AutoApprovePretriageBody>(&body_bytes) else {
+        return envelope::err(StatusCode::BAD_REQUEST, "invalid_params", "请求体格式无效");
+    };
     if id <= 0 {
         return envelope::err(StatusCode::BAD_REQUEST, "invalid_case_id", "工单编号无效");
     }

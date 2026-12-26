@@ -97,6 +97,7 @@ async fn keys_audiences_expiry_and_scope_are_independent() {
     let expired = delegation::issue(7, "user", 4, Scope::Tools, now - 301).unwrap();
     assert!(auth_jwt::verify_token(&expired).is_none());
     let background = delegation::issue(7, "admin", 4, Scope::Background, now).unwrap();
+    let steward = delegation::issue(7, "admin", 4, Scope::Steward, now).unwrap();
     let tools = delegation::issue(7, "user", 4, Scope::Tools, now).unwrap();
     assert_eq!(auth_jwt::verify_token(&tools).unwrap().ver, Some(4));
     let app = Router::new()
@@ -167,10 +168,52 @@ async fn keys_audiences_expiry_and_scope_are_independent() {
             &background,
             Method::GET,
             "/api/protected/profile",
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            &background,
+            Method::POST,
+            "/api/protected/catalog/search",
             StatusCode::OK,
         ),
         (
             &background,
+            Method::GET,
+            "/api/protected/messages",
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            &background,
+            Method::GET,
+            "/api/v1/admin/overview",
+            StatusCode::OK,
+        ),
+        (
+            &steward,
+            Method::GET,
+            "/api/protected/messages",
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            &steward,
+            Method::GET,
+            "/api/protected/notifications/1",
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            &steward,
+            Method::GET,
+            "/api/v1/admin/overview",
+            StatusCode::OK,
+        ),
+        (
+            &tools,
+            Method::GET,
+            "/api/protected/profile",
+            StatusCode::OK,
+        ),
+        (
+            &tools,
             Method::POST,
             "/api/protected/catalog/search",
             StatusCode::OK,

@@ -5,12 +5,59 @@ use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+const LOCKOUTS_MAX_ENTRIES: usize = 10_000;
+const LOCKOUTS_EVICT_TARGET: usize = 7_500;
+
 struct LockoutEntry {
     attempts: Vec<Instant>,
     locked_until: Option<Instant>,
 }
 
-fn build_keyed_limiter(max_attempts: u32, window_duration: Duration) -> DefaultKeyedRateLimiter<String> {
+fn prune_lockouts_map(
+    map: &mut HashMap<String, LockoutEntry>,
+    now: Instant,
+    window_duration: Duration,
+    max_entries: usize,
+    evict_target: usize,
+) {
+    if map.len() < max_entries {
+        return;
+    }
+    let cutoff = now.checked_sub(window_duration * 2).unwrap_or(now);
+    map.retain(|_, v| {
+        if let Some(locked_until) = v.locked_until {
+            locked_until > now
+        } else {
+            v.attempts.retain(|t| *t > cutoff);
+            !v.attempts.is_empty()
+        }
+    });
+    if map.len() < max_entries {
+        return;
+    }
+    // Hard upper bound under flood: evict non-locked / oldest entries first down to target.
+    let mut order: Vec<(String, bool, Instant)> = map
+        .iter()
+        .map(|(k, v)| {
+            let is_locked = v.locked_until.is_some_and(|t| t > now);
+            let ts = v
+                .locked_until
+                .or_else(|| v.attempts.last().copied())
+                .unwrap_or(now);
+            (k.clone(), is_locked, ts)
+        })
+        .collect();
+    order.sort_by_key(|(_, is_locked, ts)| (*is_locked, *ts));
+    let remove_count = map.len().saturating_sub(evict_target);
+    for (k, _, _) in order.into_iter().take(remove_count) {
+        map.remove(&k);
+    }
+}
+
+fn build_keyed_limiter(
+    max_attempts: u32,
+    window_duration: Duration,
+) -> DefaultKeyedRateLimiter<String> {
     let burst = NonZeroU32::new(max_attempts.max(1)).unwrap_or(NonZeroU32::MIN);
     let replenish = if window_duration.is_zero() {
         Duration::from_secs(1)
@@ -53,17 +100,13 @@ impl LoginRateLimiter {
         let now = Instant::now();
 
         let mut map = self.lockouts.lock().unwrap();
-
-        if map.len() > 10_000 {
-            map.retain(|_, v| {
-                if let Some(locked_until) = v.locked_until {
-                    locked_until > now
-                } else {
-                    v.attempts.retain(|t| *t > now - self.window_duration * 2);
-                    !v.attempts.is_empty()
-                }
-            });
-        }
+        prune_lockouts_map(
+            &mut map,
+            now,
+            self.window_duration,
+            LOCKOUTS_MAX_ENTRIES,
+            LOCKOUTS_EVICT_TARGET,
+        );
 
         let entry = map.entry(key).or_insert(LockoutEntry {
             attempts: Vec::new(),
@@ -96,6 +139,13 @@ impl LoginRateLimiter {
         let key = format!("{ip}:{username}");
         let now = Instant::now();
         if let Ok(mut map) = self.lockouts.lock() {
+            prune_lockouts_map(
+                &mut map,
+                now,
+                self.window_duration,
+                LOCKOUTS_MAX_ENTRIES,
+                LOCKOUTS_EVICT_TARGET,
+            );
             let entry = map.entry(key).or_insert(LockoutEntry {
                 attempts: Vec::new(),
                 locked_until: None,
@@ -150,15 +200,22 @@ mod tests {
     fn auth_admission_reserves_exactly_five_slots_concurrently() {
         let limiter = LoginRateLimiter::new(5, 300, 900);
         let barrier = Arc::new(std::sync::Barrier::new(32));
-        let jobs: Vec<_> = (0..32).map(|_| {
-            let limiter = limiter.clone();
-            let barrier = barrier.clone();
-            thread::spawn(move || {
-                barrier.wait();
-                limiter.admit_auth("192.0.2.1", "target").is_ok()
+        let jobs: Vec<_> = (0..32)
+            .map(|_| {
+                let limiter = limiter.clone();
+                let barrier = barrier.clone();
+                thread::spawn(move || {
+                    barrier.wait();
+                    limiter.admit_auth("192.0.2.1", "target").is_ok()
+                })
             })
-        }).collect();
-        assert_eq!(jobs.into_iter().map(|job| job.join().unwrap() as usize).sum::<usize>(), 5);
+            .collect();
+        assert_eq!(
+            jobs.into_iter()
+                .map(|job| job.join().unwrap() as usize)
+                .sum::<usize>(),
+            5
+        );
     }
 
     #[test]
@@ -246,7 +303,10 @@ mod tests {
         let err = limiter.hit("1.2.3.4", "monitor").unwrap_err();
         assert!(err.contains("过于频繁"), "{err}");
         // 措辞不许把"登录"漏给非登录的调用方（回给访客的就是这句话）
-        assert!(!err.contains("登录"), "非登录路径的措辞里不该出现「登录」: {err}");
+        assert!(
+            !err.contains("登录"),
+            "非登录路径的措辞里不该出现「登录」: {err}"
+        );
     }
 
     /// `hit` 与登录**共用同一个状态机**（同一张 map），但键不同 ⇒ 配额互不干扰。
@@ -274,5 +334,30 @@ mod tests {
         // 这里窗口 = 1 秒，但 locout = 300 秒，所以锁定仍有效
         // 我们测试的是窗口清理而非锁定到期
         assert!(limiter.check("1.2.3.4", "admin").is_err());
+    }
+
+    #[test]
+    fn lockouts_map_enforces_hard_cap_and_preserves_active_lockouts() {
+        let now = Instant::now();
+        let mut map: HashMap<String, LockoutEntry> = HashMap::new();
+        map.insert(
+            "locked:admin".to_string(),
+            LockoutEntry {
+                attempts: vec![now],
+                locked_until: Some(now + Duration::from_secs(300)),
+            },
+        );
+        for i in 0..15 {
+            map.insert(
+                format!("192.0.2.{i}:user"),
+                LockoutEntry {
+                    attempts: vec![now],
+                    locked_until: None,
+                },
+            );
+        }
+        prune_lockouts_map(&mut map, now, Duration::from_secs(60), 10, 6);
+        assert!(map.len() <= 6);
+        assert!(map.contains_key("locked:admin"));
     }
 }
