@@ -1,23 +1,26 @@
-use axum::{Json, extract::{Query, State}, http::HeaderMap};
+use axum::{
+    extract::{Query, State},
+    http::HeaderMap,
+    Json,
+};
 
 mod deletion;
+mod favorites;
 mod mailbox;
 mod message_reads;
 mod notifications;
-mod favorites;
 pub use favorites::{add_favorite, favorite_state, list_favorites, remove_favorite};
-mod unread;
 mod inbox_overview;
+mod unread;
 pub use inbox_overview::get_inbox_overview;
 mod visibility;
 pub use deletion::{delete_message, delete_notification};
+pub use mailbox::{list_messages, MailboxQuery};
+pub use message_reads::{message_detail, recent_messages};
 pub use notifications::{
     list_notifications, notification_detail, notification_state, pending_announcement,
     read_notifications,
 };
-pub use unread::notification_summary;
-pub use message_reads::{message_detail, recent_messages};
-pub use mailbox::{list_messages, MailboxQuery};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
     QuerySelect, Set,
@@ -26,6 +29,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
+pub use unread::notification_summary;
+pub(crate) use unread::unread_counts;
 
 use crate::entity::{note_comment, talk, user, user_message, user_message_draft};
 use crate::routes::AppState;
@@ -52,7 +57,9 @@ fn is_duplicate_key(e: &sea_orm::DbErr) -> bool {
         sea_orm::DbErr::Exec(rt) | sea_orm::DbErr::Query(rt) => rt,
         _ => return false,
     };
-    let RuntimeErr::SqlxError(err) = rt else { return false };
+    let RuntimeErr::SqlxError(err) = rt else {
+        return false;
+    };
     err.as_database_error()
         .and_then(|d| d.code())
         .map(|c| matches!(c.as_ref(), "23505" | "23000" | "1062"))
@@ -73,7 +80,11 @@ pub async fn update_profile(
     if nick.is_empty() || nick.chars().count() > 20 {
         return Json(ApiResponse::error("昵称长度需在 1-20 个字符之间"));
     }
-    let Some(u) = user::Entity::find_by_id(uid).one(&state.db).await.unwrap_or(None) else {
+    let Some(u) = user::Entity::find_by_id(uid)
+        .one(&state.db)
+        .await
+        .unwrap_or(None)
+    else {
         return Json(ApiResponse::error("账号不存在"));
     };
 
@@ -149,7 +160,11 @@ pub async fn change_password(
     if let Some(msg) = crate::utils::password_reject(&payload.new_password) {
         return Json(ApiResponse::error(msg));
     }
-    let Some(u) = user::Entity::find_by_id(uid).one(&state.db).await.unwrap_or(None) else {
+    let Some(u) = user::Entity::find_by_id(uid)
+        .one(&state.db)
+        .await
+        .unwrap_or(None)
+    else {
         return Json(ApiResponse::error("账号不存在"));
     };
     // 旧密码校验按 IP + 账号复用登录限流窗口。
@@ -158,10 +173,11 @@ pub async fn change_password(
     if let Err(msg) = state.rate_limiter.admit_auth(&ip, &uname) {
         return Json(ApiResponse::error(&msg));
     }
-    let verified = match verify_password_async(payload.old_password.clone(), u.password.clone()).await {
-        Ok(v) => v,
-        Err(msg) => return Json(ApiResponse::error(msg)),
-    };
+    let verified =
+        match verify_password_async(payload.old_password.clone(), u.password.clone()).await {
+            Ok(v) => v,
+            Err(msg) => return Json(ApiResponse::error(msg)),
+        };
     if !verified {
         return Json(ApiResponse::error("原密码不正确"));
     }
@@ -173,12 +189,19 @@ pub async fn change_password(
     };
     // 与管理员重置/找回并发时，只接受仍是刚校验过的那份凭据。
     let updated = user::Entity::update_many()
-        .col_expr(user::Column::Password, sea_orm::sea_query::Expr::value(password_hash))
-        .col_expr(user::Column::TokenVersion, sea_orm::sea_query::Expr::value(new_ver))
+        .col_expr(
+            user::Column::Password,
+            sea_orm::sea_query::Expr::value(password_hash),
+        )
+        .col_expr(
+            user::Column::TokenVersion,
+            sea_orm::sea_query::Expr::value(new_ver),
+        )
         .filter(user::Column::Id.eq(uid))
         .filter(user::Column::Password.eq(u.password))
         .filter(user::Column::TokenVersion.eq(u.token_version))
-        .exec(&state.db).await;
+        .exec(&state.db)
+        .await;
     match updated {
         Ok(result) if result.rows_affected == 1 => {
             let token = crate::auth_jwt::create_token(uid, &role, new_ver);
@@ -238,13 +261,17 @@ pub async fn upload_avatar(
         return Json(ApiResponse::error("头像不能超过 2MB"));
     }
     let Some(ext) = sniff_image_ext(&data) else {
-        return Json(ApiResponse::error(&format!("只支持这些图片格式：{ALLOWED_IMAGE_EXTS_TEXT}")));
+        return Json(ApiResponse::error(&format!(
+            "只支持这些图片格式：{ALLOWED_IMAGE_EXTS_TEXT}"
+        )));
     };
     // 后缀与内容两条都要过。这里的 `ext` 是刚从**字节头**认出来的，所以这一条今天
     // 恒真 —— 留着是为了让"头像这扇门与图库那把尺子同源"这件事在代码里看得见：
     // 哪天有人给 sniff 加一种"能认但不在白名单"的格式，这里就是拦它的地方。
     if !crate::utils::image_ext_allowed(ext) {
-        return Json(ApiResponse::error(&format!("只支持这些图片格式：{ALLOWED_IMAGE_EXTS_TEXT}")));
+        return Json(ApiResponse::error(&format!(
+            "只支持这些图片格式：{ALLOWED_IMAGE_EXTS_TEXT}"
+        )));
     }
 
     let dir = upload_dir().join("avatars");
@@ -256,7 +283,12 @@ pub async fn upload_avatar(
     // 字节都不参与——路径穿越在这里结构上不可能。
     let fname = format!("{}_{}.{}", uid, uuid::Uuid::new_v4().simple(), ext);
     let path = dir.join(&fname);
-    let mut f = match tokio::fs::OpenOptions::new().write(true).create_new(true).open(&path).await {
+    let mut f = match tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .await
+    {
         Ok(f) => f,
         Err(e) => {
             tracing::error!("[profile] 建头像文件失败 uid={}: {}", uid, e);
@@ -270,7 +302,11 @@ pub async fn upload_avatar(
     drop(f);
 
     let url = format!("{}{}", AVATAR_URL_PREFIX, fname);
-    let Some(u) = user::Entity::find_by_id(uid).one(&state.db).await.unwrap_or(None) else {
+    let Some(u) = user::Entity::find_by_id(uid)
+        .one(&state.db)
+        .await
+        .unwrap_or(None)
+    else {
         let _ = tokio::fs::remove_file(&path).await;
         return Json(ApiResponse::error("账号不存在"));
     };
@@ -377,7 +413,6 @@ pub struct ReadRequest {
     pub all: bool,
 }
 
-
 // 站内信箱
 
 #[derive(Serialize, Default)]
@@ -444,18 +479,22 @@ pub(crate) async fn peer_map(
         .unwrap_or_default()
         .into_iter()
         .map(|(id, username, nickname, avatar, role)| {
-            let name = if nickname.trim().is_empty() { username.clone() } else { nickname };
+            let name = if nickname.trim().is_empty() {
+                username.clone()
+            } else {
+                nickname
+            };
             (id, PeerInfo { name, avatar, role })
         })
         .collect()
 }
 
-fn to_message_dto(
-    m: user_message::Model,
-    uid: i32,
-    peers: &HashMap<i32, PeerInfo>,
-) -> MessageDto {
-    let peer_id = if m.from_user_id == uid { m.to_user_id } else { m.from_user_id };
+fn to_message_dto(m: user_message::Model, uid: i32, peers: &HashMap<i32, PeerInfo>) -> MessageDto {
+    let peer_id = if m.from_user_id == uid {
+        m.to_user_id
+    } else {
+        m.from_user_id
+    };
     let (name, avatar) = peers
         .get(&peer_id)
         .map(|p| (p.name.clone(), p.avatar.clone()))
@@ -590,7 +629,10 @@ pub async fn read_messages(
     };
     let now = chrono::Local::now().naive_local();
     let mut q = user_message::Entity::update_many()
-        .col_expr(user_message::Column::IsRead, sea_orm::sea_query::Expr::value(true))
+        .col_expr(
+            user_message::Column::IsRead,
+            sea_orm::sea_query::Expr::value(true),
+        )
         .col_expr(
             user_message::Column::ReadAt,
             sea_orm::sea_query::Expr::value(Some(now)),
@@ -670,7 +712,6 @@ pub async fn list_my_talks(
     Json(ApiResponse::success(dtos))
 }
 
-
 /// 每人草稿上限。够用即可——这个数只为挡住"把草稿箱当网盘"的写法，
 /// 不是产品限制（真正想存东西的人 100 条以内也该发出去了）。
 const DRAFT_MAX_PER_USER: u64 = 100;
@@ -741,7 +782,9 @@ pub async fn list_drafts(
             return Json(ApiResponse::error("查询失败，请稍后再试"));
         }
     };
-    Json(ApiResponse::success(rows.into_iter().map(to_draft_dto).collect()))
+    Json(ApiResponse::success(
+        rows.into_iter().map(to_draft_dto).collect(),
+    ))
 }
 
 /// POST /api/protected/messages/drafts：存草稿（带 id 改、不带 id 新建）。
@@ -772,7 +815,9 @@ pub async fn save_draft(
             .await
         {
             if existing_count >= 100 {
-                return Json(ApiResponse::error("草稿数量已达上限（最多 100 条），请先清理旧草稿"));
+                return Json(ApiResponse::error(
+                    "草稿数量已达上限（最多 100 条），请先清理旧草稿",
+                ));
             }
         }
     }
@@ -840,7 +885,9 @@ pub async fn save_draft(
                 .await
                 .unwrap_or(0);
             if count >= DRAFT_MAX_PER_USER {
-                return Json(ApiResponse::error("草稿太多了（最多 100 条），先清理一些再存"));
+                return Json(ApiResponse::error(
+                    "草稿太多了（最多 100 条），先清理一些再存",
+                ));
             }
             let am = user_message_draft::ActiveModel {
                 user_id: Set(uid),

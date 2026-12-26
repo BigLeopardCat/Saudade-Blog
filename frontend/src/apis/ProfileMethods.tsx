@@ -119,10 +119,16 @@ function removeFavorite(noteId: number) {
 
 // 公告与通知（红点）
 
+interface V1InboxDeleteResult {
+    affected: number;
+    unread: UnreadSummary;
+}
+
 function getUnreadSummary(signal?: AbortSignal) {
-    return http<Envelope<UnreadSummary>>({
-        url: "/api/protected/notifications/summary",
-        method: "GET", signal,
+    return v1Request<UnreadSummary>({
+        url: "/api/v1/me/notifications/summary",
+        method: "GET",
+        signal,
     });
 }
 
@@ -140,14 +146,20 @@ function getPendingAnnouncement() {
 }
 
 function deleteNotification(id: number) {
-    return http<Envelope<UnreadSummary>>({
-        url: `/api/protected/notifications/${id}`, method: "DELETE",
+    return v1Request<V1InboxDeleteResult, UnreadSummary>({
+        url: "/api/v1/me/notifications",
+        method: "DELETE",
+        data: { ids: [id] },
+        map: (raw) => raw.unread,
     });
 }
 
 function deleteMessage(id: number, folder: 'inbox' | 'outbox') {
-    return http<Envelope<UnreadSummary>>({
-        url: `/api/protected/messages/${id}`, method: "DELETE", params: { folder },
+    return v1Request<V1InboxDeleteResult, UnreadSummary>({
+        url: `/api/v1/me/messages/${id}`,
+        method: "DELETE",
+        params: { folder },
+        map: (raw) => raw.unread,
     });
 }
 

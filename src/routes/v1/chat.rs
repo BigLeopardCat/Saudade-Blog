@@ -1,9 +1,6 @@
 //! Shared chat input validation, page context enrichment, quota facts & history persistence.
 
-use axum::{
-    extract::DefaultBodyLimit,
-    http::HeaderMap,
-};
+use axum::{extract::DefaultBodyLimit, http::HeaderMap};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use sea_orm::{ActiveModelTrait, Set};
 
@@ -11,9 +8,7 @@ pub const MAX_CHAT_BODY_BYTES: usize = 8 * 1024 * 1024;
 const MAX_CHAT_IMAGES: usize = 6;
 const MAX_IMAGE_ENCODED_BYTES: usize = 1_600_000;
 
-pub(super) fn validate_chat_images(
-    images: Option<&[String]>,
-) -> Result<Vec<String>, &'static str> {
+pub(super) fn validate_chat_images(images: Option<&[String]>) -> Result<Vec<String>, &'static str> {
     let Some(items) = images else {
         return Ok(Vec::new());
     };
@@ -51,9 +46,7 @@ pub(super) fn validate_chat_images(
 }
 
 /// Sanitize browser `page_context` so malformed/stale/injected weather never breaks a turn.
-pub(super) fn sanitize_page_context(
-    raw: Option<serde_json::Value>,
-) -> Option<serde_json::Value> {
+pub(super) fn sanitize_page_context(raw: Option<serde_json::Value>) -> Option<serde_json::Value> {
     let mut obj = match raw {
         Some(serde_json::Value::Object(map)) => map,
         _ => return None,
@@ -150,8 +143,12 @@ mod tests {
         assert_eq!(validate_chat_images(Some(&[png.clone()])).unwrap().len(), 1);
         assert!(validate_chat_images(Some(&vec![png; 7])).is_err());
         assert!(validate_chat_images(Some(&["https://127.0.0.1/img.png".to_owned()])).is_err());
-        assert!(validate_chat_images(Some(&["data:image/svg+xml;base64,PHN2Zz4=".to_owned()])).is_err());
-        assert!(validate_chat_images(Some(&["data:image/png;base64,aGVsbG8=".to_owned()])).is_err());
+        assert!(
+            validate_chat_images(Some(&["data:image/svg+xml;base64,PHN2Zz4=".to_owned()])).is_err()
+        );
+        assert!(
+            validate_chat_images(Some(&["data:image/png;base64,aGVsbG8=".to_owned()])).is_err()
+        );
     }
 
     #[test]

@@ -55,7 +55,11 @@ pub async fn moderation_actions(
         Err(resp) => return *resp,
     };
     if body.ids.is_empty() {
-        return envelope::err(StatusCode::BAD_REQUEST, "empty_ids", "请指定要审核的记录编号");
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "empty_ids",
+            "请指定要审核的记录编号",
+        );
     }
     let key = match parse_key(&headers) {
         Ok(k) => k,
@@ -102,40 +106,44 @@ pub async fn moderation_actions(
                     .map_err(|e| envelope::db_err("v1_mod_comment_approve_commit", &e))?;
                 res.rows_affected
             }
-            ("comment", "reject") => note_comment::Entity::update_many()
-                .col_expr(note_comment::Column::Approved, Expr::value(2i16))
-                .col_expr(note_comment::Column::RejectReason, Expr::value(body.reason))
-                .col_expr(note_comment::Column::UpdatedAt, Expr::value(now))
-                .filter(note_comment::Column::Id.is_in(body.ids))
-                .exec(db)
-                .await
-                .map_err(|e| envelope::db_err("v1_mod_comment_reject", &e))?
-                .rows_affected,
-            ("comment", "delete") => note_comment::Entity::update_many()
-                .col_expr(note_comment::Column::IsDeleted, Expr::value(1i16))
-                .col_expr(note_comment::Column::UpdatedAt, Expr::value(now))
-                .filter(note_comment::Column::Id.is_in(body.ids))
-                .exec(db)
-                .await
-                .map_err(|e| envelope::db_err("v1_mod_comment_delete", &e))?
-                .rows_affected,
-            ("guestbook", "approve") => {
-                moderate_guestbook_rows(db, &body.ids, 1i16, None, now)
+            ("comment", "reject") => {
+                note_comment::Entity::update_many()
+                    .col_expr(note_comment::Column::Approved, Expr::value(2i16))
+                    .col_expr(note_comment::Column::RejectReason, Expr::value(body.reason))
+                    .col_expr(note_comment::Column::UpdatedAt, Expr::value(now))
+                    .filter(note_comment::Column::Id.is_in(body.ids))
+                    .exec(db)
                     .await
-                    .map_err(|resp| *resp)?
+                    .map_err(|e| envelope::db_err("v1_mod_comment_reject", &e))?
+                    .rows_affected
             }
+            ("comment", "delete") => {
+                note_comment::Entity::update_many()
+                    .col_expr(note_comment::Column::IsDeleted, Expr::value(1i16))
+                    .col_expr(note_comment::Column::UpdatedAt, Expr::value(now))
+                    .filter(note_comment::Column::Id.is_in(body.ids))
+                    .exec(db)
+                    .await
+                    .map_err(|e| envelope::db_err("v1_mod_comment_delete", &e))?
+                    .rows_affected
+            }
+            ("guestbook", "approve") => moderate_guestbook_rows(db, &body.ids, 1i16, None, now)
+                .await
+                .map_err(|resp| *resp)?,
             ("guestbook", "reject") => {
                 moderate_guestbook_rows(db, &body.ids, 2i16, body.reason.clone(), now)
                     .await
                     .map_err(|resp| *resp)?
             }
-            ("guestbook", "delete") => talk::Entity::delete_many()
-                .filter(talk::Column::Src.eq("board"))
-                .filter(talk::Column::Id.is_in(body.ids))
-                .exec(db)
-                .await
-                .map_err(|e| envelope::db_err("v1_mod_board_delete", &e))?
-                .rows_affected,
+            ("guestbook", "delete") => {
+                talk::Entity::delete_many()
+                    .filter(talk::Column::Src.eq("board"))
+                    .filter(talk::Column::Id.is_in(body.ids))
+                    .exec(db)
+                    .await
+                    .map_err(|e| envelope::db_err("v1_mod_board_delete", &e))?
+                    .rows_affected
+            }
             _ => {
                 return Err(envelope::err(
                     StatusCode::BAD_REQUEST,
@@ -255,7 +263,11 @@ pub async fn reply_comment(
         Err(resp) => return *resp,
     };
     if comment_id <= 0 {
-        return envelope::err(StatusCode::BAD_REQUEST, "invalid_comment_id", "评论编号无效");
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "invalid_comment_id",
+            "评论编号无效",
+        );
     }
     let content = body.content.trim().to_owned();
     if content.is_empty() || content.chars().count() > 300 || content.contains('\0') {

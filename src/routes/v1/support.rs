@@ -68,8 +68,10 @@ pub struct OpenSupportCaseBody {
     pub resolved: Option<bool>,
     #[serde(default)]
     pub rating: Option<i16>,
-    #[serde(default)]
+    #[serde(default, alias = "ratingComment")]
     pub rating_comment: Option<String>,
+    #[serde(default, alias = "requestId")]
+    pub request_id: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -78,8 +80,12 @@ pub struct SupportActionBody {
     #[serde(default)]
     pub body: Option<String>,
     #[serde(default)]
-    pub rating: Option<i16>,
+    pub version: Option<i32>,
+    #[serde(default, alias = "requestId")]
+    pub request_id: Option<String>,
     #[serde(default)]
+    pub rating: Option<i16>,
+    #[serde(default, alias = "ratingComment")]
     pub rating_comment: Option<String>,
 }
 
@@ -501,7 +507,13 @@ pub async fn open_my_case(
             support::normalize_category(body.category.as_deref()).map_err(map_failure)?;
         let (rating, rating_comment) =
             support::normalize_rating(body.rating, body.rating_comment).map_err(map_failure)?;
-        let request_id = uuid::Uuid::new_v4().to_string();
+        let request_id = body
+            .request_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.len() <= 80)
+            .map(str::to_owned)
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
 
         if body.resolved.unwrap_or(false) || rating.is_some() {
             let trace_hint = extract_trace_id_from_text(&content);
@@ -769,6 +781,13 @@ async fn apply_case_action(
             "普通工单无需审核，请直接回复或标记已解决",
         ));
     }
+    let request_id = body
+        .request_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 80)
+        .map(str::to_owned)
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let mut updated = store::change(
         &state.db,
         uid,
@@ -777,8 +796,8 @@ async fn apply_case_action(
         Change {
             action: store_action.to_owned(),
             body: event_body.clone(),
-            version: current.case.version,
-            request_id: uuid::Uuid::new_v4().to_string(),
+            version: body.version.unwrap_or(current.case.version),
+            request_id,
             rating,
             rating_comment: rating_comment.clone(),
         },

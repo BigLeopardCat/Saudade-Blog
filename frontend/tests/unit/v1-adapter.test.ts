@@ -12,16 +12,19 @@ import { v1Request } from '../../src/apis/v1Adapter';
 import {
     addFavorite,
     applyQuotaReset,
+    deleteMessage,
+    deleteNotification,
     errMsg,
     getMyQuota,
     getQuotaRequests,
+    getUnreadSummary,
     ok,
     readMessages,
     readNotifications,
     removeFavorite,
     reviewQuotaRequest,
 } from '../../src/apis/ProfileMethods';
-import { getTodos } from '../../src/apis/DashboardMethods';
+import { getTodos, saveTodos } from '../../src/apis/DashboardMethods';
 import { createTalk, delTalkById, updateTalkById } from '../../src/apis/TalkMethods';
 import { createAnnouncement, deleteAnnouncement, pinAnnouncement, updateAnnouncement } from '../../src/apis/AnnouncementMethods';
 import { delAllNotes, delNote } from '../../src/apis/NoteMethods';
@@ -301,6 +304,45 @@ describe('v1Adapter and Batch 1 /api/v1/* frontend migrations', () => {
             url: '/api/v1/admin/taxonomy/tag/2',
             method: 'PATCH',
             data: { level: 'two', name: 'Rust', color: '#ff5500' },
+        });
+    });
+
+    it('routes Batch 5 todos replace, unread summary, and personal inbox deletions through /api/v1/*', async () => {
+        mockRequest.mockResolvedValueOnce({
+            status: 200,
+            data: { data: [{ id: 1, text: 'Ship v1', done: false, due_date: '2026-12-31' }] },
+        });
+        const saved = await saveTodos([{ text: 'Ship v1', done: false, date: '2026-12-31' }]);
+        expect(ok(saved)).toBe(true);
+        expect(saved.data.data).toEqual([{ text: 'Ship v1', done: false, date: '2026-12-31' }]);
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/admin/todos',
+            method: 'PUT',
+            data: { todos: [{ text: 'Ship v1', done: false, date: '2026-12-31' }] },
+        });
+
+        const summary = { notifications: 2, messages: 1, total: 3, pendingReview: 0, pendingQuota: 0, pendingComments: 0 };
+        mockRequest.mockResolvedValueOnce({ status: 200, data: { data: summary } });
+        const sumRes = await getUnreadSummary();
+        expect(sumRes.data.data).toEqual(summary);
+        expect(lastCall()).toMatchObject({ url: '/api/v1/me/notifications/summary', method: 'GET' });
+
+        mockRequest.mockResolvedValueOnce({ status: 200, data: { data: { affected: 1, unread: summary } } });
+        const delNotif = await deleteNotification(42);
+        expect(delNotif.data.data).toEqual(summary);
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/me/notifications',
+            method: 'DELETE',
+            data: { ids: [42] },
+        });
+
+        mockRequest.mockResolvedValueOnce({ status: 200, data: { data: { affected: 1, unread: summary } } });
+        const delMsg = await deleteMessage(9, 'outbox');
+        expect(delMsg.data.data).toEqual(summary);
+        expect(lastCall()).toMatchObject({
+            url: '/api/v1/me/messages/9',
+            method: 'DELETE',
+            params: { folder: 'outbox' },
         });
     });
 });

@@ -8,7 +8,10 @@ import {applyLocalFavorite, useFavorites, useFavoriteState} from '../../src/comp
 import {useUnread} from '../../src/components/UserCenter/unread'
 import {startAuthExpiry} from '../../src/utils/authSession'
 import {deferred} from '../helpers/deferred'
-const {http} = vi.hoisted(() => ({http: vi.fn()}))
+const {http} = vi.hoisted(() => {
+    const fn = vi.fn()
+    return {http: Object.assign(fn, {request: fn})}
+})
 vi.mock('../../src/apis/axios', () => ({default: http}))
 
 const token = (id: number, signature = 'current', exp = Math.floor(Date.now() / 1000) + 3600) =>

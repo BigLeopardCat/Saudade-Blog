@@ -19,8 +19,8 @@ use crate::entity::{dashboard_todo, user};
 use crate::routes::AppState;
 use crate::utils::{ApiResponse, ApiResponsePage};
 
-const MAX_TODOS: usize = 200;
-const MAX_TEXT_CHARS: usize = 200;
+pub(crate) const MAX_TODOS: usize = 200;
+pub(crate) const MAX_TEXT_CHARS: usize = 200;
 
 fn err<T: Default>(msg: String) -> Json<ApiResponse<T>> {
     Json(ApiResponse::error(&msg))
@@ -95,7 +95,7 @@ impl<'de> Deserialize<'de> for TodoDate {
     }
 }
 
-fn parse_due_date(raw: Option<&str>) -> Result<Option<chrono::NaiveDate>, &'static str> {
+pub(crate) fn parse_due_date(raw: Option<&str>) -> Result<Option<chrono::NaiveDate>, &'static str> {
     match raw.map(str::trim).filter(|s| !s.is_empty()) {
         Some(s) => match chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d") {
             Ok(d) if is_iso_shape(s) => Ok(Some(d)),
@@ -133,7 +133,7 @@ fn pick_todo<'a>(
     Ok(row)
 }
 
-async fn begin_list_write(
+pub(crate) async fn begin_list_write(
     db: &sea_orm::DatabaseConnection,
     uid: i32,
 ) -> Result<(sea_orm::DatabaseTransaction, user::Model), sea_orm::DbErr> {

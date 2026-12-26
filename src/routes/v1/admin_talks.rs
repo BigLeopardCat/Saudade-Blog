@@ -280,7 +280,11 @@ pub async fn delete_talks(
     };
     let ids: Vec<i32> = body.ids.iter().copied().filter(|id| *id > 0).collect();
     if ids.is_empty() {
-        return envelope::err(StatusCode::BAD_REQUEST, "empty_ids", "请提供要删除的说说编号");
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "empty_ids",
+            "请提供要删除的说说编号",
+        );
     }
     let idem_key = match idempotency::parse_key(&headers) {
         Ok(k) => k,
@@ -302,15 +306,7 @@ pub async fn delete_talks(
             .await
             .map_err(|e| envelope::db_err("v1_delete_talks", &e))?;
         for id in &ids {
-            domain_events::record(
-                db,
-                "talk.deleted",
-                "talk",
-                *id,
-                Some(actor.id),
-                json!({}),
-            )
-            .await;
+            domain_events::record(db, "talk.deleted", "talk", *id, Some(actor.id), json!({})).await;
         }
         Ok((
             StatusCode::OK,

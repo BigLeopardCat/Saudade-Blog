@@ -7,14 +7,14 @@ test('switches the widget into support and returns to the existing chat', async 
     localStorage.setItem('saudade.locale', 'zh-CN')
     localStorage.setItem('tokenKey', 'h.' + btoa(JSON.stringify({sub:17,role:'user',exp:Date.now()/1000+600})) + '.s')
   })
-  await page.route(new RegExp('/api/protected/support/cases(?:/|[?]|$)'), async route => {
+  await page.route(new RegExp('/api/v1/me/support/cases(?:/|[?]|$)'), async route => {
     const request = route.request()
     const item = {id:65,ownerId:17,kind:'ticket',status:'waiting_staff',version:2,subject:'账号问题',updatedAt:'2026-11-23T09:00:00Z'}
     const data = request.method() === 'POST' ? item : new URL(request.url()).pathname.endsWith('/65') ?
       {case:item,events:{items:[{id:2,sender:'assistant',action:'escalate',body:'已转人工。',createdAt:item.updatedAt}],nextBefore:null}} :
       {items:[],nextBefore:null}
     if (request.method() === 'POST') expect(request.postDataJSON()).toMatchObject({kind:'question',subject:'账号问题',body:'账号问题'})
-    await route.fulfill({json:{code:200,data}})
+    await route.fulfill({status: request.method() === 'POST' ? 201 : 200, json:{data}})
   })
   await page.goto(sandboxURL + '#widget')
   await expect(page.getByText('原对话记录')).toBeVisible()
@@ -40,19 +40,20 @@ test('guest help and authenticated consultation survive a lost create response',
   await page.route('**/api/**', route => {
     const req=route.request(), path=new URL(req.url()).pathname
     const ok=(data:unknown)=>route.fulfill({json:{code:200,data}})
+    const okV1=(data:unknown,status=200)=>route.fulfill({status,json:{data}})
     if(path==='/api/public/support/topics') return ok([{id:'archive',question:'怎样找到以前读过的文章？',answer:'进入归档',href:'/times'}])
     if(!req.headers().authorization) return route.fulfill({status:401})
-    if(path==='/api/protected/support/cases' && req.method()==='POST'){
+    if(path==='/api/v1/me/support/cases' && req.method()==='POST'){
       requests.push(req.postDataJSON().requestId)
       if(requests.length===1) return route.abort('failed')
-      return ok(item())
+      return okV1(item(),201)
     }
-    if(path==='/api/protected/support/cases') return ok({items:[],nextBefore:null})
-    if(path.endsWith('/32/events')) {
+    if(path==='/api/v1/me/support/cases') return okV1({items:[],nextBefore:null})
+    if(path.endsWith('/32/action')) {
       expect(req.postDataJSON()).toMatchObject({action:'escalate',version:1})
-      promoted=true;return ok(item())
+      promoted=true;return okV1(item())
     }
-    if(path.endsWith('/32')) return ok({case:item(),guidance:{topic:{id:'find-article',answer:'打开归档找文章',href:'/times'}},events:{items:[{id:1,sender:'customer',action:'open_question',
+    if(path.endsWith('/32')) return okV1({case:item(),guidance:{topic:{id:'find-article',answer:'打开归档找文章',href:'/times'}},events:{items:[{id:1,sender:'customer',action:'open_question',
       body:'我的私有提问',createdAt:'2026-11-23T08:00:00Z'}],nextBefore:null}})
     return route.fulfill({status:404})
   })

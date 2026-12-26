@@ -309,7 +309,11 @@ pub async fn update_article(
         Err(resp) => return *resp,
     };
     if id <= 0 {
-        return envelope::err(StatusCode::BAD_REQUEST, "invalid_article_id", "文章编号无效");
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "invalid_article_id",
+            "文章编号无效",
+        );
     }
     if body.title.is_none()
         && body.content.is_none()
@@ -317,7 +321,11 @@ pub async fn update_article(
         && body.category_id.is_none()
         && body.tag_names.is_none()
     {
-        return envelope::err(StatusCode::BAD_REQUEST, "empty_patch", "请至少提供一个要修改的字段");
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "empty_patch",
+            "请至少提供一个要修改的字段",
+        );
     }
     let next_title = match body.title.as_deref() {
         Some(raw) => match validate_article_title(raw) {
@@ -422,7 +430,11 @@ pub async fn article_actions(
         Err(resp) => return *resp,
     };
     if body.article_ids.is_empty() {
-        return envelope::err(StatusCode::BAD_REQUEST, "empty_ids", "请指定至少一篇文章编号");
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "empty_ids",
+            "请指定至少一篇文章编号",
+        );
     }
     let key = match parse_key(&headers) {
         Ok(k) => k,
@@ -460,7 +472,10 @@ pub async fn article_actions(
             "unpublish" => {
                 let res = note::Entity::update_many()
                     .col_expr(note::Column::IsPublic, Expr::value(false))
-                    .col_expr(note::Column::Status, Expr::value(Some("private".to_owned())))
+                    .col_expr(
+                        note::Column::Status,
+                        Expr::value(Some("private".to_owned())),
+                    )
                     .col_expr(note::Column::UpdatedAt, Expr::value(now))
                     .filter(note::Column::Id.is_in(ids.clone()))
                     .filter(note::Column::DraftOf.is_null())

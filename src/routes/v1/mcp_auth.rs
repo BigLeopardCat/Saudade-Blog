@@ -80,7 +80,11 @@ pub async fn mint_delegation(
         Some("steward") => Scope::Steward,
         Some("background") => Scope::Background,
         Some(_) => {
-            return envelope::err(StatusCode::BAD_REQUEST, "invalid_scope", "不支持的委托作用域");
+            return envelope::err(
+                StatusCode::BAD_REQUEST,
+                "invalid_scope",
+                "不支持的委托作用域",
+            );
         }
     };
     let scope_label = match scope {

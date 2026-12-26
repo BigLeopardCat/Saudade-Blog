@@ -10,9 +10,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::Response,
 };
-use sea_orm::{
-    ConnectionTrait, DatabaseBackend, FromQueryResult, Statement, Value,
-};
+use sea_orm::{ConnectionTrait, DatabaseBackend, FromQueryResult, Statement, Value};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -67,7 +65,9 @@ pub async fn record<C: ConnectionTrait>(
     actor_uid: Option<i32>,
     payload: serde_json::Value,
 ) {
-    if let Err(err) = record_checked(db, event_type, entity_type, entity_id, actor_uid, payload).await {
+    if let Err(err) =
+        record_checked(db, event_type, entity_type, entity_id, actor_uid, payload).await
+    {
         tracing::warn!(event_type, entity_id, error = %err, "failed to write domain_event");
     }
 }
@@ -138,7 +138,11 @@ pub async fn list_events(
         .filter(|s| !s.is_empty());
     if let Some(p) = prefix {
         if !valid_prefix(p) {
-            return envelope::err(StatusCode::BAD_REQUEST, "invalid_prefix", "事件前缀格式无效");
+            return envelope::err(
+                StatusCode::BAD_REQUEST,
+                "invalid_prefix",
+                "事件前缀格式无效",
+            );
         }
     }
 

@@ -11,7 +11,7 @@ use crate::{
     utils::ApiResponse,
 };
 
-async fn unread_counts(
+pub(crate) async fn unread_counts(
     db: &sea_orm::DatabaseConnection,
     uid: i32,
 ) -> Result<UnreadDto, sea_orm::DbErr> {

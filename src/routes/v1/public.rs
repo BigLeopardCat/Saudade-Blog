@@ -82,7 +82,11 @@ pub struct PublicArticlesQuery {
 
 /// Produce a concise summary from explicit `description` or the first 240 visible chars of body.
 pub fn article_summary(description: &Option<String>, content: &str) -> String {
-    if let Some(desc) = description.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(desc) = description
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         return truncate_chars(desc, 240);
     }
     let compact: String = content
@@ -249,9 +253,12 @@ pub fn build_card(
     tags: &HashMap<i32, Vec<String>>,
     stats: &HashMap<i32, ArticleStats>,
 ) -> ArticleCard {
-    let category = row
-        .category_id
-        .and_then(|id| categories.get(&id).map(|name| CategoryRef { id, name: name.clone() }));
+    let category = row.category_id.and_then(|id| {
+        categories.get(&id).map(|name| CategoryRef {
+            id,
+            name: name.clone(),
+        })
+    });
     ArticleCard {
         id: row.id,
         title: row.title.clone(),
@@ -287,14 +294,23 @@ pub async fn list_articles(
     let mut select = note::Entity::find().filter(public_condition());
     if let Some(cid) = query.category_id {
         if cid <= 0 {
-            return envelope::err(StatusCode::BAD_REQUEST, "invalid_category_id", "分类编号无效");
+            return envelope::err(
+                StatusCode::BAD_REQUEST,
+                "invalid_category_id",
+                "分类编号无效",
+            );
         }
         select = select.filter(note::Column::CategoryId.eq(cid));
     }
     if query.top_only.unwrap_or(false) {
         select = select.filter(note::Column::IsTop.eq(1));
     }
-    if let Some(tag) = query.tag.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(tag) = query
+        .tag
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         let pat = like_pattern(tag);
         let tagged = note_tag::Entity::find()
             .select_only()
@@ -356,12 +372,20 @@ pub async fn list_articles(
         ranked.sort_by(|a, b| {
             let sa = stats_map.get(&a.id);
             let sb = stats_map.get(&b.id);
-            let ka = sa.map(|s| if sort == "views" { s.views } else { s.likes }).unwrap_or(0);
-            let kb = sb.map(|s| if sort == "views" { s.views } else { s.likes }).unwrap_or(0);
+            let ka = sa
+                .map(|s| if sort == "views" { s.views } else { s.likes })
+                .unwrap_or(0);
+            let kb = sb
+                .map(|s| if sort == "views" { s.views } else { s.likes })
+                .unwrap_or(0);
             kb.cmp(&ka).then_with(|| b.created_at.cmp(&a.created_at))
         });
         let start = ((page - 1) * page_size) as usize;
-        ranked.into_iter().skip(start).take(page_size as usize).collect::<Vec<_>>()
+        ranked
+            .into_iter()
+            .skip(start)
+            .take(page_size as usize)
+            .collect::<Vec<_>>()
     } else {
         match select
             .order_by_desc(note::Column::IsTop)
@@ -399,12 +423,13 @@ pub async fn list_articles(
 }
 
 /// `GET /api/v1/public/articles/{id}`
-pub async fn get_article(
-    State(state): State<Arc<AppState>>,
-    Path(id): Path<i32>,
-) -> Response {
+pub async fn get_article(State(state): State<Arc<AppState>>, Path(id): Path<i32>) -> Response {
     if id <= 0 {
-        return envelope::err(StatusCode::BAD_REQUEST, "invalid_article_id", "文章编号无效");
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "invalid_article_id",
+            "文章编号无效",
+        );
     }
     let Some(row) = (match note::Entity::find_by_id(id)
         .filter(public_condition())
@@ -414,7 +439,11 @@ pub async fn get_article(
         Ok(r) => r,
         Err(error) => return envelope::db_err("v1_public_article_get", &error),
     }) else {
-        return envelope::err(StatusCode::NOT_FOUND, "article_not_found", "未找到该公开文章");
+        return envelope::err(
+            StatusCode::NOT_FOUND,
+            "article_not_found",
+            "未找到该公开文章",
+        );
     };
 
     let ids = [row.id];
@@ -499,8 +528,16 @@ pub async fn site_overview(
     Query(query): Query<SiteOverviewQuery>,
 ) -> Response {
     let limit = query.limit.unwrap_or(10).clamp(1, 30);
-    let includes: HashSet<String> = match query.include.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        Some(raw) => raw.split(',').map(|s| s.trim().to_ascii_lowercase()).collect(),
+    let includes: HashSet<String> = match query
+        .include
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(raw) => raw
+            .split(',')
+            .map(|s| s.trim().to_ascii_lowercase())
+            .collect(),
         None => ["about", "taxonomy", "announcements", "talks", "guestbook"]
             .into_iter()
             .map(str::to_owned)
@@ -534,25 +571,36 @@ pub async fn site_overview(
         {
             Ok(rows) => rows
                 .into_iter()
-                .map(|c| CategoryRef { id: c.id, name: c.name })
+                .map(|c| CategoryRef {
+                    id: c.id,
+                    name: c.name,
+                })
                 .collect(),
             Err(error) => return envelope::db_err("v1_site_categories", &error),
         };
-        let ones = match tag_one::Entity::find().order_by_asc(tag_one::Column::Id).all(&state.db).await {
+        let ones = match tag_one::Entity::find()
+            .order_by_asc(tag_one::Column::Id)
+            .all(&state.db)
+            .await
+        {
             Ok(rows) => rows,
             Err(error) => return envelope::db_err("v1_site_tag_one", &error),
         };
-        let twos = match tag_two::Entity::find().order_by_asc(tag_two::Column::Id).all(&state.db).await {
+        let twos = match tag_two::Entity::find()
+            .order_by_asc(tag_two::Column::Id)
+            .all(&state.db)
+            .await
+        {
             Ok(rows) => rows,
             Err(error) => return envelope::db_err("v1_site_tag_two", &error),
         };
         let mut children_map: HashMap<i32, Vec<CategoryRef>> = HashMap::new();
         for t in twos {
             if let Some(pid) = t.tag_one_id {
-                children_map
-                    .entry(pid)
-                    .or_default()
-                    .push(CategoryRef { id: t.id, name: t.name });
+                children_map.entry(pid).or_default().push(CategoryRef {
+                    id: t.id,
+                    name: t.name,
+                });
             }
         }
         let tags = ones
@@ -581,7 +629,9 @@ pub async fn site_overview(
                         id: a.id,
                         title: a.title,
                         content: a.content,
-                        created_at: a.created_at.map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
+                        created_at: a
+                            .created_at
+                            .map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
                     })
                     .collect(),
             ),

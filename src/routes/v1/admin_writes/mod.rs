@@ -27,4 +27,7 @@ pub use taxonomy::{
     create_taxonomy, delete_taxonomy, delete_taxonomy_batch, update_taxonomy, IdCreated,
     TaxonomyBatchDeleteBody, TaxonomyCreateBody, TaxonomyUpdateBody,
 };
-pub use todos::{create_todo, delete_todos, patch_todo, TodoCreateBody, TodoPatchBody};
+pub use todos::{
+    create_todo, delete_todos, patch_todo, replace_todos, TodoCreateBody, TodoPatchBody,
+    TodoReplaceBody, TodoReplaceItem,
+};

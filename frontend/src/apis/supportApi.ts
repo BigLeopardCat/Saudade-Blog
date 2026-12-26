@@ -70,6 +70,14 @@ async function supportRequest<T>(
     if (isMutatingMethod(init.method)) {
         const csrf = readCsrfToken();
         if (csrf) headers['X-CSRF-Token'] = csrf;
+        if (typeof init.body === 'string') {
+            try {
+                const parsed = JSON.parse(init.body) as {requestId?: unknown};
+                if (typeof parsed?.requestId === 'string' && parsed.requestId.trim()) {
+                    headers['Idempotency-Key'] = parsed.requestId.trim();
+                }
+            } catch { /* non-JSON body */ }
+        }
     }
     try {
         const response = await fetch(runtimeBaseURL + path, {
@@ -83,10 +91,18 @@ async function supportRequest<T>(
         }
         if (response.status === 401 && token) clearAuthToken(token);
         const envelope = await response.json().catch(() => null);
-        if (!response.ok || envelope?.code !== 200) {
+        const isV1 = path.startsWith('/api/v1/');
+        const failed = isV1
+            ? !response.ok || envelope == null || envelope.error != null || !('data' in envelope)
+            : !response.ok || envelope?.code !== 200;
+        if (failed) {
+            const errMessage =
+                (typeof envelope?.error?.message === 'string' && envelope.error.message)
+                || (typeof envelope?.message === 'string' && envelope.message)
+                || (response.status === 403 ? '无权访问' : '客服服务暂时不可用');
             return {
                 error: {
-                    message: envelope?.message || (response.status === 403 ? '无权访问' : '客服服务暂时不可用'),
+                    message: errMessage,
                     status: response.status,
                 },
             };

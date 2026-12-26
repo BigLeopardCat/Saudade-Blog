@@ -317,7 +317,7 @@ function Thread({token, base, id, staff, compact, back}: {token: string; base: s
         const payload: Record<string, unknown> = {action, version: record.version, body: bodyVal};
         if (extra?.rating) payload.rating = extra.rating;
         if (extra?.ratingComment) payload.ratingComment = extra.ratingComment;
-        const item = await write.send(base + '/' + id + '/events', payload, latest);
+        const item = await write.send(base + '/' + id + '/action', payload, latest);
         if (item) {
             if (action === 'reply') setReply('');
             if (action === 'approve' || action === 'reject') setReviewNote('');
@@ -495,7 +495,7 @@ export function Desk({staff, token, compact = false, draftPreset, onClearPreset}
     staff: boolean; token: string; compact?: boolean; draftPreset?: DraftPreset | null; onClearPreset?: () => void;
 }) {
     const locale = useLocale();
-    const base = staff ? '/api/protected/admin/support/cases' : '/api/protected/support/cases';
+    const base = staff ? '/api/v1/admin/support/cases' : '/api/v1/me/support/cases';
     const [selected, select] = useState<number | null>(null);
     const [compose, setCompose] = useState(false);
     const [status, setStatus] = useState('');

@@ -75,10 +75,15 @@ pub fn router() -> Router<Arc<AppState>> {
             post(me::add_favorite).delete(me::remove_favorite),
         )
         .route(
+            "/api/v1/me/notifications/summary",
+            get(me::get_unread_summary),
+        )
+        .route(
             "/api/v1/me/notifications/read",
             post(me::mark_notifications_read),
         )
         .route("/api/v1/me/messages/read", post(me::mark_messages_read))
+        .route("/api/v1/me/messages/{id}", delete(me::delete_message))
         .route("/api/v1/me/notifications", delete(me::delete_notifications))
         // Admin aggregated reads
         .route("/api/v1/admin/overview", get(admin_reads::overview))
@@ -165,7 +170,9 @@ pub fn router() -> Router<Arc<AppState>> {
         )
         .route(
             "/api/v1/admin/todos",
-            post(admin_writes::create_todo).delete(admin_writes::delete_todos),
+            post(admin_writes::create_todo)
+                .put(admin_writes::replace_todos)
+                .delete(admin_writes::delete_todos),
         )
         .route("/api/v1/admin/todos/{id}", patch(admin_writes::patch_todo))
         .route(

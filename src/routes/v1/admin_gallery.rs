@@ -103,7 +103,11 @@ pub async fn list_gallery(
     };
 
     if query.folder_id.is_some_and(|v| v < 0) {
-        return envelope::err(StatusCode::BAD_REQUEST, "invalid_folder_id", "相册目录编号无效");
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "invalid_folder_id",
+            "相册目录编号无效",
+        );
     }
     if query.before.is_some_and(|v| v <= 0) {
         return envelope::err(StatusCode::BAD_REQUEST, "invalid_cursor", "分页游标无效");
@@ -660,12 +664,8 @@ pub async fn gallery_actions(
     run_idempotent(&state.db, ctx, move || async move {
         match body.action.trim() {
             "create_folder" => {
-                handle_create_folder(
-                    &state_op,
-                    body.name.as_deref(),
-                    body.parent_id.unwrap_or(0),
-                )
-                .await
+                handle_create_folder(&state_op, body.name.as_deref(), body.parent_id.unwrap_or(0))
+                    .await
             }
             "delete_folder" => handle_delete_folder(&state_op, body.folder_id).await,
             "move" => {

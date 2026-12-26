@@ -88,7 +88,11 @@ pub async fn account_action(
             .await
             .map_err(|e| envelope::db_err("v1_account_find", &e))?
         else {
-            return Err(envelope::err(StatusCode::NOT_FOUND, "account_not_found", "目标账号不存在"));
+            return Err(envelope::err(
+                StatusCode::NOT_FOUND,
+                "account_not_found",
+                "目标账号不存在",
+            ));
         };
 
         let mut active: user::ActiveModel = target.clone().into();
@@ -228,8 +232,14 @@ pub async fn account_action(
         if let Some((notice_title, notice_body)) =
             account_change_notice(&body.action, &target.role, &updated)
         {
-            let _ = notice::push_notice_checked(&txn, updated.id, notice_title, Some(notice_body), None)
-                .await;
+            let _ = notice::push_notice_checked(
+                &txn,
+                updated.id,
+                notice_title,
+                Some(notice_body),
+                None,
+            )
+            .await;
         }
         txn.commit()
             .await
@@ -280,7 +290,11 @@ pub async fn review_quota_request(
         Err(resp) => return *resp,
     };
     if request_id <= 0 {
-        return envelope::err(StatusCode::BAD_REQUEST, "invalid_request_id", "申请编号无效");
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "invalid_request_id",
+            "申请编号无效",
+        );
     }
     let key = match parse_key(&headers) {
         Ok(k) => k,
@@ -377,4 +391,3 @@ pub(super) fn account_change_notice(
         _ => None,
     }
 }
-

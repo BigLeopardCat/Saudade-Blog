@@ -8,7 +8,9 @@ use axum::{
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
-use sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseConnection, DbErr, FromQueryResult, Statement};
+use sea_orm::{
+    ConnectionTrait, DatabaseBackend, DatabaseConnection, DbErr, FromQueryResult, Statement,
+};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::time::Duration;
@@ -61,7 +63,9 @@ pub fn parse_key(headers: &HeaderMap) -> Result<Option<String>, Box<Response>> {
 
 pub fn is_valid_key(key: &str) -> bool {
     (8..=128).contains(&key.len())
-        && key.bytes().all(|b| b.is_ascii_graphic() && b != b'"' && b != b'\\')
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_graphic() && b != b'"' && b != b'\\')
 }
 
 pub fn hash_payload<T: Serialize>(payload: &T) -> String {
@@ -173,11 +177,12 @@ fn replay_response(status_code: i16, body: &str) -> Response {
     let patched = match serde_json::from_str::<serde_json::Value>(body) {
         Ok(mut val) => {
             if let Some(obj) = val.as_object_mut() {
-                let meta = obj
-                    .entry("meta")
-                    .or_insert_with(|| serde_json::json!({}));
+                let meta = obj.entry("meta").or_insert_with(|| serde_json::json!({}));
                 if let Some(m) = meta.as_object_mut() {
-                    m.insert("idempotent_replay".to_owned(), serde_json::Value::Bool(true));
+                    m.insert(
+                        "idempotent_replay".to_owned(),
+                        serde_json::Value::Bool(true),
+                    );
                 }
             }
             serde_json::to_string(&val).unwrap_or_else(|_| body.to_owned())
@@ -273,10 +278,7 @@ async fn complete_claim(
     Ok(())
 }
 
-async fn release_claim(
-    db: &DatabaseConnection,
-    ctx: &IdempotencyContext,
-) -> Result<(), DbErr> {
+async fn release_claim(db: &DatabaseConnection, ctx: &IdempotencyContext) -> Result<(), DbErr> {
     db.execute(Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
         "DELETE FROM api_idempotency_key \

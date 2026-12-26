@@ -1,4 +1,18 @@
 #![allow(unused_imports)]
+use super::super::{auth::now_local, envelope, me::IdsBody};
+use super::accounts::account_change_notice;
+use super::*;
+use crate::entity::user_notification;
+use crate::{
+    authz,
+    entity::{
+        announcement, category, dashboard_todo, note, note_comment, tag_one, tag_two, talk, user,
+    },
+    routes::{notice, AppState},
+};
+use axum::body::to_bytes;
+use axum::http::header::{HeaderName, AUTHORIZATION};
+use axum::http::HeaderValue;
 use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
@@ -10,22 +24,10 @@ use sea_orm::{
     sea_query::Expr, ActiveModelTrait, ColumnTrait, EntityTrait, IsolationLevel, QueryFilter, Set,
     TransactionTrait,
 };
-use serde::{Deserialize, Serialize};
-use std::sync::Arc;
-use crate::{
-    authz,
-    entity::{announcement, category, dashboard_todo, note, note_comment, tag_one, tag_two, talk, user},
-    routes::{notice, AppState},
-};
-use super::accounts::account_change_notice;
-use super::super::{auth::now_local, envelope, me::IdsBody};
-use super::*;
-use crate::entity::user_notification;
-use axum::body::to_bytes;
-use axum::http::header::{AUTHORIZATION, HeaderName};
-use axum::http::HeaderValue;
 use sea_orm::{ConnectionTrait, Database, DatabaseBackend, Statement};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::sync::Arc;
 
 fn sample_user(role: &str) -> user::Model {
     user::Model {
@@ -307,11 +309,9 @@ async fn postgres_v1_moderation_and_account_actions_emit_user_notices() {
         body_freeze["data"]["status"].as_i64(),
         Some(i64::from(authz::STATUS_FROZEN))
     );
-    let frozen_check = crate::routes::v1::auth::require_user(
-        &state.db,
-        &bearer_headers(author_id, "user", None),
-    )
-    .await;
+    let frozen_check =
+        crate::routes::v1::auth::require_user(&state.db, &bearer_headers(author_id, "user", None))
+            .await;
     assert!(frozen_check.is_err(), "frozen account JWT must be rejected");
 
     let (st_unfreeze, body_unfreeze) = response_json(
@@ -342,7 +342,11 @@ async fn postgres_v1_moderation_and_account_actions_emit_user_notices() {
         .all(&state.db)
         .await
         .unwrap();
-    assert_eq!(notices.len(), 5, "expected 5 KIND_NOTICE notifications for author_id");
+    assert_eq!(
+        notices.len(),
+        5,
+        "expected 5 KIND_NOTICE notifications for author_id"
+    );
     assert!(notices
         .iter()
         .any(|n| n.link.as_deref() == Some(format!("/guestbook?lid={lantern_id}").as_str())));

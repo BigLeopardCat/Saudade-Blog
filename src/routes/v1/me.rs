@@ -635,6 +635,27 @@ pub async fn mark_messages_read(
     .await
 }
 
+#[derive(Serialize)]
+pub struct InboxDeleteResult {
+    pub affected: u64,
+    pub unread: crate::routes::profile::UnreadDto,
+}
+
+/// `GET /api/v1/me/notifications/summary`
+pub async fn get_unread_summary(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    match crate::routes::profile::unread_counts(&state.db, actor.id).await {
+        Ok(counts) => envelope::ok(counts),
+        Err(error) => envelope::db_err("v1_me_unread_summary", &error),
+    }
+}
+
 /// `DELETE /api/v1/me/notifications` (Tier 2)
 pub async fn delete_notifications(
     State(state): State<Arc<AppState>>,
@@ -678,10 +699,99 @@ pub async fn delete_notifications(
             .exec(db)
             .await
             .map_err(|e| envelope::db_err("v1_me_notifications_delete", &e))?;
+        let unread = crate::routes::profile::unread_counts(db, actor.id)
+            .await
+            .map_err(|e| envelope::db_err("v1_me_notifications_delete_unread", &e))?;
         Ok((
             StatusCode::OK,
-            AffectedResult {
+            InboxDeleteResult {
                 affected: res.rows_affected,
+                unread,
+            },
+        ))
+    })
+    .await
+}
+
+#[derive(Default, Deserialize, Serialize)]
+pub struct DeleteMessageQuery {
+    #[serde(default)]
+    pub folder: Option<String>,
+}
+
+/// `DELETE /api/v1/me/messages/{id}` (soft-delete caller's own inbox/outbox copy)
+pub async fn delete_message(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i32>,
+    Query(query): Query<DeleteMessageQuery>,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    if id <= 0 {
+        return envelope::err(StatusCode::BAD_REQUEST, "invalid_id", "信件编号无效");
+    }
+    let folder = match query.folder.as_deref().unwrap_or("inbox") {
+        "inbox" => "inbox",
+        "outbox" => "outbox",
+        _ => {
+            return envelope::err(
+                StatusCode::BAD_REQUEST,
+                "invalid_folder",
+                "信箱目录仅支持 inbox 或 outbox",
+            );
+        }
+    };
+    let key = match parse_key(&headers) {
+        Ok(k) => k,
+        Err(resp) => return *resp,
+    };
+    let ctx = key.map(|k| IdempotencyContext {
+        actor_id: actor.id,
+        method: "DELETE",
+        path: format!("/api/v1/me/messages/{id}"),
+        key: k,
+        request_hash: hash_payload(&(id, folder)),
+    });
+
+    let state_op = Arc::clone(&state);
+    run_idempotent(&state.db, ctx, || async move {
+        let db = &state_op.db;
+        let res = if folder == "outbox" {
+            user_message::Entity::update_many()
+                .col_expr(
+                    user_message::Column::SenderDeletedAt,
+                    Expr::value(Some(now_local())),
+                )
+                .filter(user_message::Column::FromUserId.eq(actor.id))
+                .filter(user_message::Column::SenderDeletedAt.is_null())
+                .filter(user_message::Column::Id.eq(id))
+                .exec(db)
+                .await
+                .map_err(|e| envelope::db_err("v1_me_message_delete_outbox", &e))?
+        } else {
+            user_message::Entity::update_many()
+                .col_expr(
+                    user_message::Column::RecipientDeletedAt,
+                    Expr::value(Some(now_local())),
+                )
+                .filter(user_message::Column::ToUserId.eq(actor.id))
+                .filter(user_message::Column::RecipientDeletedAt.is_null())
+                .filter(user_message::Column::Id.eq(id))
+                .exec(db)
+                .await
+                .map_err(|e| envelope::db_err("v1_me_message_delete_inbox", &e))?
+        };
+        let unread = crate::routes::profile::unread_counts(db, actor.id)
+            .await
+            .map_err(|e| envelope::db_err("v1_me_message_delete_unread", &e))?;
+        Ok((
+            StatusCode::OK,
+            InboxDeleteResult {
+                affected: res.rows_affected,
+                unread,
             },
         ))
     })

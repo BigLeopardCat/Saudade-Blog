@@ -38,19 +38,11 @@ pub struct V1Error {
 }
 
 pub fn ok<T: Serialize>(data: T) -> Response {
-    (
-        StatusCode::OK,
-        Json(V1Success { data, meta: None }),
-    )
-        .into_response()
+    (StatusCode::OK, Json(V1Success { data, meta: None })).into_response()
 }
 
 pub fn created<T: Serialize>(data: T) -> Response {
-    (
-        StatusCode::CREATED,
-        Json(V1Success { data, meta: None }),
-    )
-        .into_response()
+    (StatusCode::CREATED, Json(V1Success { data, meta: None })).into_response()
 }
 
 pub fn ok_paged<T: Serialize>(data: T, total: i64, page: u64, page_size: u64) -> Response {

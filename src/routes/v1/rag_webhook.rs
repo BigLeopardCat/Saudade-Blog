@@ -11,9 +11,7 @@ use axum::{
     response::Response,
 };
 use chrono::{NaiveDateTime, Utc};
-use sea_orm::{
-    ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
-};
+use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::HashMap, sync::Arc, time::Duration};
@@ -194,7 +192,10 @@ pub fn notify_article_change(event: RagEventKind, article_id: i32, updated_at: N
             }
             let ts = Utc::now().timestamp().to_string();
             let signed_payload = build_signed_payload(&ts, &body);
-            let signature = format!("sha256={}", hmac_sha256_hex(secret.as_bytes(), &signed_payload));
+            let signature = format!(
+                "sha256={}",
+                hmac_sha256_hex(secret.as_bytes(), &signed_payload)
+            );
             match client
                 .post(&url)
                 .header("Content-Type", "application/json")
@@ -205,7 +206,11 @@ pub fn notify_article_change(event: RagEventKind, article_id: i32, updated_at: N
                 .await
             {
                 Ok(resp) if resp.status().is_success() => {
-                    tracing::debug!(article_id, attempt = attempt + 1, "RAG incremental webhook delivered");
+                    tracing::debug!(
+                        article_id,
+                        attempt = attempt + 1,
+                        "RAG incremental webhook delivered"
+                    );
                     return;
                 }
                 Ok(resp) if resp.status().is_client_error() => {
@@ -301,7 +306,12 @@ pub async fn export_incremental(
 
     let limit = query.limit.unwrap_or(50).clamp(1, 100);
     let after_id = query.after_id.unwrap_or(0).max(0);
-    let updated_after = match query.updated_after.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let updated_after = match query
+        .updated_after
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(raw) => match parse_naive_timestamp(raw) {
             Some(ts) => Some(ts),
             None => {
@@ -318,13 +328,11 @@ pub async fn export_incremental(
     let mut select = note::Entity::find().filter(public_condition());
     if let Some(ts) = updated_after {
         select = select.filter(
-            Condition::any()
-                .add(note::Column::UpdatedAt.gt(ts))
-                .add(
-                    Condition::all()
-                        .add(note::Column::UpdatedAt.eq(ts))
-                        .add(note::Column::Id.gt(after_id)),
-                ),
+            Condition::any().add(note::Column::UpdatedAt.gt(ts)).add(
+                Condition::all()
+                    .add(note::Column::UpdatedAt.eq(ts))
+                    .add(note::Column::Id.gt(after_id)),
+            ),
         );
     } else if after_id > 0 {
         select = select.filter(note::Column::Id.gt(after_id));

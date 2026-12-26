@@ -145,26 +145,27 @@ pub async fn overview(
 
     let pending_quota_requests = quota_route::quota_pending_count(&state.db).await;
 
-    let support_stats = match SupportOverviewStats::find_by_statement(Statement::from_sql_and_values(
-        DatabaseBackend::Postgres,
-        "SELECT \
+    let support_stats =
+        match SupportOverviewStats::find_by_statement(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "SELECT \
            COUNT(*) FILTER (WHERE status = 'waiting_staff')::bigint AS pending_cases, \
            COUNT(*) FILTER (WHERE rating IS NOT NULL)::bigint AS rated_count, \
            ROUND(AVG(rating)::numeric, 2)::double precision AS avg_rating \
          FROM support_case",
-        vec![],
-    ))
-    .one(&state.db)
-    .await
-    {
-        Ok(Some(s)) => s,
-        Ok(None) => SupportOverviewStats {
-            pending_cases: 0,
-            rated_count: 0,
-            avg_rating: None,
-        },
-        Err(e) => return envelope::db_err("v1_admin_overview_support", &e),
-    };
+            vec![],
+        ))
+        .one(&state.db)
+        .await
+        {
+            Ok(Some(s)) => s,
+            Ok(None) => SupportOverviewStats {
+                pending_cases: 0,
+                rated_count: 0,
+                avg_rating: None,
+            },
+            Err(e) => return envelope::db_err("v1_admin_overview_support", &e),
+        };
 
     envelope::ok(AdminOverview {
         days,
@@ -217,7 +218,12 @@ pub async fn list_articles(
     if let Some(cid) = query.category_id {
         select = select.filter(note::Column::CategoryId.eq(cid));
     }
-    if let Some(status) = query.status.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(status) = query
+        .status
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         match status {
             "public" | "published" => select = select.filter(public_condition()),
             "private" => select = select.filter(note::Column::Status.eq("private")),
@@ -298,7 +304,11 @@ pub async fn get_article(
         return *resp;
     }
     if id <= 0 {
-        return envelope::err(StatusCode::BAD_REQUEST, "invalid_article_id", "文章编号无效");
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "invalid_article_id",
+            "文章编号无效",
+        );
     }
     let Some(row) = (match note::Entity::find_by_id(id)
         .filter(note::Column::DraftOf.is_null())
@@ -464,7 +474,12 @@ pub async fn list_accounts(
     }
     let limit = query.limit.unwrap_or(20).clamp(1, 50);
     let mut select = user::Entity::find();
-    if let Some(role) = query.role.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(role) = query
+        .role
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         select = select.filter(user::Column::Role.eq(role));
     }
     if let Some(q) = query.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -492,7 +507,9 @@ pub async fn list_accounts(
                         nickname: u.nickname,
                         role: u.role,
                         status: u.status,
-                        muted_until: u.muted_until.map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
+                        muted_until: u
+                            .muted_until
+                            .map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
                         chat_quota_used: u.chat_quota_used,
                         chat_quota_limit,
                     }
@@ -529,7 +546,8 @@ pub async fn list_todos(
         Err(resp) => return *resp,
     };
     let limit = query.limit.unwrap_or(50).clamp(1, 100);
-    let mut select = dashboard_todo::Entity::find().filter(dashboard_todo::Column::UserId.eq(actor.id));
+    let mut select =
+        dashboard_todo::Entity::find().filter(dashboard_todo::Column::UserId.eq(actor.id));
     if !query.include_done.unwrap_or(false) {
         select = select.filter(dashboard_todo::Column::Done.eq(false));
     }
@@ -660,7 +678,9 @@ pub async fn list_quota_requests(
                 status: r.status,
                 note: r.note,
                 created_at: r.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
-                handled_at: r.handled_at.map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
+                handled_at: r
+                    .handled_at
+                    .map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
             }
         })
         .collect();
@@ -689,7 +709,9 @@ pub async fn list_announcements(
                     id: a.id,
                     title: a.title,
                     content: a.content,
-                    created_at: a.created_at.map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
+                    created_at: a
+                        .created_at
+                        .map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
                 })
                 .collect::<Vec<_>>(),
         ),
@@ -711,7 +733,9 @@ pub async fn diagnostics(State(state): State<Arc<AppState>>, headers: HeaderMap)
             );
             resp
         }
-        Err((status, reason)) => envelope::err(status, reason, "服务器诊断指标暂不可用，请稍后重试"),
+        Err((status, reason)) => {
+            envelope::err(status, reason, "服务器诊断指标暂不可用，请稍后重试")
+        }
     }
 }
 
