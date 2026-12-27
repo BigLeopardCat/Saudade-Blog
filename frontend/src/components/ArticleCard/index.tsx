@@ -72,7 +72,6 @@ export default function ArticleCard({item, categories = [], avatar = '', name = 
                     ? <img src={resolveApiAssetUrl(item.cover)} alt="" style={coverCropStyle(imageCrop)}/>
                     : <AssetImage pending={<SweepLoading/>} alt={item.noteTitle} src={item.cover} style={coverCropStyle(imageCrop)}/>)}
             </div>
-            <NoteStats item={item}/>
         </div>
         <div className="ArticleContent">
             <div className="ArticleHead">{category && <span className="ArticleCategory">{category}</span>}</div>
@@ -83,7 +82,10 @@ export default function ArticleCard({item, categories = [], avatar = '', name = 
                     }
                 }} target={newTab ? '_blank' : undefined} rel={newTab ? 'noopener noreferrer' : undefined}>{item.noteTitle}</a>}</Heading>
             <div className="descSlot"><p className="ArticleDescription">{item.description}</p></div>
-            <div className="tags">{hasTags && <ResponsiveNoteTags ids={item.noteTags} catalog={tags} refs={item.noteTagRefs}/>}</div>
+            <div className="ArticleMetaRow">
+                <div className="tags">{hasTags && <ResponsiveNoteTags ids={item.noteTags} catalog={tags} refs={item.noteTagRefs}/>}</div>
+                <NoteStats item={item}/>
+            </div>
         </div>
         <div className="ArticleFooter"><NoteByline item={item} siteAvatar={avatar} siteName={name} card/></div>
     </article>

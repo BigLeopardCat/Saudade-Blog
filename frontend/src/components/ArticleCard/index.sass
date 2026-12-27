@@ -1,9 +1,9 @@
 .ArticleCard
   box-sizing: border-box
   display: grid
-  grid-template-columns: minmax(0, min(32%, 128px)) minmax(0, 1fr)
+  grid-template-columns: minmax(0, clamp(156px, 38%, 198px)) minmax(0, 1fr)
   grid-template-rows: minmax(0, 1fr) auto
-  gap: 8px 12px
+  gap: 8px 14px
   width: 100%
   height: 216px
   min-width: 0
@@ -19,10 +19,10 @@
   transition: transform 140ms ease-out, border-color 120ms ease-out
   .ArticleMedia
     min-width: 0
+    height: 100%
     display: flex
     flex-direction: column
-    justify-content: center
-    gap: 8px
+    justify-content: stretch
   .ArticleNumber
     position: absolute
     z-index: 2
@@ -42,9 +42,11 @@
   .ArticleCover
     position: relative
     width: 100%
-    flex-shrink: 0
+    height: 100%
+    min-height: 0
+    flex: 1 1 auto
     overflow: hidden
-    border-radius: 9px
+    border-radius: 11px
     background: color-mix(in srgb, var(--scene-accent, #a64e70) 10%, transparent)
     .asset-image, img
       position: absolute
@@ -99,11 +101,17 @@
     -webkit-box-orient: vertical
     overflow: hidden
     overflow-wrap: anywhere
+  .ArticleMetaRow
+    margin-top: auto
+    min-width: 0
+    display: flex
+    flex-direction: column
+    gap: 6px
   .ArticleStats
     display: flex
     flex-wrap: wrap
     align-items: center
-    gap: 4px 8px
+    gap: 4px 10px
     min-height: 16px
     font-size: 11px
     line-height: 16px
@@ -192,9 +200,10 @@
       transform: none
 
   &[data-card-kind='article']
+    grid-template-columns: minmax(0, clamp(200px, 37%, 264px)) minmax(0, 1fr)
     height: 256px
     padding: 16px
-    gap: 12px 14px
+    gap: 12px 18px
     .ArticleContent
       gap: 6px
     .ArticleHead
@@ -225,3 +234,18 @@
       padding-top: 10px
       font-size: 12px
       line-height: 18px
+    @media (max-width: 640px)
+      grid-template-columns: minmax(0, 1fr)
+      grid-template-rows: auto minmax(0, 1fr) auto
+      height: auto
+      padding: 14px
+      gap: 12px
+      .ArticleMedia
+        height: auto
+      .ArticleCover
+        height: auto
+        aspect-ratio: 16 / 9 !important
+      .ArticleTitle
+        height: auto
+      .descSlot
+        height: auto

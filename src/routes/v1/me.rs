@@ -7,8 +7,9 @@ use axum::{
     Json,
 };
 use sea_orm::{
-    sea_query::Expr, ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter,
-    QueryOrder, QuerySelect, Set, TransactionTrait,
+    sea_query::{extension::postgres::PgExpr, Expr},
+    ActiveModelTrait, ColumnTrait, Condition, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
+    QuerySelect, Set, TransactionTrait,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -28,6 +29,10 @@ use super::{
 pub struct InboxQuery {
     pub kind: Option<String>,
     pub unread_only: Option<bool>,
+    pub important_only: Option<bool>,
+    pub notice_type: Option<String>,
+    pub query: Option<String>,
+    pub page: Option<u64>,
     pub limit: Option<u64>,
 }
 
@@ -42,6 +47,7 @@ pub struct NotificationDto {
     pub content: Option<String>,
     pub link: Option<String>,
     pub is_read: bool,
+    pub is_important: bool,
     pub is_sensitive: bool,
     pub created_at: String,
 }
@@ -59,6 +65,7 @@ fn project_inbox_notification(n: user_notification::Model) -> NotificationDto {
         content,
         link: n.link,
         is_read: n.is_read,
+        is_important: n.is_important,
         is_sensitive: n.is_sensitive,
         created_at: n.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
     }
@@ -74,6 +81,7 @@ pub struct MessageDto {
     pub title: Option<String>,
     pub content: String,
     pub is_read: bool,
+    pub is_important: bool,
     pub is_sensitive: bool,
     pub created_at: String,
 }
@@ -90,6 +98,7 @@ fn project_inbox_message(m: user_message::Model) -> MessageDto {
         title: m.title,
         content,
         is_read: m.is_read,
+        is_important: m.is_important,
         is_sensitive: m.is_sensitive,
         created_at: m.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
     }
@@ -99,10 +108,30 @@ fn project_inbox_message(m: user_message::Model) -> MessageDto {
 pub struct InboxResponse {
     pub unread_notifications: i64,
     pub unread_messages: i64,
+    pub page: u64,
+    pub limit: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notifications_total: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notifications_has_more: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub messages_total: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub messages_has_more: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notifications: Option<Vec<NotificationDto>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub messages: Option<Vec<MessageDto>>,
+}
+
+fn escape_ilike(term: &str) -> String {
+    format!(
+        "%{}%",
+        term.trim()
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_")
+    )
 }
 
 /// `GET /api/v1/me/inbox`
@@ -117,7 +146,21 @@ pub async fn get_inbox(
     };
     let kind = query.kind.as_deref().unwrap_or("overview");
     let unread_only = query.unread_only.unwrap_or(false);
+    let important_only = query.important_only.unwrap_or(false);
+    let page = query.page.unwrap_or(1).clamp(1, 1000);
     let limit = query.limit.unwrap_or(20).clamp(1, 50);
+    let offset = (page - 1) * limit;
+    let notice_type = query
+        .notice_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| matches!(*v, "announcement" | "notice"));
+    let search_pattern = query
+        .query
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.chars().count() <= 120)
+        .map(escape_ilike);
 
     let unread_notifications = match user_notification::Entity::find()
         .filter(user_notification::Column::UserId.eq(actor.id))
@@ -141,52 +184,168 @@ pub async fn get_inbox(
         Err(error) => return envelope::db_err("v1_me_unread_messages", &error),
     };
 
-    let notifications = if matches!(kind, "overview" | "notifications") {
-        let mut q = user_notification::Entity::find()
-            .filter(user_notification::Column::UserId.eq(actor.id))
-            .filter(user_notification::Column::DeletedAt.is_null());
-        if unread_only {
-            q = q.filter(user_notification::Column::IsRead.eq(false));
-        }
-        match q
-            .order_by_desc(user_notification::Column::CreatedAt)
-            .limit(limit)
-            .all(&state.db)
-            .await
-        {
-            Ok(rows) => Some(rows.into_iter().map(project_inbox_notification).collect()),
-            Err(error) => return envelope::db_err("v1_me_notifications", &error),
-        }
-    } else {
-        None
-    };
+    let (notifications, notifications_total, notifications_has_more) =
+        if matches!(kind, "overview" | "notifications") {
+            let mut q = user_notification::Entity::find()
+                .filter(user_notification::Column::UserId.eq(actor.id))
+                .filter(user_notification::Column::DeletedAt.is_null());
+            if unread_only {
+                q = q.filter(user_notification::Column::IsRead.eq(false));
+            }
+            if important_only {
+                q = q.filter(user_notification::Column::IsImportant.eq(true));
+            }
+            if let Some(nt) = notice_type {
+                q = q.filter(user_notification::Column::Kind.eq(nt));
+            }
+            if let Some(ref pat) = search_pattern {
+                q = q.filter(
+                    Condition::any()
+                        .add(Expr::col(user_notification::Column::Title).ilike(pat))
+                        .add(Expr::col(user_notification::Column::Content).ilike(pat)),
+                );
+            }
+            let total = match q.clone().count(&state.db).await {
+                Ok(c) => c as i64,
+                Err(error) => return envelope::db_err("v1_me_notifications_count", &error),
+            };
+            match q
+                .order_by_desc(user_notification::Column::CreatedAt)
+                .order_by_desc(user_notification::Column::Id)
+                .offset(offset)
+                .limit(limit)
+                .all(&state.db)
+                .await
+            {
+                Ok(rows) => {
+                    let has_more = offset.saturating_add(limit) < total as u64;
+                    (
+                        Some(rows.into_iter().map(project_inbox_notification).collect()),
+                        Some(total),
+                        Some(has_more),
+                    )
+                }
+                Err(error) => return envelope::db_err("v1_me_notifications", &error),
+            }
+        } else {
+            (None, None, None)
+        };
 
-    let messages = if matches!(kind, "overview" | "messages") {
+    let (messages, messages_total, messages_has_more) = if matches!(kind, "overview" | "messages") {
         let mut q = user_message::Entity::find()
             .filter(user_message::Column::ToUserId.eq(actor.id))
             .filter(user_message::Column::RecipientDeletedAt.is_null());
         if unread_only {
             q = q.filter(user_message::Column::IsRead.eq(false));
         }
+        if important_only {
+            q = q.filter(user_message::Column::IsImportant.eq(true));
+        }
+        if let Some(ref pat) = search_pattern {
+            q = q.filter(
+                Condition::any()
+                    .add(Expr::col(user_message::Column::Title).ilike(pat))
+                    .add(Expr::col(user_message::Column::Content).ilike(pat)),
+            );
+        }
+        let total = match q.clone().count(&state.db).await {
+            Ok(c) => c as i64,
+            Err(error) => return envelope::db_err("v1_me_messages_count", &error),
+        };
         match q
             .order_by_desc(user_message::Column::CreatedAt)
+            .order_by_desc(user_message::Column::Id)
+            .offset(offset)
             .limit(limit)
             .all(&state.db)
             .await
         {
-            Ok(rows) => Some(rows.into_iter().map(project_inbox_message).collect()),
+            Ok(rows) => {
+                let has_more = offset.saturating_add(limit) < total as u64;
+                (
+                    Some(rows.into_iter().map(project_inbox_message).collect()),
+                    Some(total),
+                    Some(has_more),
+                )
+            }
             Err(error) => return envelope::db_err("v1_me_messages", &error),
         }
     } else {
-        None
+        (None, None, None)
     };
 
     envelope::ok(InboxResponse {
         unread_notifications,
         unread_messages,
+        page,
+        limit,
+        notifications_total,
+        notifications_has_more,
+        messages_total,
+        messages_has_more,
         notifications,
         messages,
     })
+}
+
+/// `GET /api/v1/me/notifications/{id}` (full single-item read; respects `is_sensitive`)
+pub async fn get_notification_detail(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i32>,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    if id <= 0 {
+        return envelope::err(StatusCode::BAD_REQUEST, "invalid_id", "通知编号无效");
+    }
+    match user_notification::Entity::find_by_id(id)
+        .filter(user_notification::Column::UserId.eq(actor.id))
+        .filter(user_notification::Column::DeletedAt.is_null())
+        .one(&state.db)
+        .await
+    {
+        Ok(Some(row)) => envelope::ok(project_inbox_notification(row)),
+        Ok(None) => envelope::err(StatusCode::NOT_FOUND, "not_found", "通知不存在或已删除"),
+        Err(error) => envelope::db_err("v1_me_notification_detail", &error),
+    }
+}
+
+/// `GET /api/v1/me/messages/{id}` (full single-item read; respects `is_sensitive`)
+pub async fn get_message_detail(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i32>,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    if id <= 0 {
+        return envelope::err(StatusCode::BAD_REQUEST, "invalid_id", "信件编号无效");
+    }
+    let visible = Condition::any()
+        .add(
+            Condition::all()
+                .add(user_message::Column::ToUserId.eq(actor.id))
+                .add(user_message::Column::RecipientDeletedAt.is_null()),
+        )
+        .add(
+            Condition::all()
+                .add(user_message::Column::FromUserId.eq(actor.id))
+                .add(user_message::Column::SenderDeletedAt.is_null()),
+        );
+    match user_message::Entity::find_by_id(id)
+        .filter(visible)
+        .one(&state.db)
+        .await
+    {
+        Ok(Some(row)) => envelope::ok(project_inbox_message(row)),
+        Ok(None) => envelope::err(StatusCode::NOT_FOUND, "not_found", "信件不存在或已删除"),
+        Err(error) => envelope::db_err("v1_me_message_detail", &error),
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -438,17 +597,50 @@ pub struct IdsBody {
 }
 
 #[derive(Default, Deserialize, Serialize)]
+pub struct DeleteNotificationsBody {
+    #[serde(default)]
+    pub ids: Vec<i32>,
+    #[serde(default)]
+    pub skip_important: bool,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+pub struct DeleteMessagesBody {
+    #[serde(default)]
+    pub ids: Vec<i32>,
+    #[serde(default)]
+    pub folder: Option<String>,
+    #[serde(default)]
+    pub skip_important: bool,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+pub struct InboxStateBody {
+    #[serde(default)]
+    pub ids: Vec<i32>,
+    #[serde(default)]
+    pub is_read: Option<bool>,
+    #[serde(default)]
+    pub is_important: Option<bool>,
+    #[serde(default)]
+    pub folder: Option<String>,
+}
+
+#[derive(Default, Deserialize, Serialize)]
 pub struct ReadMarkBody {
     #[serde(default)]
     pub ids: Vec<i32>,
     #[serde(default)]
     pub all: Option<bool>,
+    #[serde(default)]
+    pub announcement_id: Option<i32>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 enum ReadScope {
     AllUnread,
     Selected(Vec<i32>),
+    Announcement(i32),
 }
 
 impl ReadScope {
@@ -456,11 +648,21 @@ impl ReadScope {
         match self {
             Self::AllUnread => "all_unread",
             Self::Selected(_) => "selected",
+            Self::Announcement(_) => "announcement",
         }
     }
 }
 
 fn resolve_read_scope(body: &ReadMarkBody) -> Result<ReadScope, (&'static str, &'static str)> {
+    if let Some(ann_id) = body.announcement_id {
+        if ann_id <= 0 {
+            return Err(("invalid_announcement_id", "公告编号必须是正整数"));
+        }
+        if body.all == Some(true) || !body.ids.is_empty() {
+            return Err(("invalid_scope", "不能同时指定公告编号和其他范围"));
+        }
+        return Ok(ReadScope::Announcement(ann_id));
+    }
     if body.all == Some(true) {
         if !body.ids.is_empty() {
             return Err(("invalid_scope", "不能同时指定全部已读和具体编号"));
@@ -480,6 +682,22 @@ fn resolve_read_scope(body: &ReadMarkBody) -> Result<ReadScope, (&'static str, &
     ids.sort_unstable();
     ids.dedup();
     Ok(ReadScope::Selected(ids))
+}
+
+fn validate_batch_ids(ids: &[i32], max_len: usize) -> Result<Vec<i32>, (&'static str, String)> {
+    if ids.is_empty() {
+        return Err(("empty_ids", "请提供要操作的记录编号".to_owned()));
+    }
+    if ids.len() > max_len || ids.iter().any(|id| *id <= 0) {
+        return Err((
+            "invalid_ids",
+            format!("请提供 1 至 {max_len} 个有效正整数编号"),
+        ));
+    }
+    let mut out = ids.to_vec();
+    out.sort_unstable();
+    out.dedup();
+    Ok(out)
 }
 
 #[derive(Serialize)]
@@ -505,6 +723,13 @@ pub async fn mark_notifications_read(
         Err(resp) => return *resp,
     };
     let scope = match resolve_read_scope(&body) {
+        Ok(ReadScope::Announcement(_)) => {
+            return envelope::err(
+                StatusCode::BAD_REQUEST,
+                "invalid_scope",
+                "站内信不支持按公告编号标记",
+            );
+        }
         Ok(s) => s,
         Err((code, msg)) => return envelope::err(StatusCode::BAD_REQUEST, code, msg),
     };
@@ -537,8 +762,14 @@ pub async fn mark_notifications_read(
             .filter(user_notification::Column::DeletedAt.is_null())
             .filter(user_notification::Column::IsRead.eq(false));
         let scope_label = scope.as_str();
-        if let ReadScope::Selected(ids) = scope {
-            update = update.filter(user_notification::Column::Id.is_in(ids));
+        match scope {
+            ReadScope::Selected(ids) => {
+                update = update.filter(user_notification::Column::Id.is_in(ids));
+            }
+            ReadScope::Announcement(ann_id) => {
+                update = update.filter(user_notification::Column::AnnouncementId.eq(ann_id));
+            }
+            ReadScope::AllUnread => {}
         }
         let res = update
             .exec(&txn)
@@ -577,6 +808,13 @@ pub async fn mark_messages_read(
         Err(resp) => return *resp,
     };
     let scope = match resolve_read_scope(&body) {
+        Ok(ReadScope::Announcement(_)) => {
+            return envelope::err(
+                StatusCode::BAD_REQUEST,
+                "invalid_scope",
+                "站内信不支持按公告编号标记",
+            );
+        }
         Ok(s) => s,
         Err((code, msg)) => return envelope::err(StatusCode::BAD_REQUEST, code, msg),
     };
@@ -638,7 +876,197 @@ pub async fn mark_messages_read(
 #[derive(Serialize)]
 pub struct InboxDeleteResult {
     pub affected: u64,
+    pub skipped_important: u64,
     pub unread: crate::routes::profile::UnreadDto,
+}
+
+/// `POST /api/v1/me/notifications/state` (Tier 1: batch mark read/unread/important)
+pub async fn update_notifications_state(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<InboxStateBody>,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    if body.is_read.is_none() && body.is_important.is_none() {
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "empty_mutation",
+            "请至少指定 is_read 或 is_important 之一",
+        );
+    }
+    let ids = match validate_batch_ids(&body.ids, 200) {
+        Ok(v) => v,
+        Err((code, msg)) => return envelope::err(StatusCode::BAD_REQUEST, code, msg),
+    };
+    let key = match parse_key(&headers) {
+        Ok(k) => k,
+        Err(resp) => return *resp,
+    };
+    let ctx = key.map(|k| IdempotencyContext {
+        actor_id: actor.id,
+        method: "POST",
+        path: "/api/v1/me/notifications/state".to_owned(),
+        key: k,
+        request_hash: hash_payload(&body),
+    });
+
+    let state_op = Arc::clone(&state);
+    let is_read = body.is_read;
+    let is_important = body.is_important;
+    run_idempotent(&state.db, ctx, || async move {
+        let txn = state_op
+            .db
+            .begin()
+            .await
+            .map_err(|e| envelope::db_err("v1_me_notifications_state_tx", &e))?;
+        let mut update = user_notification::Entity::update_many()
+            .filter(user_notification::Column::UserId.eq(actor.id))
+            .filter(user_notification::Column::DeletedAt.is_null())
+            .filter(user_notification::Column::Id.is_in(ids));
+        if let Some(read) = is_read {
+            update = update.col_expr(user_notification::Column::IsRead, Expr::value(read));
+            update = update.col_expr(
+                user_notification::Column::ReadAt,
+                Expr::value(if read { Some(now_local()) } else { None }),
+            );
+        }
+        if let Some(imp) = is_important {
+            update = update.col_expr(user_notification::Column::IsImportant, Expr::value(imp));
+        }
+        let res = update
+            .exec(&txn)
+            .await
+            .map_err(|e| envelope::db_err("v1_me_notifications_state", &e))?;
+        let unread_count = user_notification::Entity::find()
+            .filter(user_notification::Column::UserId.eq(actor.id))
+            .filter(user_notification::Column::DeletedAt.is_null())
+            .filter(user_notification::Column::IsRead.eq(false))
+            .count(&txn)
+            .await
+            .map_err(|e| envelope::db_err("v1_me_notifications_state_unread", &e))?;
+        txn.commit()
+            .await
+            .map_err(|e| envelope::db_err("v1_me_notifications_state_commit", &e))?;
+        Ok((
+            StatusCode::OK,
+            ReadMarkResult {
+                affected: res.rows_affected,
+                unread_count,
+                scope: "selected",
+            },
+        ))
+    })
+    .await
+}
+
+/// `POST /api/v1/me/messages/state` (Tier 1: batch mark read/unread/important)
+pub async fn update_messages_state(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<InboxStateBody>,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    if body.is_read.is_none() && body.is_important.is_none() {
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "empty_mutation",
+            "请至少指定 is_read 或 is_important 之一",
+        );
+    }
+    let folder = match body.folder.as_deref().unwrap_or("inbox") {
+        "inbox" => "inbox",
+        "outbox" => "outbox",
+        _ => {
+            return envelope::err(
+                StatusCode::BAD_REQUEST,
+                "invalid_folder",
+                "信箱目录仅支持 inbox 或 outbox",
+            );
+        }
+    };
+    if folder == "outbox" && body.is_read.is_some() {
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "invalid_folder_mutation",
+            "发件箱信件不支持修改已读状态",
+        );
+    }
+    let ids = match validate_batch_ids(&body.ids, 200) {
+        Ok(v) => v,
+        Err((code, msg)) => return envelope::err(StatusCode::BAD_REQUEST, code, msg),
+    };
+    let key = match parse_key(&headers) {
+        Ok(k) => k,
+        Err(resp) => return *resp,
+    };
+    let ctx = key.map(|k| IdempotencyContext {
+        actor_id: actor.id,
+        method: "POST",
+        path: "/api/v1/me/messages/state".to_owned(),
+        key: k,
+        request_hash: hash_payload(&body),
+    });
+
+    let state_op = Arc::clone(&state);
+    let is_read = body.is_read;
+    let is_important = body.is_important;
+    run_idempotent(&state.db, ctx, || async move {
+        let txn = state_op
+            .db
+            .begin()
+            .await
+            .map_err(|e| envelope::db_err("v1_me_messages_state_tx", &e))?;
+        let mut update =
+            user_message::Entity::update_many().filter(user_message::Column::Id.is_in(ids));
+        if folder == "outbox" {
+            update = update
+                .filter(user_message::Column::FromUserId.eq(actor.id))
+                .filter(user_message::Column::SenderDeletedAt.is_null());
+        } else {
+            update = update
+                .filter(user_message::Column::ToUserId.eq(actor.id))
+                .filter(user_message::Column::RecipientDeletedAt.is_null());
+        }
+        if let Some(read) = is_read {
+            update = update.col_expr(user_message::Column::IsRead, Expr::value(read));
+            update = update.col_expr(
+                user_message::Column::ReadAt,
+                Expr::value(if read { Some(now_local()) } else { None }),
+            );
+        }
+        if let Some(imp) = is_important {
+            update = update.col_expr(user_message::Column::IsImportant, Expr::value(imp));
+        }
+        let res = update
+            .exec(&txn)
+            .await
+            .map_err(|e| envelope::db_err("v1_me_messages_state", &e))?;
+        let unread_count = user_message::Entity::find()
+            .filter(user_message::Column::ToUserId.eq(actor.id))
+            .filter(user_message::Column::RecipientDeletedAt.is_null())
+            .filter(user_message::Column::IsRead.eq(false))
+            .count(&txn)
+            .await
+            .map_err(|e| envelope::db_err("v1_me_messages_state_unread", &e))?;
+        txn.commit()
+            .await
+            .map_err(|e| envelope::db_err("v1_me_messages_state_commit", &e))?;
+        Ok((
+            StatusCode::OK,
+            ReadMarkResult {
+                affected: res.rows_affected,
+                unread_count,
+                scope: "selected",
+            },
+        ))
+    })
+    .await
 }
 
 /// `GET /api/v1/me/notifications/summary`
@@ -660,19 +1088,16 @@ pub async fn get_unread_summary(
 pub async fn delete_notifications(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    Json(body): Json<IdsBody>,
+    Json(body): Json<DeleteNotificationsBody>,
 ) -> Response {
     let actor = match require_user(&state.db, &headers).await {
         Ok(a) => a,
         Err(resp) => return *resp,
     };
-    if body.ids.is_empty() {
-        return envelope::err(
-            StatusCode::BAD_REQUEST,
-            "empty_ids",
-            "请提供要删除的通知编号",
-        );
-    }
+    let ids = match validate_batch_ids(&body.ids, 50) {
+        Ok(v) => v,
+        Err((code, msg)) => return envelope::err(StatusCode::BAD_REQUEST, code, msg),
+    };
     let key = match parse_key(&headers) {
         Ok(k) => k,
         Err(resp) => return *resp,
@@ -686,16 +1111,33 @@ pub async fn delete_notifications(
     });
 
     let state_op = Arc::clone(&state);
+    let skip_important = body.skip_important;
     run_idempotent(&state.db, ctx, || async move {
         let db = &state_op.db;
-        let res = user_notification::Entity::update_many()
+        let skipped_important = if skip_important {
+            user_notification::Entity::find()
+                .filter(user_notification::Column::UserId.eq(actor.id))
+                .filter(user_notification::Column::DeletedAt.is_null())
+                .filter(user_notification::Column::Id.is_in(ids.clone()))
+                .filter(user_notification::Column::IsImportant.eq(true))
+                .count(db)
+                .await
+                .map_err(|e| envelope::db_err("v1_me_notifications_delete_imp", &e))?
+        } else {
+            0
+        };
+        let mut update = user_notification::Entity::update_many()
             .col_expr(
                 user_notification::Column::DeletedAt,
                 Expr::value(Some(now_local())),
             )
             .filter(user_notification::Column::UserId.eq(actor.id))
             .filter(user_notification::Column::DeletedAt.is_null())
-            .filter(user_notification::Column::Id.is_in(body.ids))
+            .filter(user_notification::Column::Id.is_in(ids));
+        if skip_important {
+            update = update.filter(user_notification::Column::IsImportant.eq(false));
+        }
+        let res = update
             .exec(db)
             .await
             .map_err(|e| envelope::db_err("v1_me_notifications_delete", &e))?;
@@ -706,6 +1148,106 @@ pub async fn delete_notifications(
             StatusCode::OK,
             InboxDeleteResult {
                 affected: res.rows_affected,
+                skipped_important,
+                unread,
+            },
+        ))
+    })
+    .await
+}
+
+/// `DELETE /api/v1/me/messages` (Tier 2: batch soft-delete caller's own inbox/outbox copies)
+pub async fn delete_messages(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<DeleteMessagesBody>,
+) -> Response {
+    let actor = match require_user(&state.db, &headers).await {
+        Ok(a) => a,
+        Err(resp) => return *resp,
+    };
+    let ids = match validate_batch_ids(&body.ids, 50) {
+        Ok(v) => v,
+        Err((code, msg)) => return envelope::err(StatusCode::BAD_REQUEST, code, msg),
+    };
+    let folder = match body.folder.as_deref().unwrap_or("inbox") {
+        "inbox" => "inbox",
+        "outbox" => "outbox",
+        _ => {
+            return envelope::err(
+                StatusCode::BAD_REQUEST,
+                "invalid_folder",
+                "信箱目录仅支持 inbox 或 outbox",
+            );
+        }
+    };
+    let key = match parse_key(&headers) {
+        Ok(k) => k,
+        Err(resp) => return *resp,
+    };
+    let ctx = key.map(|k| IdempotencyContext {
+        actor_id: actor.id,
+        method: "DELETE",
+        path: "/api/v1/me/messages".to_owned(),
+        key: k,
+        request_hash: hash_payload(&body),
+    });
+
+    let state_op = Arc::clone(&state);
+    let skip_important = body.skip_important;
+    run_idempotent(&state.db, ctx, || async move {
+        let db = &state_op.db;
+        let skipped_important = if skip_important {
+            let mut q = user_message::Entity::find()
+                .filter(user_message::Column::Id.is_in(ids.clone()))
+                .filter(user_message::Column::IsImportant.eq(true));
+            q = if folder == "outbox" {
+                q.filter(user_message::Column::FromUserId.eq(actor.id))
+                    .filter(user_message::Column::SenderDeletedAt.is_null())
+            } else {
+                q.filter(user_message::Column::ToUserId.eq(actor.id))
+                    .filter(user_message::Column::RecipientDeletedAt.is_null())
+            };
+            q.count(db)
+                .await
+                .map_err(|e| envelope::db_err("v1_me_messages_delete_imp", &e))?
+        } else {
+            0
+        };
+        let mut update = if folder == "outbox" {
+            user_message::Entity::update_many()
+                .col_expr(
+                    user_message::Column::SenderDeletedAt,
+                    Expr::value(Some(now_local())),
+                )
+                .filter(user_message::Column::FromUserId.eq(actor.id))
+                .filter(user_message::Column::SenderDeletedAt.is_null())
+                .filter(user_message::Column::Id.is_in(ids))
+        } else {
+            user_message::Entity::update_many()
+                .col_expr(
+                    user_message::Column::RecipientDeletedAt,
+                    Expr::value(Some(now_local())),
+                )
+                .filter(user_message::Column::ToUserId.eq(actor.id))
+                .filter(user_message::Column::RecipientDeletedAt.is_null())
+                .filter(user_message::Column::Id.is_in(ids))
+        };
+        if skip_important {
+            update = update.filter(user_message::Column::IsImportant.eq(false));
+        }
+        let res = update
+            .exec(db)
+            .await
+            .map_err(|e| envelope::db_err("v1_me_messages_delete", &e))?;
+        let unread = crate::routes::profile::unread_counts(db, actor.id)
+            .await
+            .map_err(|e| envelope::db_err("v1_me_messages_delete_unread", &e))?;
+        Ok((
+            StatusCode::OK,
+            InboxDeleteResult {
+                affected: res.rows_affected,
+                skipped_important,
                 unread,
             },
         ))
@@ -791,6 +1333,7 @@ pub async fn delete_message(
             StatusCode::OK,
             InboxDeleteResult {
                 affected: res.rows_affected,
+                skipped_important: 0,
                 unread,
             },
         ))
@@ -1216,6 +1759,7 @@ mod tests {
             title: Some("重要接入凭证".to_owned()),
             content: "secret-credential-value".to_owned(),
             is_read: false,
+            is_important: false,
             is_sensitive,
             read_at: None,
             sender_deleted_at: None,
@@ -1254,6 +1798,7 @@ mod tests {
             content: Some("secret-notification-token".to_owned()),
             link: None,
             is_read: false,
+            is_important: false,
             is_sensitive: true,
             read_at: None,
             deleted_at: None,
@@ -1274,7 +1819,8 @@ mod tests {
         assert_eq!(
             resolve_read_scope(&ReadMarkBody {
                 ids: vec![],
-                all: None
+                all: None,
+                announcement_id: None,
             }),
             Ok(ReadScope::AllUnread)
         );
@@ -1282,7 +1828,8 @@ mod tests {
         assert_eq!(
             resolve_read_scope(&ReadMarkBody {
                 ids: vec![],
-                all: Some(true)
+                all: Some(true),
+                announcement_id: None,
             }),
             Ok(ReadScope::AllUnread)
         );
@@ -1290,7 +1837,8 @@ mod tests {
         assert_eq!(
             resolve_read_scope(&ReadMarkBody {
                 ids: vec![1],
-                all: Some(true)
+                all: Some(true),
+                announcement_id: None,
             })
             .unwrap_err()
             .0,
@@ -1300,7 +1848,8 @@ mod tests {
         assert_eq!(
             resolve_read_scope(&ReadMarkBody {
                 ids: vec![],
-                all: Some(false)
+                all: Some(false),
+                announcement_id: None,
             })
             .unwrap_err()
             .0,
@@ -1310,15 +1859,26 @@ mod tests {
         assert_eq!(
             resolve_read_scope(&ReadMarkBody {
                 ids: vec![5, 2, 5],
-                all: Some(false)
+                all: Some(false),
+                announcement_id: None,
             }),
             Ok(ReadScope::Selected(vec![2, 5]))
+        );
+        // Announcement id marks the matching announcement notification.
+        assert_eq!(
+            resolve_read_scope(&ReadMarkBody {
+                ids: vec![],
+                all: None,
+                announcement_id: Some(12),
+            }),
+            Ok(ReadScope::Announcement(12))
         );
         // Non-positive id rejected.
         assert_eq!(
             resolve_read_scope(&ReadMarkBody {
                 ids: vec![0, 2],
-                all: None
+                all: None,
+                announcement_id: None,
             })
             .unwrap_err()
             .0,

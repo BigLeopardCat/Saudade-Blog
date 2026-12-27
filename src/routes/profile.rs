@@ -517,6 +517,8 @@ pub struct NotificationDto {
     pub link: Option<String>,
     #[serde(rename = "isRead")]
     pub is_read: bool,
+    #[serde(rename = "isImportant")]
+    pub is_important: bool,
     #[serde(rename = "isSensitive")]
     pub is_sensitive: bool,
     #[serde(rename = "createdAt")]
@@ -594,6 +596,8 @@ pub struct MessageDto {
     pub content: String,
     #[serde(rename = "isRead")]
     pub is_read: bool,
+    #[serde(rename = "isImportant")]
+    pub is_important: bool,
     #[serde(rename = "isSensitive")]
     pub is_sensitive: bool,
     #[serde(rename = "createdAt")]
@@ -671,6 +675,7 @@ fn to_message_dto(m: user_message::Model, uid: i32, peers: &HashMap<i32, PeerInf
         title: m.title,
         content: m.content,
         is_read: m.is_read,
+        is_important: m.is_important,
         is_sensitive: m.is_sensitive,
         created_at: m.created_at.format("%Y-%m-%d %H:%M:%S").to_string(),
     }

@@ -57,6 +57,20 @@ body {
     z-index: 100;
 }
 
+/* 桌面端侧栏展开态压过左下角看板娘 (#waifu z-index: 1000)，防止鼠标滑到下半截时误触发 onMouseLeave 收起。 */
+.shell:not(.close),
+.shell.hover-expanded {
+    z-index: calc(var(--z-agent, 1000) + 10);
+}
+
+/* 后台桌面端让看板娘避开 88px 图标栏，避免折叠态底部图标被透明画布遮挡。 */
+@media only screen and (min-width: 1025px) {
+    body.dash-skin #waifu,
+    body.dash-skin #waifu-toggle {
+        left: 96px;
+    }
+}
+
 .shell.hover-expanded {
     box-shadow: 1px 0 0 var(--washi-line-2, rgba(198, 152, 192, 0.28)),
                 10px 0 32px -12px rgba(90, 60, 120, 0.34);

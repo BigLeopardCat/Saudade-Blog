@@ -6,6 +6,9 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {Modal} from 'antd'
 import {Z} from '../../../zIndex'
 import AnnouncementCard, {announcementTime} from '../../../components/AnnouncementCard'
+import getToken from '../../../apis/getToken.tsx'
+import {readNotifications, ok as profileOk} from '../../../apis/ProfileMethods.tsx'
+import {notifyUnreadChanged} from '../../../components/UserCenter/unread.ts'
 import StickerText from '../../../components/StickerText'
 import type {AnnouncementItem} from '../../../apis/AnnouncementMethods'
 import {useIsDarkMode} from '../../../theme'
@@ -193,7 +196,7 @@ export default function FeaturedArticles({items, announcements = EMPTY, categori
                 })}
             </div>
         </div>}
-        <Modal open={opened !== null} onCancel={() => setOpened(null)}
+        <Modal open={opened !== null} onCancel={() => setOpened(null)} closable={false} maskClosable={false}
             title={<span className="pinnedAnnouncementTitle">{opened?.title}</span>} footer={null} width={640}
             centered zIndex={Z.modal}
             styles={{content: {padding: 0}, header: {padding: '26px 48px 12px', marginBottom: 0}, body: {padding: 0}}}
@@ -201,6 +204,24 @@ export default function FeaturedArticles({items, announcements = EMPTY, categori
             {opened && <div className="pinnedAnnouncementBody" role="region" tabIndex={0} aria-label={tr("公告内容")}>
                 <time className="pinnedAnnouncementTime">{announcementTime(opened.createdAt)}</time>
                 <div className="pinnedAnnouncementText"><StickerText text={opened.content}/></div>
+                <div className="washiActions" style={{marginTop: 18}}>
+                    <button
+                        type="button"
+                        className="washiOk"
+                        style={{minWidth: 148, height: 40, padding: '0 26px', fontSize: 15}}
+                        onClick={() => {
+                            const current = opened
+                            setOpened(null)
+                            if (current && getToken()) {
+                                void readNotifications({announcementId: current.id}).then(res => {
+                                    if (profileOk(res)) notifyUnreadChanged()
+                                }).catch(() => {})
+                            }
+                        }}
+                    >
+                        {tr("我知道了")}
+                    </button>
+                </div>
             </div>}
         </Modal>
     </section>

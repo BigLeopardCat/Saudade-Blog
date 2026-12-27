@@ -10,9 +10,10 @@ import { notifyUnreadChanged } from './unread'
 type Item = { kind: 'notification'; id: number }
     | { kind: 'message'; id: number; folder: 'inbox' | 'outbox' }
 
-export default function DeleteInboxItem({ item, onRemoved }: {
+export default function DeleteInboxItem({ item, onRemoved, iconOnly = false }: {
     item: Item
     onRemoved: (counts: UnreadSummary) => void
+    iconOnly?: boolean
 }) {
     useLocale();
     const [busy, setBusy] = useState(false)
@@ -45,8 +46,17 @@ export default function DeleteInboxItem({ item, onRemoved }: {
             okText={tr("删除")} cancelText={tr("取消")} okButtonProps={{ danger: true }}
             onConfirm={remove} zIndex={Z.modal + 10}
             getPopupContainer={trigger => trigger.parentElement ?? document.body}>
-            <Button type="text" danger size="small" loading={busy} icon={<DeleteOutlined />}>
-                {tr("删除")}</Button>
+            <Button
+                type="text"
+                danger
+                size="small"
+                loading={busy}
+                aria-label={tr("删除")}
+                title={tr("删除")}
+                icon={<DeleteOutlined />}
+            >
+                {iconOnly ? null : tr("删除")}
+            </Button>
         </Popconfirm>
     </span>
 }

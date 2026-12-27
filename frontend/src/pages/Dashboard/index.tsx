@@ -146,14 +146,30 @@ const Dashboard = () => {
         }
     };
 
+    const leaveTimerRef = useRef<number | null>(null);
+
+    const clearLeaveTimer = () => {
+        if (leaveTimerRef.current !== null) {
+            window.clearTimeout(leaveTimerRef.current);
+            leaveTimerRef.current = null;
+        }
+    };
+
+    useEffect(() => clearLeaveTimer, []);
+
     const handleSidebarEnter = () => {
+        clearLeaveTimer();
         if (typeof window !== 'undefined' && window.matchMedia('(min-width: 1025px) and (hover: hover)').matches) {
             setHovered(true);
         }
     };
 
     const handleSidebarLeave = () => {
-        setHovered(false);
+        clearLeaveTimer();
+        leaveTimerRef.current = window.setTimeout(() => {
+            leaveTimerRef.current = null;
+            setHovered(false);
+        }, 220);
     };
 
     /* 点搜索框直接展开并聚焦输入框。 */

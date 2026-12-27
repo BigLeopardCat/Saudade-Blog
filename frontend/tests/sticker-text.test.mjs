@@ -142,18 +142,18 @@ console.log('\n── 接线 ──');
     ok(/--sticker-size: 5rem/.test(css) && /height: var\(--sticker-size\)/.test(css) && !/height/.test(comp),
         '尺寸由 index.css 共享变量统一提供（组件只管结构）');
 
-    // 整行可点 + 两颗按钮必须拦住冒泡（不拦就是"点一下既标已读又展开详情"）
-    ok(/className="ucNoticeRow"/.test(uc) && /onClick=\{\(\) => setNoticeOpenId\(n\.id\)\}/.test(uc),
-        '通知整行可点 ⇒ 展开详情');
+    // 整行可点展开详情并自动标已读 + 行尾更多菜单必须拦住冒泡
+    ok(/className=\{`ucNoticeRow/.test(uc) && /onClick=\{\(\) => openNoticeDetail\(n\)\}/.test(uc),
+        '通知整行可点 ⇒ 展开详情并自动标已读');
     ok((uc.match(/e\.stopPropagation\(\)/g) || []).length >= 2,
-        '行内两颗按钮（去看看 / 标记已读）都 stopPropagation',
+        '行内操作菜单都 stopPropagation',
         { n: (uc.match(/e\.stopPropagation\(\)/g) || []).length });
-    ok(/ucNoticeDetailFoot/.test(uc) && /标记为已读/.test(uc),
-        '详情底部有「标记为已读」（主人点名的按钮）');
+    ok(/ucDetailBar/.test(uc) && /ucDetailActions/.test(uc),
+        '详情顶部工具栏包含返回与次要操作区（重要/未读/删除）');
 
     const sass = readFileSync(path.join(root, 'src/components/UserCenter/index.sass'), 'utf8');
-    const foot = sass.slice(sass.indexOf('.ucNoticeDetailFoot'), sass.indexOf('.ucCompose'));
-    ok(/justify-content: center/.test(foot), '页脚**居中**（主人指定：居中，不是两端对齐）', { foot });
+    ok(/position: sticky/.test(sass.slice(sass.indexOf('.ucDetailBar'), sass.indexOf('.ucDetailLinkFoot'))),
+        '详情顶部工具栏吸顶展示');
     ok(/min-height: 100%/.test(sass.slice(sass.indexOf('.ucNoticeDetail'), sass.indexOf('.ucNoticeDetailBar'))),
         '详情 min-height:100% ⇒ 真的占满窗格（不给它，一条两行的通知会缩成两行）');
 }

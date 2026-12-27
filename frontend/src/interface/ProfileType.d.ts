@@ -28,6 +28,7 @@ export interface NotificationItem {
     /** 详情链接，公告类为空 */
     link?: string | null;
     isRead: boolean;
+    isImportant?: boolean;
     isSensitive?: boolean;
     createdAt: string;
 }
@@ -101,6 +102,7 @@ export interface MessageItem {
     title?: string | null;
     content: string;
     isRead: boolean;
+    isImportant?: boolean;
     isSensitive?: boolean;
     createdAt: string;
 }

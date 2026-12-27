@@ -186,14 +186,51 @@ function mapReadMarkResult(raw: V1ReadMarkResult | undefined, fallbackAll: boole
     };
 }
 
-/** 标记已读：传具体 ids 或 all=true；不能混用两种范围，走 `/api/v1/me/notifications/read`。 */
-function readNotifications(payload: { ids?: number[]; all?: boolean }) {
+/** 标记已读：传具体 ids、all=true 或 announcementId，走 `/api/v1/me/notifications/read`。 */
+function readNotifications(payload: { ids?: number[]; all?: boolean; announcementId?: number }) {
     const all = payload.all ?? false;
     return v1Request<V1ReadMarkResult, ReadMarkReceipt>({
         url: "/api/v1/me/notifications/read",
         method: "POST",
-        data: { ids: payload.ids ?? [], all },
+        data: {
+            ids: payload.ids ?? [],
+            ...(payload.announcementId != null ? { announcement_id: payload.announcementId } : { all }),
+        },
         map: (raw) => mapReadMarkResult(raw, all),
+    });
+}
+
+/** 批量更新通知状态（已读/未读/重要），走 `/api/v1/me/notifications/state`。 */
+function updateNotificationsState(payload: { ids: number[]; isRead?: boolean; isImportant?: boolean }) {
+    return v1Request<V1ReadMarkResult, ReadMarkReceipt>({
+        url: "/api/v1/me/notifications/state",
+        method: "POST",
+        data: {
+            ids: payload.ids,
+            ...(payload.isRead !== undefined ? { is_read: payload.isRead } : {}),
+            ...(payload.isImportant !== undefined ? { is_important: payload.isImportant } : {}),
+        },
+        map: (raw) => mapReadMarkResult(raw, false),
+    });
+}
+
+/** 批量更新站内信状态（已读/未读/重要），走 `/api/v1/me/messages/state`。 */
+function updateMessagesState(payload: {
+    ids: number[];
+    isRead?: boolean;
+    isImportant?: boolean;
+    folder?: 'inbox' | 'outbox';
+}) {
+    return v1Request<V1ReadMarkResult, ReadMarkReceipt>({
+        url: "/api/v1/me/messages/state",
+        method: "POST",
+        data: {
+            ids: payload.ids,
+            ...(payload.isRead !== undefined ? { is_read: payload.isRead } : {}),
+            ...(payload.isImportant !== undefined ? { is_important: payload.isImportant } : {}),
+            ...(payload.folder ? { folder: payload.folder } : {}),
+        },
+        map: (raw) => mapReadMarkResult(raw, false),
     });
 }
 
@@ -371,6 +408,8 @@ export {
     deleteNotification,
     deleteMessage,
     readNotifications,
+    updateNotificationsState,
+    updateMessagesState,
     getMailbox,
     sendMessage,
     readMessages,

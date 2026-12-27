@@ -8,7 +8,7 @@ import { getRoleFromToken, getTokenClaims, isAdminToken } from '../../utils/auth
 import { resolveApiAssetUrl } from '../../utils/runtimeApi'
 import { useIsDarkMode } from '../../theme'
 
-import {changePassword, deleteDraft, errMsg, getDrafts, getMailbox, getMyQuota, getMyTalks, getNotifications, getProfile, ok, readMessages, readNotifications, removeFavorite, saveDraft, sendMessage, updateNickname, uploadAvatar} from "../../apis/ProfileMethods.tsx";
+import {changePassword, deleteDraft, deleteMessage, deleteNotification, errMsg, getDrafts, getMailbox, getMyQuota, getMyTalks, getNotifications, getProfile, ok, readMessages, readNotifications, removeFavorite, saveDraft, sendMessage, updateMessagesState, updateNickname, updateNotificationsState, uploadAvatar} from "../../apis/ProfileMethods.tsx";
 import type {Mailbox, MessageDraft, MyTalk, NotificationItem, ProfileInfo, QuotaInfo} from "../../interface/ProfileType";
 
 import { DEFAULT_AVATAR_URL } from './identity'
@@ -45,9 +45,11 @@ export function useUserCenterModel({open,onClose}: {open:boolean; onClose:()=>vo
     const [talks, setTalks] = useState<MyTalk[] | null>(null)
     const [notices, setNotices] = useState<NotificationItem[] | null>(null)
     const [noticeUnread, setNoticeUnread] = useState(0)
+    const [noticeFilter, setNoticeFilter] = useState<'all' | 'unread' | 'important'>('all')
     /** 点开的那条通知（null = 在列表态）。**存 id 不存整条**——见 `openedNotice`。 */
     const [noticeOpenId, setNoticeOpenId] = useState<number | null>(null)
     const [mailbox, setMailbox] = useState<Mailbox | null>(null)
+    const [mailFilter, setMailFilter] = useState<'all' | 'unread' | 'important'>('all')
     const [quota, setQuota] = useState<QuotaInfo | null>(null)
     /** 申请弹窗（受控）。理由可空——后端把空串落 NULL，不编一句占位话。 */
     const [applyOpen, setApplyOpen] = useState(false)
@@ -115,6 +117,9 @@ export function useUserCenterModel({open,onClose}: {open:boolean; onClose:()=>vo
         // 清除草稿编号，避免下次打开时以空表单覆盖已保存草稿。
         setEditingDraftId(null)
         setOpened(null)
+        setNoticeOpenId(null)
+        setNoticeFilter('all')
+        setMailFilter('all')
         setMailTab('in')
         setCropFile(null)
         setCropOpen(false)
@@ -339,15 +344,17 @@ export function useUserCenterModel({open,onClose}: {open:boolean; onClose:()=>vo
 
     // 通知
 
-    const removeNoticeButton = (id: number) => <DeleteInboxItem item={{ kind: 'notification', id }}
+    const removeNoticeButton = (id: number, iconOnly = false) => <DeleteInboxItem item={{ kind: 'notification', id }}
+        iconOnly={iconOnly}
         onRemoved={counts => {
             setNotices(list => (list || []).filter(item => item.id !== id))
             setNoticeUnread(counts.notifications)
             setNoticeOpenId(current => current === id ? null : current)
         }} />
 
-    const removeMailButton = (id: number, outgoing: boolean) => <DeleteInboxItem
+    const removeMailButton = (id: number, outgoing: boolean, iconOnly = false) => <DeleteInboxItem
         item={{ kind: 'message', id, folder: outgoing ? 'outbox' : 'inbox' }}
+        iconOnly={iconOnly}
         onRemoved={counts => {
             setMailbox(current => current ? { ...current, unread: counts.messages,
                 [outgoing ? 'outbox' : 'inbox']: current[outgoing ? 'outbox' : 'inbox']
@@ -355,6 +362,47 @@ export function useUserCenterModel({open,onClose}: {open:boolean; onClose:()=>vo
             setOpened(current => current?.msg.id === id && current.outgoing === outgoing
                 ? null : current)
         }} />
+
+    const deleteNoticeById = async (id: number) => {
+        try {
+            const res = await deleteNotification(id)
+            if (!ok(res)) {
+                message.error(errMsg(res, '删除失败，请稍后再试'))
+                return
+            }
+            const counts = res.data.data
+            setNotices(list => (list || []).filter(item => item.id !== id))
+            setNoticeUnread(counts.notifications)
+            setNoticeOpenId(current => current === id ? null : current)
+            notifyUnreadChanged()
+            message.success(tr("已从你的列表删除"))
+        } catch {
+            message.error(tr("删除失败，请稍后再试"))
+        }
+    }
+
+    const deleteMailById = async (id: number, outgoing: boolean) => {
+        try {
+            const res = await deleteMessage(id, outgoing ? 'outbox' : 'inbox')
+            if (!ok(res)) {
+                message.error(errMsg(res, '删除失败，请稍后再试'))
+                return
+            }
+            const counts = res.data.data
+            setMailbox(current => current ? {
+                ...current,
+                unread: counts.messages,
+                [outgoing ? 'outbox' : 'inbox']: current[outgoing ? 'outbox' : 'inbox']
+                    .filter(item => item.id !== id),
+            } : current)
+            setOpened(current => current?.msg.id === id && current.outgoing === outgoing
+                ? null : current)
+            notifyUnreadChanged()
+            message.success(tr("已从你的列表删除"))
+        } catch {
+            message.error(tr("删除失败，请稍后再试"))
+        }
+    }
 
     const markNoticesRead = async (ids?: number[]) => {
         try {
@@ -369,6 +417,93 @@ export function useUserCenterModel({open,onClose}: {open:boolean; onClose:()=>vo
             } else {
                 message.error(errMsg(res))
             }
+        } catch {
+            message.error(tr("网络异常，请稍后再试"))
+        }
+    }
+
+    const openNoticeDetail = (n: NotificationItem) => {
+        setNoticeOpenId(n.id)
+        if (!n.isRead) {
+            void markNoticesRead([n.id])
+        }
+    }
+
+    const setNoticeState = async (
+        n: NotificationItem,
+        patch: { isRead?: boolean; isImportant?: boolean },
+        returnToList = false,
+    ) => {
+        try {
+            const res = await updateNotificationsState({ ids: [n.id], ...patch })
+            if (!ok(res)) {
+                message.error(errMsg(res))
+                return
+            }
+            setNoticeUnread(res.data.data?.unreadCount ?? noticeUnread)
+            setNotices((list) =>
+                (list || []).map((item) =>
+                    item.id === n.id
+                        ? {
+                              ...item,
+                              ...(patch.isRead !== undefined ? { isRead: patch.isRead } : {}),
+                              ...(patch.isImportant !== undefined ? { isImportant: patch.isImportant } : {}),
+                          }
+                        : item,
+                ),
+            )
+            if (patch.isRead !== undefined) notifyUnreadChanged()
+            if (returnToList) setNoticeOpenId(null)
+            if (patch.isRead === false) message.success(tr("已标为未读"))
+            else if (patch.isImportant === true) message.success(tr("已标为重要"))
+            else if (patch.isImportant === false) message.success(tr("已取消重要标记"))
+        } catch {
+            message.error(tr("网络异常，请稍后再试"))
+        }
+    }
+
+    const setMailState = async (
+        m: MessageItem,
+        outgoing: boolean,
+        patch: { isRead?: boolean; isImportant?: boolean },
+        returnToList = false,
+    ) => {
+        try {
+            const res = await updateMessagesState({
+                ids: [m.id],
+                folder: outgoing ? 'outbox' : 'inbox',
+                ...patch,
+            })
+            if (!ok(res)) {
+                message.error(errMsg(res))
+                return
+            }
+            const nextUnread = res.data.data?.unreadCount
+            const applyPatch = (item: MessageItem) =>
+                item.id === m.id
+                    ? {
+                          ...item,
+                          ...(patch.isRead !== undefined ? { isRead: patch.isRead } : {}),
+                          ...(patch.isImportant !== undefined ? { isImportant: patch.isImportant } : {}),
+                      }
+                    : item
+            setMailbox((current) =>
+                current
+                    ? {
+                          ...current,
+                          unread: nextUnread ?? current.unread,
+                          [outgoing ? 'outbox' : 'inbox']: current[outgoing ? 'outbox' : 'inbox'].map(applyPatch),
+                      }
+                    : current,
+            )
+            setOpened((current) => {
+                if (!current || current.msg.id !== m.id || current.outgoing !== outgoing) return current
+                return returnToList ? null : { ...current, msg: applyPatch(current.msg) }
+            })
+            if (patch.isRead !== undefined) notifyUnreadChanged()
+            if (patch.isRead === false) message.success(tr("已标为未读"))
+            else if (patch.isImportant === true) message.success(tr("已标为重要"))
+            else if (patch.isImportant === false) message.success(tr("已取消重要标记"))
         } catch {
             message.error(tr("网络异常，请稍后再试"))
         }
@@ -554,8 +689,8 @@ export function useUserCenterModel({open,onClose}: {open:boolean; onClose:()=>vo
         isDark, navigate, loggedIn, admin,
         uid, counts, tab, profile,
         effectiveRole, favorites, favFailed, talks,
-        notices, noticeUnread, noticeOpenId, setNoticeOpenId,
-        mailbox, quota, setQuota, applyOpen,
+        notices, noticeUnread, noticeFilter, setNoticeFilter, noticeOpenId, setNoticeOpenId,
+        mailbox, mailFilter, setMailFilter, quota, setQuota, applyOpen,
         setApplyOpen, applyReason, setApplyReason, applying,
         setApplying, loadingTab, cropFile, setCropFile,
         cropOpen, setCropOpen, uploading, nickname,
@@ -567,7 +702,8 @@ export function useUserCenterModel({open,onClose}: {open:boolean; onClose:()=>vo
         savingDraft, editingDraftId, unreadOf, onTabChange,
         onMailTabChange, handlePickFile, handleCropConfirm, saveNickname,
         savePassword, dropFavorite, openArticle, removeNoticeButton,
-        removeMailButton, markNoticesRead, openNotice, doSend,
+        removeMailButton, deleteNoticeById, deleteMailById, markNoticesRead,
+        openNoticeDetail, setNoticeState, setMailState, openNotice, doSend,
         openMail, doSaveDraft, continueDraft, newMail,
         dropDraft, markMailRead, boardTalks, myAvatar,
     };

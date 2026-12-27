@@ -109,11 +109,25 @@ pub fn router() -> Router<Arc<AppState>> {
             post(me::mark_notifications_read),
         )
         .route(
+            "/api/v1/me/notifications/state",
+            post(me::update_notifications_state),
+        )
+        .route(
+            "/api/v1/me/notifications/{id}",
+            get(me::get_notification_detail),
+        )
+        .route(
             "/api/v1/me/messages",
-            get(me::list_messages).post(me::send_message),
+            get(me::list_messages)
+                .post(me::send_message)
+                .delete(me::delete_messages),
         )
         .route("/api/v1/me/messages/read", post(me::mark_messages_read))
-        .route("/api/v1/me/messages/{id}", delete(me::delete_message))
+        .route("/api/v1/me/messages/state", post(me::update_messages_state))
+        .route(
+            "/api/v1/me/messages/{id}",
+            get(me::get_message_detail).delete(me::delete_message),
+        )
         .route(
             "/api/v1/me/messages/drafts",
             get(me::list_drafts).post(me::save_draft),

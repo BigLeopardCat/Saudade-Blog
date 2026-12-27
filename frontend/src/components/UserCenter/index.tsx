@@ -1,5 +1,16 @@
+import { useEffect } from 'react';
 import {t as tr, useLocale} from '../../i18n';
-import { Alert, Avatar, Badge, Button, ConfigProvider, Empty, Input, List, Modal, Tabs, Tag, message, theme as antdTheme } from 'antd'
+import {
+    ArrowLeftOutlined,
+    ArrowRightOutlined,
+    DeleteOutlined,
+    EllipsisOutlined,
+    MailOutlined,
+    StarFilled,
+    StarOutlined,
+} from '@ant-design/icons';
+import { Alert, Avatar, Badge, Button, ConfigProvider, Dropdown, Empty, Input, List, Modal, Segmented, Tabs, Tag, Tooltip, message, theme as antdTheme } from 'antd';
+import type { MenuProps } from 'antd';
 
 import { quotaBalanceText, quotaLevel, quotaPct, quotaUsedHint } from '../../utils/quota.ts'
 import { resolveApiAssetUrl } from '../../utils/runtimeApi'
@@ -30,8 +41,8 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
         isDark, navigate, loggedIn, admin,
         uid, counts, tab, profile,
         effectiveRole, favorites, favFailed, talks,
-        notices, noticeUnread, noticeOpenId, setNoticeOpenId,
-        mailbox, quota, setQuota, applyOpen,
+        notices, noticeUnread, noticeFilter, setNoticeFilter, noticeOpenId, setNoticeOpenId,
+        mailbox, mailFilter, setMailFilter, quota, setQuota, applyOpen,
         setApplyOpen, applyReason, setApplyReason, applying,
         setApplying, loadingTab, cropFile, setCropFile,
         cropOpen, setCropOpen, uploading, nickname,
@@ -43,10 +54,26 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
         savingDraft, editingDraftId, unreadOf, onTabChange,
         onMailTabChange, handlePickFile, handleCropConfirm, saveNickname,
         savePassword, dropFavorite, openArticle, removeNoticeButton,
-        removeMailButton, markNoticesRead, openNotice, doSend,
+        removeMailButton, deleteNoticeById, deleteMailById, markNoticesRead,
+        openNoticeDetail, setNoticeState, setMailState, openNotice, doSend,
         openMail, doSaveDraft, continueDraft, newMail,
         dropDraft, markMailRead, boardTalks, myAvatar,
     } = useUserCenterModel({open, onClose});
+
+    useEffect(() => {
+        if (!open || (noticeOpenId == null && opened == null)) return
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key !== 'Escape') return
+            e.stopPropagation()
+            if (tab === 'notices' && noticeOpenId != null) {
+                setNoticeOpenId(null)
+            } else if (tab === 'mailbox' && opened != null) {
+                setOpened(null)
+            }
+        }
+        window.addEventListener('keydown', onKeyDown, true)
+        return () => window.removeEventListener('keydown', onKeyDown, true)
+    }, [open, tab, noticeOpenId, opened, setNoticeOpenId, setOpened])
     const title = (
         <div className="ucTitle">
             <span className="ucTitleText">{tr("个人中心")}</span>
@@ -250,16 +277,145 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
     const openedNotice =
         noticeOpenId == null ? null : (notices || []).find((n) => n.id === noticeOpenId) || null
 
+    const confirmRowDelete = (titleText: string, descText: string, onOk: () => Promise<void>) => {
+        Modal.confirm({
+            title: titleText,
+            content: descText,
+            okText: tr("删除"),
+            cancelText: tr("取消"),
+            okButtonProps: { danger: true },
+            centered: true,
+            zIndex: Z.panel + 10,
+            onOk,
+        })
+    }
+
+    const noticeRowMenu = (n: NotificationItem): MenuProps => ({
+        items: [
+            {
+                key: 'read',
+                icon: <MailOutlined />,
+                label: n.isRead ? tr("标为未读") : tr("标为已读"),
+            },
+            {
+                key: 'important',
+                icon: n.isImportant ? <StarFilled style={{ color: '#f59e0b' }} /> : <StarOutlined />,
+                label: n.isImportant ? tr("取消重要") : tr("标为重要"),
+            },
+            { type: 'divider' },
+            {
+                key: 'delete',
+                icon: <DeleteOutlined />,
+                label: tr("删除"),
+                danger: true,
+            },
+        ],
+        onClick: ({ key, domEvent }) => {
+            domEvent.stopPropagation()
+            if (key === 'read') {
+                void setNoticeState(n, { isRead: !n.isRead })
+            } else if (key === 'important') {
+                void setNoticeState(n, { isImportant: !n.isImportant })
+            } else if (key === 'delete') {
+                confirmRowDelete(
+                    tr("从你的列表删除？"),
+                    tr("只移除本人的记录。"),
+                    () => deleteNoticeById(n.id),
+                )
+            }
+        },
+    })
+
+    const mailRowMenu = (m: MessageItem, outgoing: boolean): MenuProps => ({
+        items: [
+            ...(!outgoing
+                ? [
+                      {
+                          key: 'read',
+                          icon: <MailOutlined />,
+                          label: m.isRead ? tr("标为未读") : tr("标为已读"),
+                      },
+                  ]
+                : []),
+            {
+                key: 'important',
+                icon: m.isImportant ? <StarFilled style={{ color: '#f59e0b' }} /> : <StarOutlined />,
+                label: m.isImportant ? tr("取消重要") : tr("标为重要"),
+            },
+            { type: 'divider' },
+            {
+                key: 'delete',
+                icon: <DeleteOutlined />,
+                label: tr("删除"),
+                danger: true,
+            },
+        ],
+        onClick: ({ key, domEvent }) => {
+            domEvent.stopPropagation()
+            if (key === 'read') {
+                void setMailState(m, outgoing, { isRead: !m.isRead })
+            } else if (key === 'important') {
+                void setMailState(m, outgoing, { isImportant: !m.isImportant })
+            } else if (key === 'delete') {
+                confirmRowDelete(
+                    tr("从你的列表删除？"),
+                    tr("对方的信件会保留。"),
+                    () => deleteMailById(m.id, outgoing),
+                )
+            }
+        },
+    })
+
+    const filteredNotices = (notices || []).filter((n) => {
+        if (noticeFilter === 'unread') return !n.isRead
+        if (noticeFilter === 'important') return !!n.isImportant
+        return true
+    })
+
     const noticeDetail = (n: NotificationItem) => (
         <div className="ucNoticeDetail">
-            <div className="ucNoticeDetailBar">
-                <Button size="small" onClick={() => setNoticeOpenId(null)}>
-                    {tr("返回公告和通知")}</Button>
+            <div className="ucDetailBar">
+                <Button
+                    className="ucBackBtn"
+                    type="text"
+                    icon={<ArrowLeftOutlined />}
+                    onClick={() => setNoticeOpenId(null)}
+                >
+                    {tr("返回公告和通知")}
+                </Button>
+                <div className="ucDetailActions">
+                    <Tooltip title={n.isImportant ? tr("取消重要") : tr("标为重要")}>
+                        <Button
+                            type="text"
+                            size="small"
+                            aria-label={n.isImportant ? tr("取消重要") : tr("标为重要")}
+                            icon={
+                                n.isImportant ? (
+                                    <StarFilled style={{ color: '#f59e0b' }} />
+                                ) : (
+                                    <StarOutlined />
+                                )
+                            }
+                            onClick={() => void setNoticeState(n, { isImportant: !n.isImportant })}
+                        />
+                    </Tooltip>
+                    <Tooltip title={tr("标为未读")}>
+                        <Button
+                            type="text"
+                            size="small"
+                            aria-label={tr("标为未读")}
+                            icon={<MailOutlined />}
+                            onClick={() => void setNoticeState(n, { isRead: false }, true)}
+                        />
+                    </Tooltip>
+                    {removeNoticeButton(n.id, true)}
+                </div>
             </div>
             <div className="ucNoticeDetailHead">
                 <Tag color={n.type === 'announcement' ? 'geekblue' : 'cyan'}>
                     {n.type === 'announcement' ? tr("公告") : tr("通知")}
                 </Tag>
+                {n.isImportant && <Tag color="gold">{tr("重要")}</Tag>}
                 {n.isSensitive && <Tag color="magenta">{tr("私密")}</Tag>}
                 <span className="ucNoticeWhen">{fmtMinute(n.createdAt)}</span>
             </div>
@@ -267,19 +423,13 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
             <div className="ucNoticeDetailBody">
                 <StickerText text={n.content} />
             </div>
-            <div className="ucNoticeDetailFoot">
-                {n.link ? (
-                    <Button className="ucGoBtn" onClick={() => openNotice(n)}>
-                        {tr("去看看")}</Button>
-                ) : null}
-                {n.isRead ? (
-                    <span className="ucHint">{tr("已读")}</span>
-                ) : (
-                    <Button type="primary" onClick={() => markNoticesRead([n.id])}>
-                        {tr("标记为已读")}</Button>
-                )}
-                {removeNoticeButton(n.id)}
-            </div>
+            {n.link ? (
+                <div className="ucDetailLinkFoot">
+                    <Button className="ucGoBtn" type="link" onClick={() => openNotice(n)}>
+                        {tr("前往查看")} <ArrowRightOutlined />
+                    </Button>
+                </div>
+            ) : null}
         </div>
     )
 
@@ -288,55 +438,63 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
     ) : (
         <div className="ucPane">
             <div className="ucPaneBar">
-                <span className="ucHint">
-                    {tr("公告在发布时会给你留一条通知；留言审核出结果（通过/驳回）也会发一条，带「去看看」直达那盏灯。")}</span>
+                <Segmented
+                    size="small"
+                    value={noticeFilter}
+                    onChange={(v) => setNoticeFilter(v as 'all' | 'unread' | 'important')}
+                    options={[
+                        { label: tr("全部"), value: 'all' },
+                        { label: noticeUnread ? `${tr("未读")} (${noticeUnread})` : tr("未读"), value: 'unread' },
+                        { label: tr("重要"), value: 'important' },
+                    ]}
+                />
                 <Button size="small" disabled={!noticeUnread} onClick={() => markNoticesRead()}>
                     {tr("全部已读")}{noticeUnread ? `（${noticeUnread}）` : ''}
                 </Button>
             </div>
             <List
                 loading={loadingTab && notices === null}
-                dataSource={notices || []}
-                locale={{ emptyText: <Empty description={tr("暂无公告和通知")} /> }}
+                dataSource={filteredNotices}
+                locale={{
+                    emptyText: (
+                        <Empty
+                            description={
+                                noticeFilter === 'unread'
+                                    ? tr("没有未读通知")
+                                    : noticeFilter === 'important'
+                                      ? tr("暂无标为重要的通知")
+                                      : tr("暂无公告和通知")
+                            }
+                        />
+                    ),
+                }}
                 renderItem={(n) => (
                     <List.Item
-                        className="ucNoticeRow"
-                        onClick={() => setNoticeOpenId(n.id)}
+                        className={`ucNoticeRow${!n.isRead ? ' isUnread' : ''}`}
+                        onClick={() => openNoticeDetail(n)}
                         actions={[
-                            ...(n.link
-                                ? [
-                                      <Button
-                                          className="ucGoBtn"
-                                          type="link"
-                                          key="go"
-                                          onClick={(e) => {
-                                              e.stopPropagation()
-                                              void openNotice(n)
-                                          }}
-                                      >
-                                          {tr("去看看")}</Button>,
-                                  ]
-                                : []),
-                            ...(n.isRead
-                                ? []
-                                : [
-                                      <Button
-                                          type="link"
-                                          key="read"
-                                          onClick={(e) => {
-                                              e.stopPropagation()
-                                              void markNoticesRead([n.id])
-                                          }}
-                                      >
-                                          {tr("标记已读")}</Button>,
-                                  ]),
-                            <span key="delete">{removeNoticeButton(n.id)}</span>,
+                            <span key="more" onClick={(e) => e.stopPropagation()}>
+                                <Dropdown
+                                    menu={noticeRowMenu(n)}
+                                    trigger={['click']}
+                                    placement="bottomRight"
+                                >
+                                    <Button
+                                        type="text"
+                                        size="small"
+                                        className="ucRowMoreBtn"
+                                        aria-label={tr("更多操作")}
+                                        icon={<EllipsisOutlined />}
+                                    />
+                                </Dropdown>
+                            </span>,
                         ]}
                     >
                         <List.Item.Meta
                             title={
                                 <span className="ucItemTitle">
                                     {!n.isRead && <Badge status="processing" />}
+                                    {n.isImportant && <StarFilled className="ucStarIcon" />}
                                     <Tag color={n.type === 'announcement' ? 'geekblue' : 'cyan'}>
                                         {n.type === 'announcement' ? tr("公告") : tr("通知")}
                                     </Tag>
@@ -442,16 +600,26 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
                 src={resolveApiAssetUrl(m.peerAvatar || '') || DEFAULT_AVATAR_URL} />
 
     const mailRow = (m: MessageItem, outgoing: boolean) => (
-        <List.Item className="ucMailRow" onClick={() => openMail(m, outgoing)}
+        <List.Item className={`ucMailRow${!outgoing && !m.isRead ? ' isUnread' : ''}`} onClick={() => openMail(m, outgoing)}
             actions={[
-                <Button type="link" key="open" onClick={event => { event.stopPropagation(); void openMail(m, outgoing) }}>{tr("阅读")}</Button>,
-                <span key="delete">{removeMailButton(m.id, outgoing)}</span>,
+                <span key="more" onClick={(e) => e.stopPropagation()}>
+                    <Dropdown menu={mailRowMenu(m, outgoing)} trigger={['click']} placement="bottomRight">
+                        <Button
+                            type="text"
+                            size="small"
+                            className="ucRowMoreBtn"
+                            aria-label={tr("更多操作")}
+                            icon={<EllipsisOutlined />}
+                        />
+                    </Dropdown>
+                </span>,
             ]}>
             {peerAvatar(m)}
             <div className="ucMailRowBox">
                 <div className="ucMailHead">
                     <span className="ucMailPeer">
                         {!outgoing && !m.isRead && <Badge status="processing" />}
+                        {m.isImportant && <StarFilled className="ucStarIcon" />}
                         {outgoing ? tr("发给 {0}", {"0": m.peerName}) : tr("来自 {0}", {"0": m.peerName})}
                     </span>
                     <span className="ucMailWhen">{fmtMinute(m.createdAt)}</span>
@@ -469,15 +637,52 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
 
     const mailDetail = (m: MessageItem, outgoing: boolean) => (
         <div className="ucMailDetail">
-            <div className="ucMailDetailBar">
-                <Button size="small" onClick={() => setOpened(null)}>
+            <div className="ucDetailBar">
+                <Button
+                    className="ucBackBtn"
+                    type="text"
+                    icon={<ArrowLeftOutlined />}
+                    onClick={() => setOpened(null)}
+                >
                     {tr("返回")}{outgoing ? tr("发件箱") : tr("收件箱")}
                 </Button>
+                <div className="ucDetailActions">
+                    <Tooltip title={m.isImportant ? tr("取消重要") : tr("标为重要")}>
+                        <Button
+                            type="text"
+                            size="small"
+                            aria-label={m.isImportant ? tr("取消重要") : tr("标为重要")}
+                            icon={
+                                m.isImportant ? (
+                                    <StarFilled style={{ color: '#f59e0b' }} />
+                                ) : (
+                                    <StarOutlined />
+                                )
+                            }
+                            onClick={() => void setMailState(m, outgoing, { isImportant: !m.isImportant })}
+                        />
+                    </Tooltip>
+                    {!outgoing && (
+                        <Tooltip title={tr("标为未读")}>
+                            <Button
+                                type="text"
+                                size="small"
+                                aria-label={tr("标为未读")}
+                                icon={<MailOutlined />}
+                                onClick={() => void setMailState(m, outgoing, { isRead: false }, true)}
+                            />
+                        </Tooltip>
+                    )}
+                    {removeMailButton(m.id, outgoing, true)}
+                </div>
             </div>
             <div className="ucMailDetailHead">
                 {peerAvatar(m)}
                 <div>
-                    <div className="ucMailPeer">{outgoing ? tr("发给 {0}", {"0": m.peerName}) : tr("来自 {0}", {"0": m.peerName})}</div>
+                    <div className="ucMailPeer">
+                        {outgoing ? tr("发给 {0}", {"0": m.peerName}) : tr("来自 {0}", {"0": m.peerName})}
+                        {m.isImportant && <Tag color="gold" style={{ marginInlineStart: 8 }}>{tr("重要")}</Tag>}
+                    </div>
                     <div className="ucMailWhen">{fmtMinute(m.createdAt)}</div>
                 </div>
             </div>
@@ -486,7 +691,6 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
                 {sensitiveTitle(m.title, m.isSensitive)}
             </div>
             <div className="ucMailDetailBody" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{m.content}</div>
-            <div className="ucNoticeDetailFoot">{removeMailButton(m.id, outgoing)}</div>
         </div>
     )
 
@@ -548,16 +752,39 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
                         children: (
                             <>
                                 <div className="ucPaneBar">
-                                    <span className="ucHint">
-                                        {mailbox?.unread ? tr("未读 {0} 封", {"0": mailbox.unread}) : tr("没有未读")}
-                                    </span>
+                                    <Segmented
+                                        size="small"
+                                        value={mailFilter}
+                                        onChange={(v) => setMailFilter(v as 'all' | 'unread' | 'important')}
+                                        options={[
+                                            { label: tr("全部"), value: 'all' },
+                                            { label: mailbox?.unread ? `${tr("未读")} (${mailbox.unread})` : tr("未读"), value: 'unread' },
+                                            { label: tr("重要"), value: 'important' },
+                                        ]}
+                                    />
                                     <Button size="small" disabled={!mailbox?.unread} onClick={markMailRead}>
                                         {tr("全部已读")}</Button>
                                 </div>
                                 <List
                                     loading={loadingTab && mailbox === null}
-                                    dataSource={mailbox?.inbox || []}
-                                    locale={{ emptyText: <Empty description={tr("收件箱是空的")} /> }}
+                                    dataSource={(mailbox?.inbox || []).filter((m) => {
+                                        if (mailFilter === 'unread') return !m.isRead
+                                        if (mailFilter === 'important') return !!m.isImportant
+                                        return true
+                                    })}
+                                    locale={{
+                                        emptyText: (
+                                            <Empty
+                                                description={
+                                                    mailFilter === 'unread'
+                                                        ? tr("没有未读站内信")
+                                                        : mailFilter === 'important'
+                                                          ? tr("暂无标为重要的站内信")
+                                                          : tr("收件箱是空的")
+                                                }
+                                            />
+                                        ),
+                                    }}
                                     renderItem={(m) => mailRow(m, false)}
                                 />
                             </>
