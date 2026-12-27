@@ -78,11 +78,10 @@ const AnnouncementModal = () => {
         <Modal
             open={open}
             onCancel={handleClose}
-            closable={false}
             footer={null}
             width={520}
             centered
-            maskClosable={false}
+            maskClosable
             zIndex={Z.modal}
             rootClassName={isDark ? 'washiModal washiDark' : 'washiModal'}
             title={pending?.title ? (

@@ -374,15 +374,13 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
 
     const noticeDetail = (n: NotificationItem) => (
         <div className="ucNoticeDetail">
-            <div className="ucDetailBar">
-                <Button
-                    className="ucBackBtn"
-                    type="text"
-                    icon={<ArrowLeftOutlined />}
-                    onClick={() => setNoticeOpenId(null)}
-                >
-                    {tr("返回公告和通知")}
-                </Button>
+            <div className="ucNoticeDetailHead">
+                <Tag color={n.type === 'announcement' ? 'geekblue' : 'cyan'}>
+                    {n.type === 'announcement' ? tr("公告") : tr("通知")}
+                </Tag>
+                {n.isImportant && <Tag color="gold">{tr("重要")}</Tag>}
+                {n.isSensitive && <Tag color="magenta">{tr("私密")}</Tag>}
+                <span className="ucNoticeWhen">{fmtMinute(n.createdAt)}</span>
                 <div className="ucDetailActions">
                     <Tooltip title={n.isImportant ? tr("取消重要") : tr("标为重要")}>
                         <Button
@@ -411,17 +409,19 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
                     {removeNoticeButton(n.id, true)}
                 </div>
             </div>
-            <div className="ucNoticeDetailHead">
-                <Tag color={n.type === 'announcement' ? 'geekblue' : 'cyan'}>
-                    {n.type === 'announcement' ? tr("公告") : tr("通知")}
-                </Tag>
-                {n.isImportant && <Tag color="gold">{tr("重要")}</Tag>}
-                {n.isSensitive && <Tag color="magenta">{tr("私密")}</Tag>}
-                <span className="ucNoticeWhen">{fmtMinute(n.createdAt)}</span>
-            </div>
             <div className="ucNoticeDetailTitle">{sensitiveTitle(n.title, n.isSensitive)}</div>
             <div className="ucNoticeDetailBody">
                 <StickerText text={n.content} />
+            </div>
+            <div className="ucDetailReturnRow">
+                <Button
+                    className="ucBackBtn"
+                    type="text"
+                    icon={<ArrowLeftOutlined />}
+                    onClick={() => setNoticeOpenId(null)}
+                >
+                    {tr("返回公告和通知")}
+                </Button>
             </div>
             {n.link ? (
                 <div className="ucDetailLinkFoot">
@@ -637,15 +637,15 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
 
     const mailDetail = (m: MessageItem, outgoing: boolean) => (
         <div className="ucMailDetail">
-            <div className="ucDetailBar">
-                <Button
-                    className="ucBackBtn"
-                    type="text"
-                    icon={<ArrowLeftOutlined />}
-                    onClick={() => setOpened(null)}
-                >
-                    {tr("返回")}{outgoing ? tr("发件箱") : tr("收件箱")}
-                </Button>
+            <div className="ucMailDetailHead">
+                {peerAvatar(m)}
+                <div>
+                    <div className="ucMailPeer">
+                        {outgoing ? tr("发给 {0}", {"0": m.peerName}) : tr("来自 {0}", {"0": m.peerName})}
+                        {m.isImportant && <Tag color="gold" style={{ marginInlineStart: 8 }}>{tr("重要")}</Tag>}
+                    </div>
+                    <div className="ucMailWhen">{fmtMinute(m.createdAt)}</div>
+                </div>
                 <div className="ucDetailActions">
                     <Tooltip title={m.isImportant ? tr("取消重要") : tr("标为重要")}>
                         <Button
@@ -676,21 +676,21 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
                     {removeMailButton(m.id, outgoing, true)}
                 </div>
             </div>
-            <div className="ucMailDetailHead">
-                {peerAvatar(m)}
-                <div>
-                    <div className="ucMailPeer">
-                        {outgoing ? tr("发给 {0}", {"0": m.peerName}) : tr("来自 {0}", {"0": m.peerName})}
-                        {m.isImportant && <Tag color="gold" style={{ marginInlineStart: 8 }}>{tr("重要")}</Tag>}
-                    </div>
-                    <div className="ucMailWhen">{fmtMinute(m.createdAt)}</div>
-                </div>
-            </div>
             <div className={`ucMailDetailTitle${m.title ? '' : ' isNone'}`}>
                 {m.isSensitive && <Tag color="magenta" style={{ marginInlineEnd: 6 }}>{tr("私密")}</Tag>}
                 {sensitiveTitle(m.title, m.isSensitive)}
             </div>
             <div className="ucMailDetailBody" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{m.content}</div>
+            <div className="ucDetailReturnRow">
+                <Button
+                    className="ucBackBtn"
+                    type="text"
+                    icon={<ArrowLeftOutlined />}
+                    onClick={() => setOpened(null)}
+                >
+                    {tr("返回")}{outgoing ? tr("发件箱") : tr("收件箱")}
+                </Button>
+            </div>
         </div>
     )
 

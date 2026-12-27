@@ -148,12 +148,12 @@ console.log('\n── 接线 ──');
     ok((uc.match(/e\.stopPropagation\(\)/g) || []).length >= 2,
         '行内操作菜单都 stopPropagation',
         { n: (uc.match(/e\.stopPropagation\(\)/g) || []).length });
-    ok(/ucDetailBar/.test(uc) && /ucDetailActions/.test(uc),
-        '详情顶部工具栏包含返回与次要操作区（重要/未读/删除）');
+    ok(/ucDetailReturnRow/.test(uc) && /ucDetailActions/.test(uc),
+        '详情底部居中返回按钮 + 头部右上角轻量操作区（重要/未读/删除）');
 
     const sass = readFileSync(path.join(root, 'src/components/UserCenter/index.sass'), 'utf8');
-    ok(/position: sticky/.test(sass.slice(sass.indexOf('.ucDetailBar'), sass.indexOf('.ucDetailLinkFoot'))),
-        '详情顶部工具栏吸顶展示');
+    ok(/justify-content: center/.test(sass.slice(sass.indexOf('.ucDetailReturnRow'), sass.indexOf('.ucDetailLinkFoot'))),
+        '返回按钮在底部分割线上方居中');
     ok(/min-height: 100%/.test(sass.slice(sass.indexOf('.ucNoticeDetail'), sass.indexOf('.ucNoticeDetailBar'))),
         '详情 min-height:100% ⇒ 真的占满窗格（不给它，一条两行的通知会缩成两行）');
 }

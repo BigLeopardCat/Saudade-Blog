@@ -196,7 +196,7 @@ export default function FeaturedArticles({items, announcements = EMPTY, categori
                 })}
             </div>
         </div>}
-        <Modal open={opened !== null} onCancel={() => setOpened(null)} closable={false} maskClosable={false}
+        <Modal open={opened !== null} onCancel={() => setOpened(null)}
             title={<span className="pinnedAnnouncementTitle">{opened?.title}</span>} footer={null} width={640}
             centered zIndex={Z.modal}
             styles={{content: {padding: 0}, header: {padding: '26px 48px 12px', marginBottom: 0}, body: {padding: 0}}}

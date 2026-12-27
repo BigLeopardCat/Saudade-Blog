@@ -345,23 +345,21 @@
       opacity: 1
       background: rgba(128, 128, 128, 0.14)
 
-  .ucDetailBar
-    position: sticky
-    top: 0
-    z-index: 2
+  .ucDetailActions
+    margin-left: auto
+    display: inline-flex
+    align-items: center
+    gap: 4px
+
+  .ucDetailReturnRow
     display: flex
     align-items: center
-    justify-content: space-between
-    gap: 12px
-    padding: 6px 4px 10px
-    margin: -4px -4px 2px
-    border-bottom: 1px solid var(--washi-line-2, rgba(198, 152, 192, 0.24))
-    background: color-mix(in srgb, var(--washi-paper, #fffdfa) 90%, transparent)
-    backdrop-filter: blur(8px)
+    justify-content: center
+    padding-top: 6px
 
     .ucBackBtn
       font-weight: 600
-      padding-inline: 10px 14px
+      padding-inline: 14px 18px
       border-radius: 999px
       background: var(--washi-tape-2, rgba(214, 226, 255, 0.52))
       color: var(--washi-ink, #4a3550)
@@ -369,11 +367,6 @@
       &:hover
         background: var(--washi-tape, rgba(255, 222, 238, 0.86))
         color: var(--washi-pink-deep, #d94f9a)
-
-    .ucDetailActions
-      display: inline-flex
-      align-items: center
-      gap: 4px
 
   .ucDetailLinkFoot
     display: flex
@@ -533,9 +526,7 @@
 
 // 夜间少量补偿（antd darkAlgorithm 已处理大部分：这里只收拾自写的硬编码色）
 .ucRoot.ucDark
-  .ucDetailBar
-    background: color-mix(in srgb, var(--washi-paper-2, #2a2338) 92%, transparent)
-
+  .ucDetailReturnRow
     .ucBackBtn
       background: rgba(198, 210, 255, 0.16)
       color: var(--washi-ink, #f3e8f6)
