@@ -100,7 +100,7 @@ test('tag folding follows available width and reveals all short tags when space 
     const tags=card.locator('.tagFitVisible .ant-tag')
     await expect(tags).toHaveCount(6)
     await expect(tags.filter({hasText:/^\+/})).toHaveCount(0)
-    await grid.evaluate(el=>{(el as HTMLElement).style.width='430px'})
+    await grid.evaluate(el=>{(el as HTMLElement).style.width='280px'})
     await expect(tags.filter({hasText:/^\+/})).toHaveCount(1)
     const visible=(await tags.count())-1
     expect(visible).toBeGreaterThan(2)
