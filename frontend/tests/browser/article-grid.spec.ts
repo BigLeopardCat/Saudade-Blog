@@ -68,7 +68,7 @@ test('compact hover responds without resizing cards, moving neighbors or expandi
     await expect.poll(()=>card.evaluate(el=>new DOMMatrixReadOnly(getComputedStyle(el).transform).f)).toBe(-2)
     const hovered=(await card.boundingBox())!
     expect(hovered.width).toBeCloseTo(before.width,1)
-    expect(hovered.height).toBe(256)
+    expect(hovered.height).toBeCloseTo(before.height,1)
     expect((await later.boundingBox())!.y).toBeCloseTo(neighbor.y,1)
     expect(await summary.evaluate(el=>el.clientHeight)).toBe(summaryHeight)
     await expect(summary).toHaveCSS('position','static')
@@ -79,7 +79,8 @@ test('compact hover responds without resizing cards, moving neighbors or expandi
     }))).toBe(true)
     const cover=(await card.locator('.ArticleCover').boundingBox())!
     const content=(await card.locator('.ArticleContent').boundingBox())!
-    expect(content.x).toBeGreaterThan(cover.x+cover.width)
+    expect(cover.width/cover.height).toBeCloseTo(16/9,1)
+    expect(content.y).toBeGreaterThanOrEqual(cover.y+cover.height-1)
     expect(await card.locator('.tags').evaluate(el=>el.scrollHeight<=el.clientHeight+1)).toBe(true)
     await page.mouse.move(0,0)
     await expect.poll(()=>card.evaluate(el=>getComputedStyle(el).transform)).toBe('none')

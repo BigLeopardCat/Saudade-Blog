@@ -15,7 +15,9 @@ use tokio::sync::Semaphore;
 const MAX_EDGE: u32 = 400;
 const SMALL_PASSTHROUGH_BYTES: usize = 32 * 1024;
 const JPEG_QUALITY: u8 = 82;
+const MEDIA_RESIZE_JPEG_QUALITY: u8 = 88;
 const IMMUTABLE_CACHE_CONTROL: &str = "public, max-age=31536000, immutable";
+pub const ALLOWED_MEDIA_WIDTHS: &[u32] = &[480, 960, 1440];
 
 static DECODE_SLOTS: Semaphore = Semaphore::const_new(4);
 
@@ -122,9 +124,18 @@ fn has_meaningful_alpha(img: &image::DynamicImage) -> bool {
     img.to_rgba8().pixels().any(|p| p.0[3] < 250)
 }
 
-pub(crate) fn encode_thumbnail(bytes: &[u8]) -> Option<(Vec<u8>, &'static str, &'static str)> {
+pub(crate) fn encode_resized(
+    bytes: &[u8],
+    max_width: u32,
+    max_height: u32,
+    jpeg_quality: u8,
+) -> Option<(Vec<u8>, &'static str, &'static str)> {
     let img = image::load_from_memory(bytes).ok()?;
-    let resized = img.thumbnail(MAX_EDGE, MAX_EDGE);
+    let resized = if img.width() > max_width || img.height() > max_height {
+        img.resize(max_width, max_height, image::imageops::FilterType::Lanczos3)
+    } else {
+        img
+    };
     let mut out = Cursor::new(Vec::new());
     if has_meaningful_alpha(&resized) {
         resized
@@ -133,10 +144,118 @@ pub(crate) fn encode_thumbnail(bytes: &[u8]) -> Option<(Vec<u8>, &'static str, &
         Some((out.into_inner(), "png", "image/png"))
     } else {
         let rgb = resized.to_rgb8();
-        let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY);
+        let mut encoder =
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, jpeg_quality);
         encoder.encode_image(&rgb).ok()?;
         Some((out.into_inner(), "jpg", "image/jpeg"))
     }
+}
+
+pub(crate) fn encode_thumbnail(bytes: &[u8]) -> Option<(Vec<u8>, &'static str, &'static str)> {
+    encode_resized(bytes, MAX_EDGE, MAX_EDGE, JPEG_QUALITY)
+}
+
+pub(crate) async fn serve_resized_media(
+    state: Arc<AppState>,
+    image: &super::Image,
+    loc: &storage::Location,
+    target_width: u32,
+    headers: Option<&HeaderMap>,
+) -> Result<Response, sea_orm::DbErr> {
+    let base_key = cache_key(loc);
+    let variant_key = format!("l3-{base_key}-w{target_width}");
+    let etag = format!(
+        "W/\"media-{}-w{target_width}\"",
+        &image.version[..image.version.len().min(16)]
+    );
+
+    if let Some(h) = headers {
+        if etag_matches(h, &etag) {
+            return Ok((
+                StatusCode::NOT_MODIFIED,
+                [
+                    (
+                        header::CACHE_CONTROL,
+                        HeaderValue::from_static(IMMUTABLE_CACHE_CONTROL),
+                    ),
+                    (
+                        header::ETAG,
+                        HeaderValue::from_str(&etag)
+                            .unwrap_or_else(|_| HeaderValue::from_static("\"media\"")),
+                    ),
+                ],
+            )
+                .into_response());
+        }
+    }
+
+    let dir = thumbs_dir();
+    if let Some((cached, ct)) = read_cached_thumb(&dir, &variant_key).await {
+        return Ok(response_with_headers(
+            cached,
+            ct,
+            &etag,
+            IMMUTABLE_CACHE_CONTROL,
+        ));
+    }
+
+    let _permit = DECODE_SLOTS
+        .acquire()
+        .await
+        .map_err(|_| storage::error())?;
+
+    if let Some((cached, ct)) = read_cached_thumb(&dir, &variant_key).await {
+        return Ok(response_with_headers(
+            cached,
+            ct,
+            &etag,
+            IMMUTABLE_CACHE_CONTROL,
+        ));
+    }
+
+    let raw = storage::read(&state.db, loc).await?;
+    // Skip re-encoding already tiny images or animated GIFs.
+    let ext = crate::utils::sniff_image_ext(&raw);
+    if raw.len() <= SMALL_PASSTHROUGH_BYTES || ext == Some("gif") {
+        let ct = sniff_content_type(&raw);
+        return Ok(response_with_headers(
+            raw.to_vec(),
+            ct,
+            &etag,
+            "public, max-age=300",
+        ));
+    }
+
+    let raw_for_encode = raw.clone();
+    let encoded = tokio::task::spawn_blocking(move || {
+        encode_resized(
+            &raw_for_encode,
+            target_width,
+            target_width.saturating_mul(2),
+            MEDIA_RESIZE_JPEG_QUALITY,
+        )
+    })
+    .await
+    .ok()
+    .flatten();
+
+    if let Some((resized_bytes, out_ext, ct)) = encoded {
+        write_cached_thumb(&dir, &variant_key, out_ext, &resized_bytes).await;
+        return Ok(response_with_headers(
+            resized_bytes,
+            ct,
+            &etag,
+            IMMUTABLE_CACHE_CONTROL,
+        ));
+    }
+
+    let ct = sniff_content_type(&raw);
+    Ok(response_with_headers(
+        raw.to_vec(),
+        ct,
+        &etag,
+        "public, max-age=300",
+    ))
 }
 
 pub async fn serve_thumb(
@@ -263,5 +382,32 @@ mod tests {
     #[test]
     fn invalid_image_bytes_return_none_without_panic() {
         assert!(encode_thumbnail(b"not-an-image").is_none());
+    }
+
+    #[test]
+    fn lanczos_media_resize_downscales_wide_cover_and_preserves_small_dimensions() {
+        let wide = ImageBuffer::from_fn(1536, 1024, |x, y| {
+            Rgba([(x % 255) as u8, (y % 255) as u8, 200, 255])
+        });
+        let mut buf = Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(wide)
+            .write_to(&mut buf, image::ImageFormat::Png)
+            .unwrap();
+        let (bytes, ext, ct) = encode_resized(&buf.into_inner(), 960, 1920, 88).unwrap();
+        assert_eq!(ext, "jpg");
+        assert_eq!(ct, "image/jpeg");
+        let decoded = image::load_from_memory(&bytes).unwrap();
+        assert_eq!(decoded.width(), 960);
+        assert_eq!(decoded.height(), 640);
+
+        let small = ImageBuffer::from_fn(320, 180, |_, _| Rgba([100, 120, 140, 255]));
+        let mut sbuf = Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(small)
+            .write_to(&mut sbuf, image::ImageFormat::Png)
+            .unwrap();
+        let (sbytes, _, _) = encode_resized(&sbuf.into_inner(), 960, 1920, 88).unwrap();
+        let sdecoded = image::load_from_memory(&sbytes).unwrap();
+        assert_eq!(sdecoded.width(), 320);
+        assert_eq!(sdecoded.height(), 180);
     }
 }

@@ -53,17 +53,121 @@ export type DredgeTapResult =
 
 export const DREDGE_MIN_RINGS = 3;
 export const DREDGE_MAX_RINGS = 5;
-const EDGE_FORGIVENESS_DEG = 2.5;
-export const DREDGE_MISS_PENALTY_MS = 550;
-export const DREDGE_MISS_COOLDOWN_MS = 260;
-export const DREDGE_PERFECT_BONUS_MS = 250;
+const EDGE_FORGIVENESS_DEG = 1.6;
+const GOLD_FORGIVENESS_DEG = 1.4;
+export const DREDGE_MISS_PENALTY_MS = 650;
+export const DREDGE_MISS_COOLDOWN_MS = 270;
+export const DREDGE_PERFECT_BONUS_MS = 220;
 
-const DIR_SEED_OFFSET: Record<Direction, number> = {
-    up: 22,
-    right: 68,
-    down: 118,
-    left: 164,
-};
+const MIN_SEGMENT_GAP_DEG = 22;
+const RING0_START_SAFE_DEG = 48;
+const RING0_TAIL_SAFE_DEG = 14;
+
+function randRange(random: () => number, min: number, max: number): number {
+    const r = Math.max(0, Math.min(0.999999, random()));
+    return min + r * (max - min);
+}
+
+function circularArcGapDeg(startA: number, spanA: number, startB: number, spanB: number): number {
+    const a0 = normalizeDeg(startA);
+    const a1 = a0 + spanA;
+    const b0 = normalizeDeg(startB);
+    const b1 = b0 + spanB;
+    // Check overlap across periodic shifts (-360, 0, +360)
+    let minGap = 360;
+    for (const shift of [-360, 0, 360]) {
+        const s = b0 + shift;
+        const e = b1 + shift;
+        if (s < a1 && e > a0) return -1; // overlapping
+        const gap = s >= a1 ? s - a1 : a0 - e;
+        if (gap < minGap) minGap = gap;
+    }
+    return minGap;
+}
+
+function buildVariedSegments(
+    ringIdx: number,
+    ringCount: number,
+    random: () => number,
+): DredgeArcSegment[] {
+    const isInnermost = ringIdx === ringCount - 1;
+    const isOuter = ringIdx === 0;
+    const rCount = Math.max(0, Math.min(0.999999, random()));
+    // Variable cadence: outer/mid rings spawn 2–4 segments; innermost core spawns 1–3 tighter segments.
+    let targetCount: number;
+    if (isInnermost) {
+        targetCount = ringCount >= 5 ? (rCount < 0.5 ? 1 : 2) : rCount < 0.35 ? 1 : rCount < 0.8 ? 2 : 3;
+    } else if (isOuter) {
+        targetCount = rCount < 0.25 ? 2 : rCount < 0.7 ? 3 : 4;
+    } else {
+        targetCount = rCount < 0.3 ? 2 : rCount < 0.78 ? 3 : 4;
+    }
+
+    // Mix short micro-taps, medium arcs, and occasional longer arcs so rhythm varies within each ring.
+    const tierShrink = ringCount >= 5 ? 4 : ringCount >= 4 ? 2 : 0;
+    const innerShrink = Math.min(8, ringIdx * 2);
+    const shortSpan = () => Math.max(11, Math.round(randRange(random, 13, 18) - tierShrink * 0.4));
+    const medSpan = () => Math.max(16, Math.round(randRange(random, 20, 27) - innerShrink * 0.5 - tierShrink * 0.5));
+    const longSpan = () => Math.max(22, Math.round(randRange(random, 28, 36) - innerShrink * 0.7 - tierShrink * 0.6));
+
+    const spans: number[] = [];
+    for (let i = 0; i < targetCount; i++) {
+        if (isInnermost) {
+            spans.push(i === 0 && targetCount === 1 ? medSpan() : shortSpan());
+        } else if (i === 0) {
+            spans.push(random() < 0.55 ? longSpan() : medSpan());
+        } else if (i === 1) {
+            spans.push(shortSpan());
+        } else {
+            const pick = random();
+            spans.push(pick < 0.58 ? shortSpan() : pick < 0.88 ? medSpan() : longSpan());
+        }
+    }
+
+    const makeSegment = (start: number, span: number): DredgeArcSegment => {
+        const goldRatio = span <= 17 ? 0.42 : 0.3;
+        const goldSpan = Math.max(6, Math.min(span - 3, Math.round(span * goldRatio)));
+        const goldStart = normalizeDeg(start + (span - goldSpan) * 0.5);
+        return {
+            startDeg: normalizeDeg(start),
+            spanDeg: span,
+            goldStartDeg: goldStart,
+            goldSpanDeg: goldSpan,
+        };
+    };
+
+    const placed: DredgeArcSegment[] = [];
+    const minStart = isOuter ? RING0_START_SAFE_DEG : 0;
+    const maxEnd = isOuter ? 360 - RING0_TAIL_SAFE_DEG : 360;
+
+    for (const span of spans) {
+        let chosenStart: number | null = null;
+        for (let attempt = 0; attempt < 48; attempt++) {
+            const candidate = isOuter
+                ? randRange(random, minStart, Math.max(minStart + 1, maxEnd - span))
+                : randRange(random, 0, 360);
+            const ok = placed.every(
+                seg => circularArcGapDeg(candidate, span, seg.startDeg, seg.spanDeg) >= MIN_SEGMENT_GAP_DEG,
+            );
+            if (ok) {
+                chosenStart = candidate;
+                break;
+            }
+        }
+        if (chosenStart !== null) {
+            placed.push(makeSegment(chosenStart, span));
+        }
+    }
+
+    // Guarantee at least one valid catchable segment even under degenerate random inputs.
+    if (placed.length === 0) {
+        const fallbackStart = isOuter ? 68 : 42 + ringIdx * 55;
+        placed.push(makeSegment(fallbackStart, medSpan()));
+    }
+
+    placed.sort((a, b) => a.startDeg - b.startDeg);
+    return placed;
+}
 
 export function normalizeDeg(deg: number): number {
     const m = deg % 360;
@@ -80,9 +184,14 @@ export function isAngleInArc(angleDeg: number, startDeg: number, spanDeg: number
 
 /**
  * Build a Dredge-inspired concentric-ring wheel derived from the cast challenge.
- * Enforces a 3-ring minimum (3 / 4 / 5 concentric rings) stepping outer -> inner.
+ * Enforces a 3-ring minimum (3 / 4 / 5 concentric rings) stepping outer -> inner,
+ * with randomized multi-segment short/long rhythm targets and higher angular tension.
  */
-export function createDredgeWheel(sequence: Direction[], windowMs: number): DredgeWheelState {
+export function createDredgeWheel(
+    sequence: Direction[],
+    windowMs: number,
+    random: () => number = Math.random,
+): DredgeWheelState {
     const count = Math.max(DREDGE_MIN_RINGS, Math.min(DREDGE_MAX_RINGS, sequence.length || DREDGE_MIN_RINGS));
     const radiusPresets: Record<number, number[]> = {
         3: [0.88, 0.64, 0.40],
@@ -92,39 +201,12 @@ export function createDredgeWheel(sequence: Direction[], windowMs: number): Dred
     const radii = radiusPresets[count] ?? radiusPresets[3];
 
     const rings: DredgeRing[] = Array.from({length: count}, (_, idx) => {
-        const dirToken = sequence[idx] ?? 'up';
         const direction: 1 | -1 = idx % 2 === 0 ? 1 : -1;
-        // Progressive high-tension Dredge rhythm: brisk base sweep with sharp inner acceleration.
-        const tierBoost = count >= 5 ? 24 : count >= 4 ? 12 : 0;
-        const speedDegPerSec = 178 + idx * 32 + tierBoost;
-        // Outer ring always starts safely ahead of 0° so the player gets a fair first sweep.
-        const seed = DIR_SEED_OFFSET[dirToken] ?? 45;
-        const baseSpan = count >= 5 ? 40 : count >= 4 ? 42 : 44;
-        const primarySpan = Math.max(24, baseSpan - idx * 4);
-        const primaryStart =
-            idx === 0
-                ? normalizeDeg(58 + (seed % 72))
-                : normalizeDeg(seed + idx * 97 + (direction === -1 ? 40 : 0));
-
-        const makeSegment = (start: number, span: number): DredgeArcSegment => {
-            const goldSpan = Math.max(11, Math.round(span * 0.3));
-            const goldStart = normalizeDeg(start + (span - goldSpan) * 0.5);
-            return {
-                startDeg: normalizeDeg(start),
-                spanDeg: span,
-                goldStartDeg: goldStart,
-                goldSpanDeg: goldSpan,
-            };
-        };
-
-        // Outer & middle rings feature 2 opposite catch zones (classic Dredge cadence);
-        // innermost final ring narrows to 1 focused high-tension zone.
-        const segments: DredgeArcSegment[] = [makeSegment(primaryStart, primarySpan)];
-        if (idx < count - 1) {
-            const secondSpan = Math.max(30, primarySpan - 6);
-            const secondStart = normalizeDeg(primaryStart + 180 + (idx % 2 === 0 ? 16 : -16));
-            segments.push(makeSegment(secondStart, secondSpan));
-        }
+        // High-tension Dredge cadence: brisk base sweep with sharp inner acceleration + slight random jitter.
+        const tierBoost = count >= 5 ? 30 : count >= 4 ? 16 : 0;
+        const jitter = Math.round(randRange(random, -6, 10));
+        const speedDegPerSec = 202 + idx * 36 + tierBoost + jitter;
+        const segments = buildVariedSegments(idx, count, random);
 
         return {
             index: idx,
@@ -160,7 +242,7 @@ export function evaluateDredgeTap(state: DredgeWheelState, nowMs: number): Dredg
     if (nowMs < state.cooldownUntil) return {kind: 'ignored'};
 
     for (const seg of ring.segments) {
-        if (isAngleInArc(state.pointerDeg, seg.goldStartDeg, seg.goldSpanDeg, 2)) {
+        if (isAngleInArc(state.pointerDeg, seg.goldStartDeg, seg.goldSpanDeg, GOLD_FORGIVENESS_DEG)) {
             ring.cleared = true;
             const ringIdx = state.activeRing;
             state.activeRing += 1;

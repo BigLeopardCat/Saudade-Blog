@@ -57,9 +57,9 @@ const CATCH_WEIGHTS: &[(&str, u32)] = &[
 /// so timing never leaks catch rarity.
 fn ring_window_ms(ring_count: usize) -> u64 {
     match ring_count {
-        ..=3 => 5600,
-        4 => 7200,
-        _ => 8800,
+        ..=3 => 5000,
+        4 => 6400,
+        _ => 7800,
     }
 }
 
@@ -1362,9 +1362,9 @@ mod tests {
         assert_eq!(crab_bonus_weight(0), 0);
         assert_eq!(crab_bonus_weight(4), 1);
         assert_eq!(crab_bonus_weight(12), 2);
-        assert_eq!(ring_window_ms(3), 5600);
-        assert_eq!(ring_window_ms(4), 7200);
-        assert_eq!(ring_window_ms(5), 8800);
+        assert_eq!(ring_window_ms(3), 5000);
+        assert_eq!(ring_window_ms(4), 6400);
+        assert_eq!(ring_window_ms(5), 7800);
 
         let mut saw_crab = false;
         let mut saw_empty = false;

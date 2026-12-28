@@ -21,7 +21,8 @@ try {
         loader:{'.webp':'dataurl'}, define:{'import.meta.env':'{"VITE_HTTP_BASEURL":"/fixture"}','process.env.NODE_ENV':'"production"'},
         plugins:[{name:'omit-style',setup(builder){builder.onLoad({filter:/\.(sass|css|scss)$/},()=>({contents:'',loader:'js'}));}}],logLevel:'error'});
     const {render,ratios} = (await import(pathToFileURL(outfile))).default;
-    assert.equal(ratios[0],ratios[1]);
+    assert.equal(ratios[0], 16 / 9);
+    assert.equal(ratios[1], 4 / 3);
     const item = {key:'7',noteTitle:'完整标题',description:'摘要正文',cover:'/cover.svg',noteTags:[],
         authorName:'文章作者',authorAvatar:'',createTime:'2026-11-01',updateTime:'2026-11-02',views:17,likes:2};
     for (const featured of [false,true]) for (const preview of [false,true]) {

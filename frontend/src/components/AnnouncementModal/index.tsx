@@ -3,7 +3,7 @@ import { Modal } from 'antd'
 import { useEffect, useRef, useState } from 'react'
 import { useIsDarkMode } from '../../theme'
 import { Z } from '../../zIndex'
-import StickerText from '../StickerText'
+import AnnouncementMarkdown from '../AnnouncementMarkdown'
 import {
     fetchPendingAnnouncement,
     markAnnouncementRead,
@@ -107,8 +107,8 @@ const AnnouncementModal = () => {
 
             <div className="washiScroll" tabIndex={0} aria-label={tr("公告内容")}>
 
-                <div className="washiText" style={{ whiteSpace: 'pre-wrap', textAlign: 'justify' }}>
-                    <StickerText text={pending?.content || ''} />
+                <div className="washiText">
+                    <AnnouncementMarkdown text={pending?.content || ''} />
                 </div>
                 <div className="washiTime" style={{ marginTop: 14, fontSize: 12, textAlign: 'right' }}>
                     {fmtCnTime(pending?.time || '')}

@@ -115,10 +115,10 @@ test('card previews render actual cards and share their cover ratio with the cro
     await expect(preview.locator('a')).toHaveCount(0)
     for (const cover of [preview.locator('.ArticleCover'), dialog.locator('.ccStage')]) {
         const box = (await cover.boundingBox())!
-        expect(box.width / box.height).toBeCloseTo(4 / 3, 2)
+        expect(box.width / box.height).toBeCloseTo(16 / 9, 2)
     }
     const detail = await dialog.locator('.ccPreviewItem').filter({hasText: '详情横幅'}).locator('.ccPreviewFrame').boundingBox()
-    expect(detail!.width / detail!.height).toBeCloseTo(3.5, 2)
+    expect(detail!.width / detail!.height).toBeCloseTo(2.6, 2)
     await dialog.getByRole('tab', {name: '首页置顶轮播'}).click()
     const pinned = dialog.locator('.ant-tabs-tabpane-active .ccActualCard .ArticleCard')
     await expect(pinned.locator('.ArticleNumber')).toHaveText('01')

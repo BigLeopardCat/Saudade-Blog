@@ -9,7 +9,7 @@ import AnnouncementCard, {announcementTime} from '../../../components/Announceme
 import getToken from '../../../apis/getToken.tsx'
 import {readNotifications, ok as profileOk} from '../../../apis/ProfileMethods.tsx'
 import {notifyUnreadChanged} from '../../../components/UserCenter/unread.ts'
-import StickerText from '../../../components/StickerText'
+import AnnouncementMarkdown from '../../../components/AnnouncementMarkdown'
 import type {AnnouncementItem} from '../../../apis/AnnouncementMethods'
 import {useIsDarkMode} from '../../../theme'
 import type {NoteType} from '../../../interface/NoteType'
@@ -203,7 +203,7 @@ export default function FeaturedArticles({items, announcements = EMPTY, categori
             rootClassName={dark ? 'washiModal pinnedAnnouncementModal washiDark' : 'washiModal pinnedAnnouncementModal'}>
             {opened && <div className="pinnedAnnouncementBody" role="region" tabIndex={0} aria-label={tr("公告内容")}>
                 <time className="pinnedAnnouncementTime">{announcementTime(opened.createdAt)}</time>
-                <div className="pinnedAnnouncementText"><StickerText text={opened.content}/></div>
+                <div className="pinnedAnnouncementText"><AnnouncementMarkdown text={opened.content}/></div>
                 <div className="washiActions" style={{marginTop: 18}}>
                     <button
                         type="button"

@@ -216,3 +216,19 @@ test('popup geometry, scroll spacing and theme remain readable without covering 
   expect(dark.titleLuminance).toBeGreaterThan(0.5)
   expect(dark.gradient).not.toBe(light!.gradient)
 })
+
+test('announcement modal renders sanitized Markdown safely', async ({ page, sandboxURL }) => {
+  await backend(page, publicAPI, [{
+    ...row(88),
+    content: '## 更新说明\n\n- 支持 **Markdown** 与 `行内代码`\n- 欢迎体验 [项目主页](https://example.com)\n\n<script>window.__xss=1</script>',
+  }])
+  await page.goto(sandboxURL)
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.locator('.announcementMarkdown h2')).toHaveText('更新说明')
+  await expect(dialog.locator('.announcementMarkdown strong')).toHaveText('Markdown')
+  await expect(dialog.locator('.announcementMarkdown code')).toHaveText('行内代码')
+  await expect(dialog.locator('.announcementMarkdown li')).toHaveCount(2)
+  await expect(dialog.locator('.announcementMarkdown a')).toHaveAttribute('href', 'https://example.com')
+  await expect(dialog.locator('.announcementMarkdown script')).toHaveCount(0)
+  expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined()
+})

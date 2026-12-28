@@ -60,7 +60,7 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         weight: 24,
         kind: 'fish',
         qteLength: 3,
-        qteWindowMs: 5600,
+        qteWindowMs: 5000,
         bodyColor: '#6ea8e5',
         accentColor: '#dceeff',
         scale: 0.92,
@@ -79,7 +79,7 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         weight: 19,
         kind: 'fish',
         qteLength: 4,
-        qteWindowMs: 7200,
+        qteWindowMs: 6400,
         bodyColor: '#3f76b5',
         accentColor: '#c9e8ff',
         scale: 1.08,
@@ -98,7 +98,7 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         weight: 14,
         kind: 'fish',
         qteLength: 4,
-        qteWindowMs: 7200,
+        qteWindowMs: 6400,
         bodyColor: '#ef7b5c',
         accentColor: '#ffe0d0',
         scale: 1.18,
@@ -117,7 +117,7 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         weight: 9,
         kind: 'fish',
         qteLength: 5,
-        qteWindowMs: 8800,
+        qteWindowMs: 7800,
         bodyColor: '#eb4b42',
         accentColor: '#fff6ea',
         scale: 1.24,
@@ -136,7 +136,7 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         weight: 4,
         kind: 'fish',
         qteLength: 5,
-        qteWindowMs: 8800,
+        qteWindowMs: 7800,
         bodyColor: '#f5b82e',
         accentColor: '#fff6bd',
         scale: 1.34,
@@ -155,7 +155,7 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         weight: 5,
         kind: 'crab',
         qteLength: 4,
-        qteWindowMs: 7200,
+        qteWindowMs: 6400,
         bodyColor: '#e04238',
         accentColor: '#ff9d7a',
         scale: 1.28,
@@ -174,7 +174,7 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         weight: 5,
         kind: 'trash',
         qteLength: 3,
-        qteWindowMs: 5600,
+        qteWindowMs: 5000,
         bodyColor: '#7a543c',
         accentColor: '#4c3324',
         scale: 1.0,
@@ -193,7 +193,7 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         weight: 5,
         kind: 'trash',
         qteLength: 3,
-        qteWindowMs: 5600,
+        qteWindowMs: 5000,
         bodyColor: '#d9667a',
         accentColor: '#e8eef5',
         scale: 0.94,
@@ -212,7 +212,7 @@ export const CATCH_CATALOG: readonly CatchItem[] = [
         weight: 3,
         kind: 'trash',
         qteLength: 3,
-        qteWindowMs: 5600,
+        qteWindowMs: 5000,
         bodyColor: '#6f6587',
         accentColor: '#f5eefc',
         scale: 1.06,
@@ -380,9 +380,9 @@ export function crabBonusWeight(stolenTotal = 0): number {
 }
 
 export function ringWindowMs(ringCount: number): number {
-    if (ringCount <= 3) return 5600;
-    if (ringCount === 4) return 7200;
-    return 8800;
+    if (ringCount <= 3) return 5000;
+    if (ringCount === 4) return 6400;
+    return 7800;
 }
 
 /**

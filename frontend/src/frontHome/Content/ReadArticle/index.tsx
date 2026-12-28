@@ -416,82 +416,75 @@ const ArticleResource = ({id}: {id: string}) => {
                                 style={coverCropStyle(cropFromRow(article))}/>}
                         </div>
                         <motion.div className="readInfoFrame"
-                            initial={{ opacity: 0, x: -30 }}
-                            animate={{ opacity: 1, x: 0 }}
-                            transition={{ duration: 1 }}
+                            initial={{ opacity: 0, y: 12 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.55 }}
                         >
                             <div className="readInfo">
-                                <div className="readAuthor">
-                                    <Flex gap={"small"} align={"center"} className="readAuthorRow">
-                                        <Avatar src={who.avatar || undefined} size={40} className="frontAvatar" />
-                                        <span className="readAuthorName">{who.name}</span>
-                                    </Flex>
-                                    <div className="readTimes">
-                                        <span>{tr("发布于")} {dayjs(article?.createTime).format("YYYY-MM-DD")}</span>
-                                        <span>{tr("更新于")} {dayjs(article?.updateTime).format("YYYY-MM-DD")}</span>
-                                    </div>
-                                </div>
                                 <div className="readMain">
                                     <h1>{article?.noteTitle}</h1>
                                 </div>
-                                <div className="readStats">
-                                    <button
-                                        type="button"
-                                        className={`readStat readFavBtn${faved ? ' isFaved' : ''}`}
-                                        disabled={favBusy}
-                                        title={faved ? tr("取消收藏") : tr("收藏")}
-                                        onClick={toggleFavorite}
-                                    >
-                                        {faved
-                                            ? <StarIcon size={14} />
-                                            : <StarOutlineIcon size={14} />}
-                                        <span className="readFavLabel">{faved ? tr("已收藏") : tr("收藏")}</span>
-                                    </button>
-                                    {views !== null && (
-                                        <span className="readStat readViews" title={tr("累计阅读量")}>
-                                            <EyeIcon size={14} />
-                                            <span className="readViewsNum">{views}</span>
-                                        </span>
-                                    )}
-                                    <button
-                                        type="button"
-                                        className={`readStat readLikeBtn${liked ? ' isLiked' : ''}`}
-                                        disabled={likeBusy}
-                                        aria-pressed={liked}
-                                        title={liked ? tr("取消点赞") : tr("点赞")}
-                                        onClick={toggleLike}
-                                    >
-                                        {liked ? <HeartIcon size={14} /> : <HeartOutlineIcon size={14} />}
-                                        {likes !== null && <span className="readLikeNum">{likes}</span>}
-                                    </button>
-                                    {comments !== null && (
-                                        <span className="readStat readComments" title={tr("讨论数")}>
-                                            <CommentIcon size={14} />
-                                            <span className="readCommentNum">{comments}</span>
-                                        </span>
-                                    )}
+                                <div className="readMetaBar">
+                                    <div className="readAuthor">
+                                        <Flex gap={"small"} align={"center"} className="readAuthorRow">
+                                            <Avatar src={who.avatar || undefined} size={36} className="frontAvatar" />
+                                            <div className="readAuthorMeta">
+                                                <span className="readAuthorName">{who.name}</span>
+                                                <div className="readTimes">
+                                                    <span>{tr("发布于")} {dayjs(article?.createTime).format("YYYY-MM-DD")}</span>
+                                                    <span className="readTimeDot" aria-hidden="true">·</span>
+                                                    <span>{tr("更新于")} {dayjs(article?.updateTime).format("YYYY-MM-DD")}</span>
+                                                </div>
+                                            </div>
+                                        </Flex>
+                                    </div>
+                                    <div className="readStats">
+                                        <button
+                                            type="button"
+                                            className={`readStat readFavBtn${faved ? ' isFaved' : ''}`}
+                                            disabled={favBusy}
+                                            title={faved ? tr("取消收藏") : tr("收藏")}
+                                            onClick={toggleFavorite}
+                                        >
+                                            {faved
+                                                ? <StarIcon size={14} />
+                                                : <StarOutlineIcon size={14} />}
+                                            <span className="readFavLabel">{faved ? tr("已收藏") : tr("收藏")}</span>
+                                        </button>
+                                        {views !== null && (
+                                            <span className="readStat readViews" title={tr("累计阅读量")}>
+                                                <EyeIcon size={14} />
+                                                <span className="readViewsNum">{views}</span>
+                                            </span>
+                                        )}
+                                        <button
+                                            type="button"
+                                            className={`readStat readLikeBtn${liked ? ' isLiked' : ''}`}
+                                            disabled={likeBusy}
+                                            aria-pressed={liked}
+                                            title={liked ? tr("取消点赞") : tr("点赞")}
+                                            onClick={toggleLike}
+                                        >
+                                            {liked ? <HeartIcon size={14} /> : <HeartOutlineIcon size={14} />}
+                                            {likes !== null && <span className="readLikeNum">{likes}</span>}
+                                        </button>
+                                        {comments !== null && (
+                                            <span className="readStat readComments" title={tr("讨论数")}>
+                                                <CommentIcon size={14} />
+                                                <span className="readCommentNum">{comments}</span>
+                                            </span>
+                                        )}
+                                    </div>
                                 </div>
-                                <motion.div
-                                    initial={{ scaleX: 0 }}
-                                    animate={{ scaleX: 1 }}
-                                    transition={{ duration: 1, delay: 0.5 }}
-                                    style={{
-                                        position:'absolute',
-                                        bottom: -20,
-                                        width: "100%",
-                                        height: "2px",
-                                        background: "#aec8c8",
-                                        marginTop: "10px",
-                                        transformOrigin: "left",
-                                    }}
-                                />
                             </div>
                         </motion.div>
                     </div>
-                    <div className='readDescription'>
-                        <span className="readDescriptionLabel">{tr("内容概述:")}</span>
-                        <p>{article?.description}</p>
-                    </div>
+                    {article?.description?.trim() ? (
+                        <div className='readDescription'>
+                            <span className="readDescriptionLabel">{tr("内容概述")}</span>
+                            <p>{article.description}</p>
+                        </div>
+                    ) : null}
                     <div className='readContent markdown-body'>
                         <motion.div
                             className='readBody'

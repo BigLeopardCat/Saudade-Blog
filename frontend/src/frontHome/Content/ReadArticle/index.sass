@@ -47,7 +47,7 @@ html
     .readCoverMedia::before
       content: ' '
       position: absolute
-      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.5) 0%, rgba(0, 0, 0, 0) 100%)
+      background: linear-gradient(180deg, rgba(10, 16, 26, 0.24) 0%, rgba(10, 16, 26, 0.42) 55%, rgba(10, 16, 26, 0.62) 100%)
       top: 0
       left: 0
       bottom: 0
@@ -66,79 +66,101 @@ html
       z-index: 2
       position: absolute
       inset: 0
+      display: flex
+      align-items: center
+      justify-content: center
+      padding: 20px 24px
+      box-sizing: border-box
       pointer-events: none
     .readInfo
       pointer-events: auto
       z-index: 2
-      width: 880px
-      max-width: calc(100% - 48px)
-      position: absolute
-      left: 50%
-      bottom: 24px
-      transform: translateX(-50%)
-      color: #fff1eb
-      display: grid
-      --read-side: 180px
-      grid-template-columns: var(--read-side) minmax(0, 1fr) var(--read-side)
-      column-gap: 24px
-      align-items: center
-      background: rgba(0, 0, 0, 0.25)
-      backdrop-filter: blur(8px)
-      -webkit-backdrop-filter: blur(8px)
-      padding: 16px 24px
-      border-radius: 12px
+      width: min(840px, 100%)
+      max-width: 100%
+      position: relative
+      color: #fff5f0
+      display: flex
+      flex-direction: column
+      gap: 14px
+      background: rgba(15, 23, 38, 0.46)
+      backdrop-filter: blur(10px) saturate(1.12)
+      -webkit-backdrop-filter: blur(10px) saturate(1.12)
+      border: 1px solid rgba(255, 245, 240, 0.18)
+      padding: 20px 26px
+      border-radius: 16px
+      box-sizing: border-box
 
-      // A fixed author track keeps the article title centered.
+      .readMain
+        min-width: 0
+        width: 100%
+
+        h1
+          text-align: center
+          margin: 0
+          font-size: clamp(1.42rem, 2.2vw, 1.98rem)
+          font-weight: 700
+          line-height: 1.36
+          letter-spacing: -0.01em
+          color: #fff8f4
+          text-shadow: 0 2px 12px rgba(0, 0, 0, 0.34)
+          overflow: visible
+          word-break: break-word
+          text-wrap: balance
+
+      .readMetaBar
+        display: flex
+        flex-wrap: wrap
+        align-items: center
+        justify-content: space-between
+        gap: 12px 18px
+        padding-top: 12px
+        border-top: 1px solid rgba(255, 245, 240, 0.2)
+
       .readAuthor
         display: flex
-        flex-direction: column
-        gap: 6px
+        align-items: center
         min-width: 0
 
-        // Long names may shrink inside the fixed author column.
         .readAuthorRow
           display: flex
           align-items: center
-          gap: 8px
+          gap: 10px
           min-width: 0
 
-          // Keep the avatar square while the name shrinks.
           .frontAvatar
             flex: 0 0 auto
 
+        .readAuthorMeta
+          display: flex
+          flex-direction: column
+          gap: 3px
+          min-width: 0
+
         .readAuthorName
           min-width: 0
+          font-size: 13.5px
+          font-weight: 600
+          line-height: 1.25
           overflow: hidden
           text-overflow: ellipsis
           white-space: nowrap
 
         .readTimes
           display: flex
-          flex-direction: column
+          flex-wrap: wrap
+          align-items: center
+          gap: 2px 6px
           font-size: 12px
-          line-height: 1.25
+          line-height: 1.3
+          color: rgba(255, 245, 240, 0.82)
           white-space: nowrap
 
-      .readMain
-        min-width: 0
-
-        h1
-          text-align: center
-          // Limit the title to two lines to keep the cover metadata height stable.
-          display: -webkit-box
-          -webkit-line-clamp: 2
-          -webkit-box-orient: vertical
-          overflow: hidden
-          margin: 0
-          line-height: 1.2
-          min-height: 2.4em
-          word-break: break-word
-
-        // The more-specific title selector must not override the mobile font size.
+        .readTimeDot
+          opacity: 0.65
 
       .readStats
         display: grid
-        grid-template-columns: 1fr 1fr
+        grid-template-columns: repeat(4, auto)
         gap: 6px
         min-width: 0
 
@@ -195,34 +217,48 @@ html
         border-color: #ffb3c6
 
   .readDescription
-    padding: 25px
+    box-sizing: border-box
+    padding: 18px 24px
     max-width: 880px
-    width: 80%
+    width: calc(100% - 40px)
     background: rgba(222, 222, 222, 0.5)
     box-shadow: 0 1px 30px -4px #e8e8e8
-    border-radius: 10px
-    margin: 20px 20px 0
+    border-radius: 16px
+    margin: 26px auto 22px
+    position: relative
+    overflow: hidden
+
+    &::before
+      content: ''
+      position: absolute
+      left: 0
+      top: 14px
+      bottom: 14px
+      width: 4px
+      border-radius: 0 4px 4px 0
+      background: var(--scene-accent, #a64e70)
 
     .readDescriptionLabel
-      font-size: 15px
-      font-weight: 600
-      margin-right: 10px
+      display: inline-flex
+      align-items: center
+      gap: 6px
+      font-size: 13px
+      font-weight: 700
+      letter-spacing: 0.04em
+      margin-bottom: 6px
       color: inherit
 
-    i
-      display: block
-      width: max-content
-      height: 25px
-      border-bottom: 2px solid #939ad8
     p
+      margin: 0
       color: var(--font-title-color)
-      line-height: 30px
+      font-size: 15px
+      line-height: 1.78
   .readContent
     background: transparent
     max-width: 880px
     width: 80%
     height: auto
-    padding: 20px 22px
+    padding: 26px 28px
     margin: 0 auto 0
     border-radius: 8px
     word-wrap: break-word
@@ -445,43 +481,50 @@ html
 @media only screen and (max-width: 768px)
   .readContent
     width: 100% !important
-    padding: 12px 10px !important
+    padding: 16px 12px !important
   .readDescription
-    width: 100% !important
-    padding: 12px !important
+    width: calc(100% - 24px) !important
+    margin: 18px auto 16px !important
+    padding: 14px 16px 14px 18px !important
   .readCover
     .readInfoFrame
       position: relative !important
       inset: auto !important
-      padding: 16px 0
+      display: block !important
+      padding: 14px 0 4px !important
     .readInfo
-      grid-template-columns: 1fr !important
-      row-gap: 10px !important
-      width: calc(100% - 32px) !important
-      max-width: calc(100% - 32px) !important
+      width: calc(100% - 24px) !important
+      max-width: calc(100% - 24px) !important
       position: relative !important
-      left: auto !important
-      bottom: auto !important
-      transform: none !important
       margin: 0 auto
+      gap: 10px !important
       color: var(--font-title-color) !important
       background: var(--pic-background-cover, #fff6fa) !important
-      padding: 12px 16px !important
-      h1
+      border-color: var(--washi-line, rgba(198, 152, 192, 0.35)) !important
+      padding: 14px 16px !important
+      .readMain h1
         color: inherit !important
+        text-shadow: none !important
+        font-size: 1.35rem !important
+      .readMetaBar
+        flex-direction: column
+        align-items: stretch !important
+        border-top-color: var(--washi-line, rgba(198, 152, 192, 0.28)) !important
+      .readAuthor .readTimes
+        color: var(--scene-muted, #6f5b72) !important
+      .readStats
+        grid-template-columns: 1fr 1fr !important
       .readStat
         color: inherit !important
         border-color: var(--washi-line, rgba(198, 152, 192, 0.42))
-      h1
-        font-size: 1.4rem
   // Compact cells and relative labels keep the two-row mobile layout within bounds.
   .readContainer
     .readCover
       .readInfo
         .readStats
-          gap: 4px
+          gap: 6px
         .readStat
-          height: 24px
+          height: 26px
           padding: 0 8px
           font-size: 12px
 

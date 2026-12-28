@@ -10,7 +10,7 @@ import NoteByline from '../NoteByline'
 import {CommentIcon, EyeIcon, HeartIcon, StarIcon} from '../NoteStatIcons'
 import {renderNoteTagsCollapsed} from '../../apis/TagMethods'
 import {statCells} from '../../utils/noteStats'
-import {CARD_ASPECT, carouselCropOf, coverCropStyle, cropFromRow, type CoverCrop} from '../../utils/coverCrop'
+import {CARD_ASPECT, CAROUSEL_ASPECT, cardCoverUrl, carouselCropOf, coverCropStyle, cropFromRow, type CoverCrop} from '../../utils/coverCrop'
 
 /** Icons correspond to the normalized stat cell keys. */
 const STAT_ICON: Record<string, ReactNode> = {
@@ -57,6 +57,8 @@ export default function ArticleCard({item, categories = [], avatar = '', name = 
     const Heading = 'h3'
     const hasTags = (item.noteTagRefs ?? item.noteTags)?.length > 0
     const imageCrop = crop === undefined ? (featured ? carouselCropOf(item) : cropFromRow(item)) : crop
+    const coverAspect = featured ? CAROUSEL_ASPECT : CARD_ASPECT
+    const coverSrc = preview ? item.cover : cardCoverUrl(item.cover, featured ? 480 : 960)
     return <article className={`ArticleCard ${className}`} data-card-kind={featured ? 'featured' : 'article'}
         onClick={event => {
             if (preview || (event.target as Element).closest('a,button,.tags')) return
@@ -67,10 +69,10 @@ export default function ArticleCard({item, categories = [], avatar = '', name = 
         }}>
         {number !== undefined && <span className="ArticleNumber">{String(number).padStart(2, '0')}</span>}
         <div className="ArticleMedia">
-            <div className="ArticleCover" style={{aspectRatio: CARD_ASPECT}}>
+            <div className="ArticleCover" style={{aspectRatio: coverAspect}}>
                 {imageVisible && (preview
-                    ? <img src={resolveApiAssetUrl(item.cover)} alt="" style={coverCropStyle(imageCrop)}/>
-                    : <AssetImage pending={<SweepLoading/>} alt={item.noteTitle} src={item.cover} style={coverCropStyle(imageCrop)}/>)}
+                    ? <img src={resolveApiAssetUrl(coverSrc)} alt="" style={coverCropStyle(imageCrop)}/>
+                    : <AssetImage pending={<SweepLoading/>} alt={item.noteTitle} src={coverSrc} style={coverCropStyle(imageCrop)}/>)}
             </div>
         </div>
         <div className="ArticleContent">

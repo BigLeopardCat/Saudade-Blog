@@ -86,8 +86,11 @@ for (const width of [375, 1440]) {
     await page.screenshot({clip, path: test.info().outputPath('pinned-dark.png')})
     await page.locator('.frontRoot').evaluate(el => el.classList.remove('frontDark'))
     await page.locator('#home-articles').scrollIntoViewIfNeeded()
-    await expect(page.locator('#home-articles .ArticleTitle').first()).toHaveCSS('font-size', '19px')
-    await expect(page.locator('#home-articles .ArticleCard').first()).toHaveCSS('height', '256px')
+    await expect(page.locator('#home-articles .ArticleTitle').first()).toHaveCSS('font-size', '18px')
+    const feedCover = (await page.locator('#home-articles .ArticleCover').first().boundingBox())!
+    const feedContent = (await page.locator('#home-articles .ArticleContent').first().boundingBox())!
+    expect(feedCover.width / feedCover.height).toBeCloseTo(16 / 9, 1)
+    expect(feedContent.y).toBeGreaterThanOrEqual(feedCover.y + feedCover.height - 1)
     await page.screenshot({fullPage: true, path: test.info().outputPath('pinned-feed-comparison.png')})
   })
 }

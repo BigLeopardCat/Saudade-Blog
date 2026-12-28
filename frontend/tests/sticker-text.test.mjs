@@ -130,10 +130,10 @@ console.log('\n── 接线 ──');
     const css = readFileSync(path.join(root, 'src/index.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 
     ok(/<StickerText text=\{n\.content\} \/>/.test(uc), '个人中心通知列表：正文过 StickerText');
-    ok(/className="ucNoticeDetailBody">\s*<StickerText text=\{n\.content\}/.test(uc),
-        '个人中心通知详情：正文同样过 StickerText（放大后不许退回字面量）');
-    ok(/<StickerText text=\{pending\?\.content \|\| ''\} \/>/.test(ann),
-        '公告弹窗：正文过 StickerText（同一条内容两处显示，不能只修个人中心）');
+    ok(/className="ucNoticeDetailBody">\s*<AnnouncementMarkdown text=\{n\.content\}/.test(uc),
+        '个人中心通知详情：正文过 AnnouncementMarkdown（含 Markdown + 贴纸渲染）');
+    ok(/<AnnouncementMarkdown text=\{pending\?\.content \|\| ''\} \/>/.test(ann),
+        '公告弹窗：正文过 AnnouncementMarkdown（含 Markdown + 贴纸渲染）');
     ok(!/<div className="ucBodyText">\{n\.content\}<\/div>/.test(uc),
         '旧的裸文本渲染已经没有了（防止只加新的一处、旧的没删）');
 

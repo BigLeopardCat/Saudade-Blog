@@ -54,14 +54,14 @@ describe('FishingGame v2 catalog, 10% miss & crab revenge mechanics', () => {
         expect(boostedCrabs).toBeGreaterThan(baseCrabs);
 
         // Anti-spoiling difficulty: legendary/epic always roll 5 rings, while common catches randomize 3-5.
-        expect(rollChallengeProfile('golden_tuna', () => 0.01)).toEqual({ringCount: 5, qteWindowMs: 8800});
-        expect(rollChallengeProfile('koi', () => 0.01)).toEqual({ringCount: 5, qteWindowMs: 8800});
+        expect(rollChallengeProfile('golden_tuna', () => 0.01)).toEqual({ringCount: 5, qteWindowMs: 7800});
+        expect(rollChallengeProfile('koi', () => 0.01)).toEqual({ringCount: 5, qteWindowMs: 7800});
         expect(rollChallengeProfile('sardine', () => 0.1).ringCount).toBe(3);
         expect(rollChallengeProfile('sardine', () => 0.6).ringCount).toBe(4);
         expect(rollChallengeProfile('sardine', () => 0.9).ringCount).toBe(5);
-        expect(ringWindowMs(3)).toBe(5600);
-        expect(ringWindowMs(4)).toBe(7200);
-        expect(ringWindowMs(5)).toBe(8800);
+        expect(ringWindowMs(3)).toBe(5000);
+        expect(ringWindowMs(4)).toBe(6400);
+        expect(ringWindowMs(5)).toBe(7800);
 
         const seq = rollDirectionSequence(5, () => 0.5);
         expect(seq).toHaveLength(5);
@@ -116,8 +116,14 @@ describe('FishingGame v2 catalog, 10% miss & crab revenge mechanics', () => {
         expect(loadGuestFishingState()).toEqual(emptyFishingState());
     });
 
-    it('runs Dredge concentric-ring progression from outer ring inward with perfect bonus and miss cooldown', () => {
-        const wheel = createDredgeWheel(['up', 'right', 'down'], 7800);
+    it('runs Dredge concentric-ring progression from outer ring inward with varied rhythm targets and miss cooldown', () => {
+        // Deterministic LCG for reproducible non-overlapping varied arc testing
+        let seed = 42;
+        const seededRandom = () => {
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            return seed / 0x100000000;
+        };
+        const wheel = createDredgeWheel(['up', 'right', 'down'], 5000, seededRandom);
         expect(wheel.rings).toHaveLength(3);
         expect(wheel.activeRing).toBe(0);
         expect(wheel.rings[0].radiusRatio).toBeGreaterThan(wheel.rings[1].radiusRatio);
@@ -127,8 +133,20 @@ describe('FishingGame v2 catalog, 10% miss & crab revenge mechanics', () => {
         advanceDredgeWheel(wheel, 0.5);
         expect(wheel.pointerDeg).toBeGreaterThan(0);
 
-        // Miss outside segments imposes penalty and cooldown
-        wheel.pointerDeg = normalizeDeg(wheel.rings[0].segments[0].startDeg - 25);
+        // Find a guaranteed gap angle outside all segments on ring 0
+        const ring0 = wheel.rings[0];
+        let missAngle = 0;
+        for (let deg = 0; deg < 360; deg += 3) {
+            const inside = ring0.segments.some(seg => {
+                const delta = normalizeDeg(deg - normalizeDeg(seg.startDeg - 4));
+                return delta <= seg.spanDeg + 8;
+            });
+            if (!inside) {
+                missAngle = deg;
+                break;
+            }
+        }
+        wheel.pointerDeg = missAngle;
         const miss = evaluateDredgeTap(wheel, 1000);
         expect(miss).toEqual({kind: 'miss', penaltyMs: DREDGE_MISS_PENALTY_MS});
         expect(wheel.activeRing).toBe(0);
@@ -147,26 +165,42 @@ describe('FishingGame v2 catalog, 10% miss & crab revenge mechanics', () => {
         expect(wheel.rings[0].cleared).toBe(true);
         expect(wheel.activeRing).toBe(1);
 
-        // Hit green edge on ring 1 -> advances to ring 2
+        // Hit non-gold green edge on ring 1 -> advances to ring 2
         const seg1 = wheel.rings[1].segments[0];
-        wheel.pointerDeg = normalizeDeg(seg1.startDeg + 4);
+        wheel.pointerDeg = normalizeDeg(seg1.startDeg + 0.5);
         const hit1 = evaluateDredgeTap(wheel, 2000);
         expect(hit1).toEqual({kind: 'hit', completed: false, nextRing: 2, bonusMs: 0});
 
         // Hit innermost ring 2 -> completes the catch
         const seg2 = wheel.rings[2].segments[0];
-        wheel.pointerDeg = normalizeDeg(seg2.startDeg + 4);
+        wheel.pointerDeg = normalizeDeg(seg2.startDeg + 0.5);
         const finish = evaluateDredgeTap(wheel, 2500);
         expect(finish).toEqual({kind: 'hit', completed: true, nextRing: 3, bonusMs: 0});
 
-        // Enforces 3-ring minimum even for short sequences, accelerated speeds, and up to 5 rings
-        const minWheel = createDredgeWheel(['up', 'left'], 5600);
+        // Enforces 3-ring minimum, higher sweep speeds, randomized varied-length segments (including 3-4 segments)
+        const minWheel = createDredgeWheel(['up', 'left'], 5000, seededRandom);
         expect(minWheel.rings).toHaveLength(3);
-        expect(minWheel.rings[0].speedDegPerSec).toBeGreaterThanOrEqual(175);
-        const maxWheel = createDredgeWheel(['up', 'right', 'down', 'left', 'up'], 8800);
+        expect(minWheel.rings[0].speedDegPerSec).toBeGreaterThanOrEqual(195);
+        const maxWheel = createDredgeWheel(['up', 'right', 'down', 'left', 'up'], 7800, seededRandom);
         expect(maxWheel.rings).toHaveLength(5);
-        expect(maxWheel.rings[4].segments).toHaveLength(1);
-        expect(maxWheel.rings[4].speedDegPerSec).toBeGreaterThanOrEqual(320);
+        expect(maxWheel.rings[4].segments.length).toBeGreaterThanOrEqual(1);
+        expect(maxWheel.rings[4].segments.length).toBeLessThanOrEqual(3);
+        expect(maxWheel.rings[4].speedDegPerSec).toBeGreaterThanOrEqual(355);
+
+        let sawThreePlusSegs = false;
+        let sawMixedLengths = false;
+        for (let i = 0; i < 20; i++) {
+            const sample = createDredgeWheel(['up', 'right', 'down', 'left'], 6400, seededRandom);
+            for (const r of sample.rings) {
+                if (r.segments.length >= 3) sawThreePlusSegs = true;
+                const spans = r.segments.map(s => s.spanDeg);
+                if (spans.length >= 2 && Math.max(...spans) - Math.min(...spans) >= 4) {
+                    sawMixedLengths = true;
+                }
+            }
+        }
+        expect(sawThreePlusSegs).toBe(true);
+        expect(sawMixedLengths).toBe(true);
         expect(CATCH_CATALOG.every(item => item.qteLength >= 3)).toBe(true);
         expect(EMPTY_CATCH_ITEM.qteLength).toBeGreaterThanOrEqual(3);
     });

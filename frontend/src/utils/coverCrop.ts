@@ -22,9 +22,19 @@ export interface CoverCropRow {
 export const DEFAULT_CROP: CoverCrop = { x: 0.5, y: 0.5, z: 1 }
 export const COMPLETE_COVER: CoverCrop = { ...DEFAULT_CROP, fit: 'contain' }
 
-export const CARD_ASPECT = 4 / 3
-export const CAROUSEL_ASPECT = CARD_ASPECT
-export const DETAIL_ASPECT = 3.5
+export const CARD_ASPECT = 16 / 9
+export const CAROUSEL_ASPECT = 4 / 3
+export const DETAIL_ASPECT = 2.6
+
+const PUBLIC_MEDIA_RE = /^\/api\/public\/media\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** Request a crisp Lanczos3 downscaled cover rendition for local/managed public media assets. */
+export const cardCoverUrl = (src?: string, width: 480 | 960 | 1440 = 960): string => {
+    const raw = (src || '').trim()
+    if (!raw) return ''
+    if (PUBLIC_MEDIA_RE.test(raw)) return `${raw}?w=${width}`
+    return raw
+}
 
 export const MIN_ZOOM = 1
 export const MAX_ZOOM = 4

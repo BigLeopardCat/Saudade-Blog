@@ -145,7 +145,7 @@ const CoverCropModal: React.FC<Props> = ({open, src, initialCarousel, initialCar
             {key: 'card', label: '文章卡片 / 详情页', children: pane('card', card, CARD_ASPECT)},
             {key: 'carousel', label: '首页置顶轮播', children: pane('carousel', carousel, CAROUSEL_ASPECT)},
         ]}/>
-        <p className="ccNote">保留原图片。竖图、海报和带文字的图片建议完整显示；照片可裁切突出主体。</p>
+        <p className="ccNote">保留原图片。推荐统一使用 16:9 横图（如 1600×900 / 1536×864），主体放在画面中段 65% 安全区；竖图或带文字海报建议选择「完整显示」。</p>
     </Modal>
 }
 export default CoverCropModal

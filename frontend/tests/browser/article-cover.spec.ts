@@ -291,9 +291,10 @@ test('article data loading preserves the Bongo Cat visual and unmounts when read
 
 
 for (const width of [375, 1440]) {
-    test(`detail cover keeps a 3.5:1 image and readable metadata at ${width}px`, async ({page, sandboxURL}) => {
+    test(`detail cover keeps a 2.6:1 image and full untruncated title at ${width}px`, async ({page, sandboxURL}) => {
         await page.setViewportSize({width, height: 900})
-        await article(page, '/ratio-cover.svg', {coverFit: 'cover'})
+        const longTitle = 'Saudade Blog Agent 写入安全：身份委托、人工确认、幂等账本与跨仓防线全解析'
+        await article(page, '/ratio-cover.svg', {coverFit: 'cover', noteTitle: longTitle})
         await page.route('**/ratio-cover.svg', route => route.fulfill({contentType: 'image/svg+xml', body: portrait}))
         await page.goto(sandboxURL)
         const frame = page.locator('.readCoverMedia')
@@ -305,9 +306,15 @@ for (const width of [375, 1440]) {
         const media = await frame.boundingBox()
         const info = await page.locator('.readInfo').boundingBox()
         expect(media && info).toBeTruthy()
-        expect(Math.abs(media!.width / media!.height - 3.5)).toBeLessThan(0.02)
+        expect(Math.abs(media!.width / media!.height - 2.6)).toBeLessThan(0.02)
         expect(info!.x).toBeGreaterThanOrEqual(0)
         expect(info!.x + info!.width).toBeLessThanOrEqual(width + 1)
+        const heading = page.locator('.readInfo .readMain h1')
+        await expect(heading).toHaveText(longTitle)
+        expect(await heading.evaluate(el => ({
+            clamp: getComputedStyle(el).webkitLineClamp,
+            clipped: el.scrollHeight > el.clientHeight + 2,
+        }))).toEqual({clamp: 'none', clipped: false})
         if (width < 768) expect(info!.y).toBeGreaterThanOrEqual(media!.y + media!.height)
         else expect(info!.y).toBeGreaterThanOrEqual(media!.y)
     })

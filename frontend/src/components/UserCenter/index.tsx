@@ -20,6 +20,7 @@ import {applyQuotaReset, errMsg, getMyQuota, ok} from "../../apis/ProfileMethods
 
 import AvatarCropModal from '../AvatarCropModal'
 import StickerText from '../StickerText'
+import AnnouncementMarkdown from '../AnnouncementMarkdown'
 import { RoleBadge } from '../RoleBadge'
 import { DEFAULT_AVATAR_URL } from './identity'
 
@@ -411,7 +412,7 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
             </div>
             <div className="ucNoticeDetailTitle">{sensitiveTitle(n.title, n.isSensitive)}</div>
             <div className="ucNoticeDetailBody">
-                <StickerText text={n.content} />
+                <AnnouncementMarkdown text={n.content} />
             </div>
             <div className="ucDetailReturnRow">
                 <Button

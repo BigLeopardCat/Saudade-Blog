@@ -59,18 +59,14 @@ const LABEL = INFO + ' .readFavLabel';
 /** 簇里的每一支（几何唯一性判据的作用域，见 ③） */
 const CLUSTER_MEMBERS = [STAT, FAV, LIKE, VIEWS, COMMENTS];
 
-console.log('\n① 整簇：住一个 wrapper、2×2 两列等宽');
+console.log('\n① 整簇：住一个 wrapper、桌面单行四件等高');
 {
     ok(decl(CLUSTER, 'display', 'grid').found, '  四件同簇（display: grid）');
-    ok(decl(CLUSTER, 'grid-template-columns', '1fr 1fr').found,
-        '  2×2：两列 `1fr 1fr`（等宽，不是"内容多宽就多宽"）');
+    ok(decl(CLUSTER, 'grid-template-columns', 'repeat(4, auto)').found,
+        '  桌面四件同行等高排布（repeat(4, auto)）');
     const g = decl(CLUSTER, 'gap', '6px');
     ok(g.found && g.match, '  四件之间固定 6px（不再是"各簇自带 margin"那种间接间距）', g);
-    // `margin-top: 6px` 是竖排那一版的账（整簇与中区标题错开一点）。2×2 之后整簇只有
-    // 66px 高、由 `align-items: center` 摆正，那 6px 只会把右区往下推、与左区错开。
     ok(!decl(CLUSTER, 'margin-top', '6px').found, '  竖排那一版的 margin-top: 6px 已撤');
-    // 格子的宽是定死的（= 侧轨 180px ÷ 2），`min-width: 0` 是"内容再宽也别把格子顶出
-    // 轨道"的兜底 —— 长文案不截断的话会画出胶囊之外（几何判据在 .test.py 的 ②b）。
     ok(decl(CLUSTER, 'min-width', '0').found, '  min-width: 0（内容不许把格子顶宽）');
 }
 
@@ -126,7 +122,7 @@ console.log('\n③ 「大小不一」的回归锁：几何只许声明一次');
     const clusterBlock = sassSrc.slice(sassSrc.indexOf('.readStats'), sassSrc.indexOf('.readDescription'));
     ok(!/writing-mode|text-orientation/.test(clusterBlock),
         '  不是 writing-mode 那套竖排（字仍是横的，竖的只是排列方向）', clusterBlock.length);
-    ok(/grid-template-columns:\s*1fr 1fr/.test(clusterBlock), '  2×2 真的落在整簇上（grid-template-columns）');
+    ok(/grid-template-columns:\s*repeat\(4, auto\)/.test(clusterBlock), '  四件单行排布落在整簇上（grid-template-columns）');
     // ⚠️ `order` 前面必须带边界：`border:` 里也含 "order:"（这条第一次写就踩了）
     ok(!/grid-area|grid-column|(?:^|[\s;])order\s*:/.test(clusterBlock),
         '  没有逐件挪位置（顺序 = DOM 顺序）');
@@ -203,76 +199,38 @@ console.log('\n⑥ 源码契约：四件是真的同一个簇的四个孩子');
     }
 }
 
-console.log('\n⑦ 三列锁死：两侧轨道等宽 ⇒ 中区结构性居中（用户第 2 条 + 第 4 条）');
+console.log('\n⑦ 两层居中头栏：完整标题独占首行，作者与统计居次行');
 {
-    ok(decl(INFO, 'display', 'grid').found,
-        '`.readInfo` 是三列车格（不再是 flex 行 —— flex 行里中区的中线 = 卡片中线 +'
-        + ' (左区宽 − 右区宽)/2，居中只能靠"两边碰巧一样宽"）');
-    // ★ 这条是本轮居中的**全部依据**：两条侧轨写同一个变量 ⇒ 结构上必然等宽
-    // ⇒ 中区的中线落点必然与卡片中线重合。两个 `var(--read-side)` 少一个就退回
-    // "谁宽谁说了算"，那时标题看着又偏了。
-    const cols = decl(INFO, 'grid-template-columns',
-                      'var(--read-side) minmax(0, 1fr) var(--read-side)');
-    ok(cols.found && cols.match, '  ★两侧轨道同宽（同一个 `--read-side` 写两遍）', cols);
-    ok(decl(INFO, '--read-side', '180px').found,
-        '  侧轨 180px（由左区最长的「发布于 2026-10-01」@12px 定，不是随手取的数）');
-    const gap = decl(INFO, 'column-gap', '24px');
-    ok(gap.found && gap.match, '  三区之间是固定间距 24px', gap);
-    // ⚠️ 中区那条写成 `minmax(0, 1fr)`：`1fr` 等价于 `minmax(auto, 1fr)`，下限是这一格的
-    // min-content。（今天 `h1` 那条 `word-break: break-word` 已把 min-content 压到一个字，
-    // 无头探针实测两种写法结果相同 —— 所以这是"不依赖 word-break"的显式形式，
-    // 哪天 word-break 被改回 `normal`，少写 `minmax(0, …)` 当场顶宽、clamp 失效。）
-    ok(/minmax\(0,\s*1fr\)/.test(cols.value || ''),
-        '  中区轨道 `minmax(0, 1fr)`（`1fr` 的下限是 min-content，本仓靠 word-break 兜着）', cols);
-    ok(decl(INFO, 'align-items', 'center').found, '  三区在行内竖直居中');
-    // 左区：一列（头像+名字一行、两个时间两行）
-    ok(decl(INFO + ' .readAuthor', 'flex-direction', 'column').found, '左区是一列（作者行 + 时间行）');
-    ok(decl(INFO + ' .readAuthor', 'min-width', '0').found,
-        '  左区 `min-width: 0`（否则长昵称会画出 180px 的轨道之外）');
-    // 名字截断必须真的挂在名字那一层：轨道是定宽的，截不住就等于把标题重新推偏
+    ok(decl(INFO, 'display', 'flex').found && decl(INFO, 'flex-direction', 'column').found,
+        '`.readInfo` 为两层竖排（标题独占整行，避免长标题被两侧轨道挤压截断）');
+    ok(decl(INFO + ' .readMetaBar', 'justify-content', 'space-between').found,
+        '  次行 `.readMetaBar` 左右分布作者信息与统计胶囊');
+    ok(decl(INFO + ' .readAuthor', 'min-width', '0').found, '左区 `min-width: 0`');
     const AUTHOR = INFO + ' .readAuthor';
     const nm = decl(AUTHOR + ' .readAuthorName', 'text-overflow', 'ellipsis');
-    ok(nm.found && nm.match, '  长昵称在 `.readAuthorName` 上截断（不是把轨道顶宽）', nm);
-    ok(decl(AUTHOR + ' .readAuthorName', 'white-space', 'nowrap').found, '  名字不折行（截断的前提）');
-    // 头像不许被名字挤扁：flex 项默认 shrink ⇒ 实测 40 → 33px 的一个椭圆
+    ok(nm.found && nm.match, '  长昵称在 `.readAuthorName` 上截断', nm);
+    ok(decl(AUTHOR + ' .readAuthorName', 'white-space', 'nowrap').found, '  名字不折行');
     ok(decl(AUTHOR + ' .readAuthorRow .frontAvatar', 'flex', '0 0 auto').found,
-        '  头像 `flex: 0 0 auto`（该缩的只有名字，实测不加这条头像会被压成 33px）');
-    // 两个时间：竖排两行、字号小一档
-    ok(decl(AUTHOR + ' .readTimes', 'flex-direction', 'column').found, '两个时间竖排两行');
-    ok(decl(AUTHOR + ' .readTimes', 'font-size', '12px').found, '  字号 12px（比标题小一档，不与正文抢注意力）');
-    ok(decl(AUTHOR + ' .readTimes', 'white-space', 'nowrap').found, '  不折行（定宽轨道的另一半天）');
-    ok(decl(INFO + ' .readMain', 'min-width', '0').found, '中区 `min-width: 0`');
+        '  头像 `flex: 0 0 auto`');
+    ok(decl(AUTHOR + ' .readTimes', 'font-size', '12px').found, '  时间字号 12px');
+    ok(decl(INFO + ' .readMain', 'min-width', '0').found, '标题区 `min-width: 0`');
     const ta = decl(INFO + ' .readMain h1', 'text-align', 'center');
-    ok(ta.found && ta.match, '  ★标题居中（用户第 2 条「中间是居中标题显示区域」）', ta);
-    const clamp = decl(INFO + ' .readMain h1', '-webkit-line-clamp', '2');
-    ok(clamp.found && clamp.match, '标题两行封顶（三行会把整张卡拉高 ⇒ 底边跟着挪）', clamp);
-    const mh = decl(INFO + ' .readMain h1', 'min-height', '2.4em');
-    ok(mh.found && mh.match, '  两行**预留**：一行标题也占两行的高度', mh);
-    // ⚠️ 一写 font-size 就会把手机档那条 `.readCover .readInfo h1`（0,3,1）永久盖掉
-    // ——媒体查询不改特异性，本块是 (0,4,0)。判据：本块里不许出现 font-size。
-    const mainH1 = rules.get(INFO + ' .readMain h1') || '';
-    ok(!/(?:^|;)\s*font-size\s*:/.test(mainH1),
-        '  桌面这条**不写 font-size**（否则手机档的 1.4rem 被静默盖掉）', mainH1.slice(0, 80));
-    // 日期搬去左区之后中区里没有 <h3> 了，那条 `h3 { margin: 0 }` 必须一起走
-    // （留着就是一条永远挂不上的死规则，下次有人照着它找日期会白找一场）。
-    // 只看 `.readInfo` 这一支的选择器：正文 `.markdown-body` 里那几条 h2/h3 是另一回事。
+    ok(ta.found && ta.match, '  ★标题居中', ta);
+    ok(!decl(INFO + ' .readMain h1', '-webkit-line-clamp', '2').found,
+        '  ★标题不截断（无 -webkit-line-clamp，完整展示长标题）');
     const deadH3 = [...rules.keys()].filter((s) => s.startsWith(INFO) && /\bh3$/.test(s));
-    ok(deadH3.length === 0, '  中区里那条 h3 规则已随日期一起拆掉（没有死规则留在原地）', deadH3);
-    // TSX 侧：结构真的分了三区，否则上面那些规则一条也挂不上
+    ok(deadH3.length === 0, '  没有残留的 h3 死规则', deadH3);
     const tsx = readFileSync(TSX_FILE, 'utf8');
-    ok(/className="readAuthor"/.test(tsx) && /className="readMain"/.test(tsx),
-        'index.tsx 里挂上了 readAuthor / readMain 两个类名');
-    ok(/<div className="readMain">\s*<h1>/.test(tsx), '  中区里只有标题');
-    ok(!/<h3>/.test(tsx), '  tsx 里不再渲染 <h3>（日期已搬去左区）');
+    ok(/className="readAuthor"/.test(tsx) && /className="readMain"/.test(tsx) && /className="readMetaBar"/.test(tsx),
+        'index.tsx 里挂上了 readMain / readMetaBar / readAuthor 类名');
+    ok(/<div className="readMain">\s*<h1>/.test(tsx), '  首行中区只放完整标题');
+    ok(!/<h3>/.test(tsx), '  tsx 里不再渲染 <h3>');
     ok(/<span className="readAuthorName">\{who\.name\}<\/span>/.test(tsx),
-        '作者名包在 `.readAuthorName` 里（截断要有个元素可挂）');
-    // 两个时间都是**本文数据**：发布时间用 createTime、更新时间用 updateTime
+        '作者名包在 `.readAuthorName` 里');
     ok(/\{tr\("发布于"\)\} \{dayjs\(article\?\.createTime\)\.format\("YYYY-MM-DD"\)\}/.test(tsx)
        && /\{tr\("更新于"\)\} \{dayjs\(article\?\.updateTime\)\.format\("YYYY-MM-DD"\)\}/.test(tsx),
-        '左区两个时间取自 createTime / updateTime（不是同一个值抄两遍）');
-    // 右区那簇是**直接子项**（它自己占第三条轨道）—— 嵌进中区就跑进标题那一列了
-    ok(/<div className="readStats">/.test(tsx) && /readInfo[\s\S]{0,60}readStats/.test(tsx) === false,
-        '  簇与 readMain 是并列的兄弟（结构由缩进决定，这里只锁类名格式）');
+        '两个时间分别取自 createTime / updateTime');
+    ok(/<div className="readStats">/.test(tsx), '  统计簇存在');
 }
 
 console.log('\n⑧ 源码顺序：`.readStat` 必须排在它的覆盖者之前');

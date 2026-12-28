@@ -223,15 +223,24 @@ pub fn public_id(url: &str) -> Option<uuid::Uuid> {
     (id.to_string() == raw).then_some(id)
 }
 
+#[derive(Debug, Default, Deserialize)]
+pub struct MediaQuery {
+    pub w: Option<u32>,
+}
+
 pub async fn media(
     axum::extract::State(state): axum::extract::State<Arc<crate::routes::AppState>>,
     axum::extract::Path(id): axum::extract::Path<String>,
+    axum::extract::Query(query): axum::extract::Query<MediaQuery>,
     headers: axum::http::HeaderMap,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
     let Some(public_id) = public_id(&format!("/api/public/media/{id}")) else {
         return axum::http::StatusCode::NOT_FOUND.into_response();
     };
+    let resize_w = query
+        .w
+        .filter(|w| super::thumbs::ALLOWED_MEDIA_WIDTHS.contains(w));
     let result = state
         .db
         .query_one(Statement::from_sql_and_values(
@@ -242,7 +251,7 @@ pub async fn media(
         .await;
     match result {
         Ok(Some(row)) => match row.try_get::<i32>("", "image_id") {
-            Ok(id) => serve(state, id, true, Some(&headers)).await,
+            Ok(id) => serve(state, id, true, Some(&headers), resize_w).await,
             Err(_) => axum::http::StatusCode::NOT_FOUND.into_response(),
         },
         Ok(None) => axum::http::StatusCode::NOT_FOUND.into_response(),
@@ -254,7 +263,7 @@ pub async fn content(
     axum::extract::State(state): axum::extract::State<Arc<crate::routes::AppState>>,
     axum::extract::Path(id): axum::extract::Path<i32>,
 ) -> axum::response::Response {
-    serve(state, id, false, None).await
+    serve(state, id, false, None, None).await
 }
 
 async fn serve(
@@ -262,11 +271,15 @@ async fn serve(
     id: i32,
     redirect: bool,
     headers: Option<&axum::http::HeaderMap>,
+    resize_w: Option<u32>,
 ) -> axum::response::Response {
     use axum::{http::StatusCode, response::IntoResponse};
     let result = async {
         let image = super::read(&state.db, 0, id).await?;
         let loc = resolve(&state.db, &image).await?;
+        if let Some(target_w) = resize_w {
+            return super::thumbs::serve_resized_media(state.clone(), &image, &loc, target_w, headers).await;
+        }
         if redirect && loc.storage == Kind::R2 {
             let cfg = r2::load_config(&state.db).await?;
             let creds = r2::load_creds().ok_or_else(error)?;
