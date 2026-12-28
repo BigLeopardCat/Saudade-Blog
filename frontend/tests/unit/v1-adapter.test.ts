@@ -114,16 +114,36 @@ describe('v1Adapter and Batch 1 /api/v1/* frontend migrations', () => {
     it('routes favorites, quota review, todos, announcements, and talks through /api/v1/*', async () => {
         mockRequest.mockResolvedValue({ status: 200, data: { data: [] } });
 
-        await addFavorite(42);
+        mockRequest.mockResolvedValueOnce({
+            status: 200,
+            data: { data: { owner_user_id: 7, article_id: 42, favorited: true, changed: true } },
+        });
+        const added = await addFavorite(42);
         expect(lastCall()).toMatchObject({
             url: '/api/v1/me/favorites/42',
             method: 'POST',
         });
+        expect(added.data.data).toEqual({
+            ownerUserId: 7,
+            noteId: 42,
+            isFavorite: true,
+            changed: true,
+        });
 
-        await removeFavorite(42);
+        mockRequest.mockResolvedValueOnce({
+            status: 200,
+            data: { data: { owner_user_id: 7, article_id: 42, favorited: false, changed: true } },
+        });
+        const removed = await removeFavorite(42);
         expect(lastCall()).toMatchObject({
             url: '/api/v1/me/favorites/42',
             method: 'DELETE',
+        });
+        expect(removed.data.data).toEqual({
+            ownerUserId: 7,
+            noteId: 42,
+            isFavorite: false,
+            changed: true,
         });
 
         await reviewQuotaRequest(9, true, '');

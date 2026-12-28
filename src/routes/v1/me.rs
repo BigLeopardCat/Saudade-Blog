@@ -465,8 +465,10 @@ pub async fn get_activity(
 
 #[derive(Serialize)]
 pub struct FavoriteMutation {
+    pub owner_user_id: i32,
     pub article_id: i32,
     pub favorited: bool,
+    pub changed: bool,
 }
 
 /// `POST /api/v1/me/favorites/{article_id}` (Tier 1)
@@ -519,7 +521,8 @@ pub async fn add_favorite(
             .one(db)
             .await
             .map_err(|e| envelope::db_err("v1_fav_check_existing", &e))?;
-        if already.is_none() {
+        let changed = already.is_none();
+        if changed {
             user_favorite::ActiveModel {
                 user_id: Set(actor.id),
                 note_id: Set(article_id),
@@ -533,8 +536,10 @@ pub async fn add_favorite(
         Ok((
             StatusCode::OK,
             FavoriteMutation {
+                owner_user_id: actor.id,
                 article_id,
                 favorited: true,
+                changed,
             },
         ))
     })
@@ -573,7 +578,7 @@ pub async fn remove_favorite(
     let state_op = Arc::clone(&state);
     run_idempotent(&state.db, ctx, || async move {
         let db = &state_op.db;
-        user_favorite::Entity::delete_many()
+        let del = user_favorite::Entity::delete_many()
             .filter(user_favorite::Column::UserId.eq(actor.id))
             .filter(user_favorite::Column::NoteId.eq(article_id))
             .exec(db)
@@ -582,8 +587,10 @@ pub async fn remove_favorite(
         Ok((
             StatusCode::OK,
             FavoriteMutation {
+                owner_user_id: actor.id,
                 article_id,
                 favorited: false,
+                changed: del.rows_affected > 0,
             },
         ))
     })

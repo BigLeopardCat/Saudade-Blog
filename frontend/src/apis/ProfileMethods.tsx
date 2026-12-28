@@ -1,4 +1,6 @@
 import { v1Request } from "./v1Adapter";
+import getToken from "./getToken";
+import { getUidFromToken } from "../utils/auth";
 import type {
     FavoriteItem,
     Mailbox,
@@ -89,32 +91,36 @@ function getFavoriteState(noteId: number, signal?: AbortSignal) {
 export type FavoriteMutation = { ownerUserId: number; noteId: number; isFavorite: boolean; changed: boolean }
 
 interface V1FavoriteMutation {
+    owner_user_id?: number;
     article_id: number;
     favorited: boolean;
+    changed?: boolean;
 }
 
 function addFavorite(noteId: number) {
+    const fallbackOwner = getUidFromToken(getToken()) ?? 0;
     return v1Request<V1FavoriteMutation, FavoriteMutation>({
         url: `/api/v1/me/favorites/${noteId}`,
         method: "POST",
         map: (raw) => ({
-            ownerUserId: 0,
+            ownerUserId: raw?.owner_user_id ?? fallbackOwner,
             noteId: raw?.article_id ?? noteId,
             isFavorite: raw?.favorited ?? true,
-            changed: true,
+            changed: raw?.changed ?? true,
         }),
     });
 }
 
 function removeFavorite(noteId: number) {
+    const fallbackOwner = getUidFromToken(getToken()) ?? 0;
     return v1Request<V1FavoriteMutation, FavoriteMutation>({
         url: `/api/v1/me/favorites/${noteId}`,
         method: "DELETE",
         map: (raw) => ({
-            ownerUserId: 0,
+            ownerUserId: raw?.owner_user_id ?? fallbackOwner,
             noteId: raw?.article_id ?? noteId,
             isFavorite: raw?.favorited ?? false,
-            changed: true,
+            changed: raw?.changed ?? true,
         }),
     });
 }
