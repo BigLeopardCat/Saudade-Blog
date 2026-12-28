@@ -18,6 +18,74 @@ flock -w 300 9 || { echo "❌ $(date '+%H:%M:%S') 等了 300 秒仍拿不到部�
 
 
 PREV_SHA="$(cat logs/.last_deploy_sha 2>/dev/null || true)"
+HAD_PREV_INDEX=0
+HAD_PREV_BUILD_INFO=0
+HAD_PREV_BIN=0
+BIN_REPLACED=0
+
+# Snapshot current known-good entrypoints & binary before extraction so failed readiness/smoke can auto-rollback.
+if [ -f frontend/dist/index.html ]; then
+  cp -f frontend/dist/index.html logs/.prev_index.html
+  HAD_PREV_INDEX=1
+fi
+if [ -f frontend/dist/build-info.json ]; then
+  cp -f frontend/dist/build-info.json logs/.prev_build_info.json
+  HAD_PREV_BUILD_INFO=1
+fi
+if [ -f target/release/saudade_blog_bin ]; then
+  install -m 0755 target/release/saudade_blog_bin target/release/saudade_blog_bin.prev
+  HAD_PREV_BIN=1
+fi
+
+restart_backend_service() {
+  if [ -n "${SAUDADE_RESTART_CMD:-}" ]; then
+    bash -c "$SAUDADE_RESTART_CMD"
+  else
+    sudo systemctl restart saudade-rust
+  fi
+}
+
+wait_backend_ready() {
+  local wait_secs="${SAUDADE_READY_WAIT_SECS:-20}"
+  for _ in $(seq 1 "$wait_secs"); do
+    if backend_ready; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+
+rollback_release() {
+  local reason="$1"
+  local failed_sha="${SHA:-unknown}"
+  echo "♻️ $(date '+%H:%M:%S') 触发自动回滚（原因：${reason}；失败提交：${failed_sha:0:12} -> 恢复：${PREV_SHA:0:12}）"
+  if [ "$HAD_PREV_INDEX" = "1" ] && [ -f logs/.prev_index.html ]; then
+    cp -f logs/.prev_index.html frontend/dist/index.html.rollback
+    mv -f frontend/dist/index.html.rollback frontend/dist/index.html
+  fi
+  if [ "$HAD_PREV_BUILD_INFO" = "1" ] && [ -f logs/.prev_build_info.json ]; then
+    cp -f logs/.prev_build_info.json frontend/dist/build-info.json.rollback
+    mv -f frontend/dist/build-info.json.rollback frontend/dist/build-info.json
+  fi
+  if [ -n "$PREV_SHA" ]; then
+    printf '%s' "$PREV_SHA" > logs/.last_deploy_sha
+  fi
+  local rb_status="frontend_only"
+  if [ "$BIN_REPLACED" = "1" ] && [ "$HAD_PREV_BIN" = "1" ] && [ -f target/release/saudade_blog_bin.prev ]; then
+    install -m 0755 target/release/saudade_blog_bin.prev target/release/saudade_blog_bin.rollback
+    mv -f target/release/saudade_blog_bin.rollback target/release/saudade_blog_bin
+    restart_backend_service || true
+    if wait_backend_ready; then
+      rb_status="restored_and_ready"
+      echo "✅ $(date '+%H:%M:%S') 自动回滚成功，上一版本（${PREV_SHA:0:12}）已恢复就绪"
+    else
+      rb_status="restored_but_not_ready"
+      echo "❌ $(date '+%H:%M:%S') 已恢复上一版二进制，但就绪检查仍未通过，请立即人工介入"
+    fi
+  fi
+  printf '%s failed_sha=%s restored_sha=%s status=%s reason=%s\n' \
+    "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$failed_sha" "${PREV_SHA:-none}" "$rb_status" "$reason" \
+    >> logs/rollback.log
+}
 
 echo "=== $(date '+%Y-%m-%d %H:%M:%S') 从 R2 拉取更新（DEPLOY_SHA=${DEPLOY_SHA:-未指定}）==="
 
@@ -74,11 +142,55 @@ PYEOF2
 
 SHA="$(cat logs/.last_deploy_sha)"
 
-[ -f frontend/dist/index.html ] || { echo "❌ 部署包里没有 frontend/dist/index.html"; exit 1; }
-echo "✅ $(date '+%H:%M:%S') 前端已更新"
+[ -f frontend/dist/index.html ] || { rollback_release "missing_frontend_index"; echo "❌ 部署包里没有 frontend/dist/index.html"; exit 1; }
+echo "✅ $(date '+%H:%M:%S') 前端已更新（待就绪与冒烟校验后清理旧块）"
 
-# 内容哈希 JS/CSS 保留 24 小时，供部署前已打开的页面加载懒模块。
-# 清单缺失、过小或缺少 index.html 时中止清理。
+RESTART=0
+if [ -f saudade_blog_bin ]; then
+  if ! file saudade_blog_bin | grep -q "ELF"; then
+    rm -f saudade_blog_bin
+    rollback_release "non_elf_binary"
+    echo "❌ $(date '+%H:%M:%S') saudade_blog_bin 不是 ELF 可执行文件，部署中止并已回滚"
+    exit 1
+  fi
+  mkdir -p target/release
+  install -m 0755 saudade_blog_bin target/release/saudade_blog_bin.new
+  mv -f target/release/saudade_blog_bin.new target/release/saudade_blog_bin
+  BIN_REPLACED=1
+  rm -f saudade_blog_bin
+  # Both source revisions must be available before a no-restart decision.
+  if backend_unchanged "$PREV_SHA" "$SHA"; then
+    echo "ℹ️ 与上一版（${PREV_SHA:0:12}）相比后端源码没变，跳过重启"
+  else
+    RESTART=1
+  fi
+else
+  echo "⚠️ 部署包里没有后端二进制（这一步只构建了前端？）"
+fi
+
+if [ "$RESTART" = "1" ] || ! backend_ready; then
+  [ "$RESTART" = "0" ] && echo "⚠️ 后端未就绪，重启一次"
+  restart_backend_service
+  if wait_backend_ready; then
+    echo "✅ $(date '+%H:%M:%S') 后端已更新并重启（数据库就绪检查通过）"
+  else
+    echo "❌ $(date '+%H:%M:%S') 后端重启后就绪检查未通过，开始自动回滚"
+    rollback_release "backend_readiness_timeout"
+    exit 1
+  fi
+else
+  echo "✅ $(date '+%H:%M:%S') 后端无需变动（数据库就绪检查通过）"
+fi
+
+if business_smoke_ok; then
+  echo "✅ $(date '+%H:%M:%S') 发布后业务层只读冒烟通过（首页入口 + 文章流 + 公告接口）"
+else
+  echo "❌ $(date '+%H:%M:%S') 发布后业务层冒烟未通过，开始自动回滚"
+  rollback_release "business_smoke_failed"
+  exit 1
+fi
+
+# 内容哈希 JS/CSS 保留 24 小时，供部署前已打开的页面加载懒模块；在就绪与冒烟通过后执行。
 "$DEPLOY_PYTHON" - <<'PYEOF3' || echo "⚠️ $(date '+%H:%M:%S') 前端死块清理失败（不影响本次部署，下次部署再清）"
 import os, re, time
 ROOT = 'frontend/dist'
@@ -130,45 +242,6 @@ print(f'🧹 前端死块：清掉上一代 {len(dead)} 个 / {freed / 1048576:.
 if dead:
     print('   ' + '、'.join(os.path.basename(p) for p in dead[:5]) + ('…' if len(dead) > 5 else ''))
 PYEOF3
-
-RESTART=0
-if [ -f saudade_blog_bin ]; then
-  if ! file saudade_blog_bin | grep -q "ELF"; then
-    echo "❌ $(date '+%H:%M:%S') saudade_blog_bin 不是 ELF 可执行文件，部署中止"
-    rm -f saudade_blog_bin
-    exit 1
-  fi
-  mkdir -p target/release
-  cp -f saudade_blog_bin target/release/saudade_blog_bin
-  chmod +x target/release/saudade_blog_bin
-  rm -f saudade_blog_bin
-  # Both source revisions must be available before a no-restart decision.
-  if backend_unchanged "$PREV_SHA" "$SHA"; then
-    echo "ℹ️ 与上一版（${PREV_SHA:0:12}）相比后端源码没变，跳过重启"
-  else
-    RESTART=1
-  fi
-else
-  echo "⚠️ 部署包里没有后端二进制（这一步只构建了前端？）"
-fi
-
-if [ "$RESTART" = "1" ] || ! backend_ready; then
-  [ "$RESTART" = "0" ] && echo "⚠️ 后端未就绪，重启一次"
-  sudo systemctl restart saudade-rust
-  backend_is_ready=0
-  for _ in $(seq 1 20); do
-    if backend_ready; then backend_is_ready=1; break; fi
-    sleep 1
-  done
-  if [ "$backend_is_ready" = "1" ]; then
-    echo "✅ $(date '+%H:%M:%S') 后端已更新并重启（数据库就绪检查通过）"
-  else
-    echo "❌ $(date '+%H:%M:%S') 后端重启后 20 次就绪检查均未通过，部署失败"
-    exit 1
-  fi
-else
-  echo "✅ $(date '+%H:%M:%S') 后端无需变动（数据库就绪检查通过）"
-fi
 
 printf '{"sha":"%s","deployed_at":"%s"}\n' "$SHA" "$(date '+%Y-%m-%d %H:%M:%S%z')" \
   > frontend/dist/build-info.json

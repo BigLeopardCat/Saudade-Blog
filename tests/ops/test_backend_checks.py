@@ -74,6 +74,72 @@ class BackendProbeTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
 
 
+class BusinessSmokeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.routes = {
+            "/api/public/notes/feed?limit=1": (200, b'{"code":200,"data":{"items":[],"nextCursor":null}}'),
+            "/api/public/announcements": (200, b'{"code":200,"data":[]}'),
+        }
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                status, body = cls.routes.get(self.path, (404, b'{}'))
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args):
+                pass
+
+        cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=2)
+
+    def run_smoke(self, index_html: str):
+        with tempfile.TemporaryDirectory() as tmp:
+            idx = Path(tmp) / "index.html"
+            if index_html is not None:
+                idx.write_text(index_html, encoding="utf-8")
+            return subprocess.run(
+                ["bash", "-c", 'source "$1"; business_smoke_ok', "smoke", str(CHECKS)],
+                env={
+                    **os.environ,
+                    "DEPLOY_PYTHON": sys.executable,
+                    "SAUDADE_BACKEND_BASE_URL": f"http://127.0.0.1:{self.server.server_port}",
+                    "SAUDADE_FRONTEND_INDEX": str(idx),
+                },
+                capture_output=True,
+                timeout=5,
+            )
+
+    def test_business_smoke_passes_only_when_index_feed_and_announcements_are_valid(self):
+        ok_html = '<!doctype html><html><body><div id="root"></div></body></html>'
+        self.routes["/api/public/notes/feed?limit=1"] = (200, b'{"code":200,"data":{"items":[]}}')
+        self.routes["/api/public/announcements"] = (200, b'{"code":200,"data":[]}')
+        self.assertEqual(self.run_smoke(ok_html).returncode, 0)
+
+        # Missing root container fails
+        self.assertNotEqual(self.run_smoke("<html><body>empty</body></html>").returncode, 0)
+
+        # Broken notes feed fails
+        self.routes["/api/public/notes/feed?limit=1"] = (500, b'{"code":500}')
+        self.assertNotEqual(self.run_smoke(ok_html).returncode, 0)
+        self.routes["/api/public/notes/feed?limit=1"] = (200, b'{"code":200,"data":{"items":[]}}')
+
+        # Broken announcements fails
+        self.routes["/api/public/announcements"] = (200, b'{"code":200,"data":{}}')
+        self.assertNotEqual(self.run_smoke(ok_html).returncode, 0)
+        self.routes["/api/public/announcements"] = (200, b'{"code":200,"data":[]}')
+
+
 class BackendRevisionTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()

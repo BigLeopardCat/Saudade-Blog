@@ -26,43 +26,23 @@ permissions:
 jobs:
   check-changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
-      backend: ${{ steps.filter.outputs.backend }}
-      frontend: ${{ steps.filter.outputs.frontend }}
       deploy: "${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}"
       backend_candidate: ${{ steps.candidate.outputs.build }}
       build_backend: "${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' || steps.candidate.outputs.build == 'true' }}"
+      agent_revision: ${{ steps.agent_pin.outputs.revision }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
 
-      - if: github.event_name == 'push'
-        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        id: filter
-        with:
-          base: ${{ github.event.before }}
-          ref: ${{ github.sha }}
-          filters: |
-            backend:
-              - 'src/**'
-              - 'Cargo.toml'
-              - 'Cargo.lock'
-            frontend:
-              - 'frontend/src/**'
-              - 'frontend/public/**'
-              - 'frontend/package.json'
-              - 'frontend/package-lock.json'
-              - 'frontend/index.html'
-              - 'frontend/vite.config.ts'
-              - 'frontend/tsconfig.json'
-              - 'frontend/tsconfig.node.json'
-              - 'frontend/widget.lock.json'
-              - 'frontend/scripts/**'
-            infra:
-              - '.github/workflows/**'
-              - 'scripts/deploy/**'
+      - name: Read single-source Agent revision lock
+        id: agent_pin
+        run: |
+          REV="$(python3 -c 'import json, re, sys; r = json.load(open("deploy/docker/agent.lock.json"))["revision"]; assert re.fullmatch(r"[0-9a-f]{40}", r); print(r)')"
+          echo "revision=${REV}" >> "$GITHUB_OUTPUT"
 
       - name: Detect backend candidate changes
         id: candidate
@@ -79,7 +59,7 @@ jobs:
             echo 'build=true' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if git diff --quiet "$BASE" HEAD -- src Cargo.toml Cargo.lock .github/workflows/deploy.yml frontend/widget.lock.json; then
+          if git diff --quiet "$BASE" HEAD -- src Cargo.toml Cargo.lock .github/workflows/deploy.yml frontend/widget.lock.json deploy/docker/agent.lock.json; then
             echo 'build=false' >> "$GITHUB_OUTPUT"
           else
             echo 'build=true' >> "$GITHUB_OUTPUT"
@@ -88,6 +68,7 @@ jobs:
   check-rust:
     needs: check-changes
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:16
@@ -212,6 +193,7 @@ jobs:
   check-frontend:
     needs: check-changes
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -276,6 +258,7 @@ jobs:
     needs: check-changes
     if: needs.check-changes.outputs.build_backend == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -351,7 +334,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: BigLeopardCat/saudade-blog-agent
-          ref: b406341bff0f9cb29b9f84ffbfeaf22b00d747d3
+          ref: ${{ needs.check-changes.outputs.agent_revision }}
           path: _agent-stack
           persist-credentials: false
 
@@ -478,6 +461,7 @@ jobs:
       && needs.build-backend.result == 'success'
       && (needs.cross-repo-e2e.result == 'success' || needs.cross-repo-e2e.result == 'skipped')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -564,12 +548,20 @@ jobs:
           SSH_HOST: ${{ secrets.SERVER_HOST }}
           SSH_USER: ${{ secrets.SERVER_USER }}
           SSH_PORT: ${{ secrets.SERVER_PORT }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
           DEPLOY_REPO_DIR: ${{ vars.DEPLOY_REPO_DIR }}
         run: |
-          echo "$SSH_KEY" > /tmp/deploy_key
-          chmod 600 /tmp/deploy_key
-          ssh -o StrictHostKeyChecking=no \
-              -o UserKnownHostsFile=/dev/null \
+          set -euo pipefail
+          if [ -z "${SSH_KNOWN_HOSTS:-}" ]; then
+            echo "::error::Missing required secret SSH_KNOWN_HOSTS for strict SSH host key verification" >&2
+            exit 1
+          fi
+          trap 'rm -f /tmp/deploy_key /tmp/deploy_known_hosts' EXIT
+          printf '%s\n' "$SSH_KEY" > /tmp/deploy_key
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > /tmp/deploy_known_hosts
+          chmod 600 /tmp/deploy_key /tmp/deploy_known_hosts
+          ssh -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile=/tmp/deploy_known_hosts \
               -o BatchMode=yes \
               -o IdentitiesOnly=yes \
               -o ServerAliveInterval=10 \
@@ -579,4 +571,3 @@ jobs:
               -i /tmp/deploy_key "${SSH_USER}@${SSH_HOST}" \
               "bash ${DEPLOY_REPO_DIR:-/home/ubuntu/Saudade-Blog}/scripts/deploy/trigger_deploy.sh ${DEPLOY_SHA}"
           echo "✅ 部署成功（本次部署的提交号见上）"
-          rm -f /tmp/deploy_key
