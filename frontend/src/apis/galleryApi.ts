@@ -2,6 +2,7 @@ import {createApi, fetchBaseQuery, type FetchArgs, type BaseQueryFn} from '@redu
 import {runtimeBaseURL} from '../utils/runtimeApi'
 import getToken from './getToken'
 import {clearAuthToken} from '../utils/authSession'
+import {readCsrfToken} from '../utils/csrf'
 import type {R2Usage} from '../interface/Setting'
 
 export interface GalleryImage {
@@ -27,9 +28,11 @@ export interface GalleryImageActionResult {
 }
 export type GalleryPatch = Partial<Pick<GalleryImage,'displayName'|'description'|'folderId'|'isFavorite'>>
 
-const request=fetchBaseQuery({baseUrl:runtimeBaseURL,timeout:15000,prepareHeaders:headers=>{
+const request=fetchBaseQuery({baseUrl:runtimeBaseURL,credentials:'include',timeout:15000,prepareHeaders:headers=>{
   const token=getToken()
   if(token) headers.set('Authorization',token.startsWith('Bearer ')?token:`Bearer ${token}`)
+  const csrf=readCsrfToken()
+  if(csrf) headers.set('X-CSRF-Token',csrf)
   return headers
 }})
 const baseQuery:BaseQueryFn<string|FetchArgs,unknown,{status:string|number;error:string}>=async(args,api,extra)=>{

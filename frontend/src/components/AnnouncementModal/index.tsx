@@ -50,10 +50,19 @@ const AnnouncementModal = () => {
                 checkingRef.current = false
             }
         }
+        const onAuthChange = () => {
+            closedIdsRef.current.clear()
+            openRef.current = false
+            setOpen(false)
+            setPending(null)
+            void check()
+        }
+        window.addEventListener('auth-change', onAuthChange)
         void check()
         const stop = watchAnnouncements(() => { void check() })
         return () => {
             alive = false
+            window.removeEventListener('auth-change', onAuthChange)
             stop()
         }
     }, [])
@@ -63,8 +72,9 @@ const AnnouncementModal = () => {
         openRef.current = false
         setOpen(false)
         if (!p) return
-        closedIdsRef.current.add(p.id)
-        void markAnnouncementRead(p)
+        void markAnnouncementRead(p).then((marked) => {
+            if (marked) closedIdsRef.current.add(p.id)
+        })
     }
 
     const handleClose = () => {

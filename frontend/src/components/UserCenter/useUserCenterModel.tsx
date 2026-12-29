@@ -305,7 +305,10 @@ export function useUserCenterModel({open,onClose}: {open:boolean; onClose:()=>vo
             const res = await changePassword(pwdOld, pwdNew)
             if (ok(res)) {
                 const fresh = res.data.data?.token
-                if (fresh) localStorage.setItem('tokenKey', fresh)
+                if (fresh) {
+                    localStorage.setItem('tokenKey', fresh)
+                    window.dispatchEvent(new CustomEvent('auth-change'))
+                }
                 message.success(tr("密码已修改，其他设备上的登录状态已全部失效"))
                 setPwdOld('')
                 setPwdNew('')

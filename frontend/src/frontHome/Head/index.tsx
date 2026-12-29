@@ -26,6 +26,7 @@ import { useUnread } from "../../components/UserCenter/unread";
 import { useViewerAvatar } from "../../components/UserCenter/identity";
 import getToken from "../../apis/getToken.tsx";
 import { isAdminToken } from "../../utils/auth.ts";
+import { signOutSession } from "../../utils/authSession.ts";
 
 interface HeadProps {
     setDark: (value: (((prevState: boolean) => boolean) | boolean)) => void,
@@ -252,7 +253,7 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
                             {isLogin ? (
                                 <>
                                 <div className="theme-btn" onClick={openUserCenter}>{tr("设置")}</div>
-                                <div className="theme-btn logout-btn" onClick={() => { closePhoneBar(); localStorage.removeItem('tokenKey'); setLogin(0); navigate('/'); window.dispatchEvent(new CustomEvent('auth-change')); }}>{tr("退出")}</div>
+                                <div className="theme-btn logout-btn" onClick={() => { closePhoneBar(); void signOutSession().finally(() => { setLogin(0); navigate('/'); }); }}>{tr("退出")}</div>
                                 </>
                             ) : (
                                 <div className="theme-btn" onClick={() => { closePhoneBar(); navigate("login"); }}>{tr("登录")}</div>
@@ -330,7 +331,7 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
                             {isLogin ? (
                                 <>
                                 <div className="theme-btn" onClick={openUserCenter}>{tr("设置")}</div>
-                                <div className="theme-btn logout-btn" onClick={() => { localStorage.removeItem('tokenKey'); setLogin(0); navigate('/'); window.dispatchEvent(new CustomEvent('auth-change')); }}>{tr("退出")}</div>
+                                <div className="theme-btn logout-btn" onClick={() => { void signOutSession().finally(() => { setLogin(0); navigate('/'); }); }}>{tr("退出")}</div>
                                 </>
                             ) : (
                                 <div className="theme-btn" onClick={() => navigate("login")}>{tr("登录")}</div>

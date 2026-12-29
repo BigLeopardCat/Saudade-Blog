@@ -18,7 +18,7 @@ import { DEFAULT_AVATAR_URL } from '../UserCenter/identity'
 import RoleBadge from '../RoleBadge'
 import { ThumbUpIcon, ThumbDownIcon } from '../NoteStatIcons'
 import StickerPicker from './StickerPicker'
-import getToken from '../../apis/getToken'
+import { useAuthToken } from '../../utils/useAuthToken'
 import { useLiveRefresh } from '../../utils/liveRefresh'
 import './index.sass'
 
@@ -79,7 +79,8 @@ const CommentSection = ({ noteId }: CommentSectionProps) => {
     /** 通知深链 `/article/<id>?cid=<评论 id>` 里的那条评论 id。0 = 没有 */
     const cid = Number(searchParams.get('cid')) || 0
 
-    const loggedIn = !!getToken()
+    const authToken = useAuthToken()
+    const loggedIn = !!authToken
     const key = noteId === undefined || noteId === null || noteId === '' ? '' : String(noteId)
 
     const commentsQuery = useNoteCommentsQuery(key ? { noteId: key, sort } : skipToken)

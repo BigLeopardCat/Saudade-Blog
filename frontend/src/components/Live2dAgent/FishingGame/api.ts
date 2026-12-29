@@ -1,3 +1,5 @@
+import {clearAuthToken} from '../../../utils/authSession';
+import {readCsrfToken} from '../../../utils/csrf';
 import {
     DAILY_BAIT_REFRESH,
     MAX_BAIT_CAP,
@@ -139,18 +141,26 @@ async function parseEnvelope<T>(resp: Response): Promise<T> {
 
 export async function fetchMyFishingStats(token: string): Promise<FishingStateData> {
     const resp = await fetchWithTimeout('/api/v1/me/fishing', {
+        credentials: 'include',
         headers: {Authorization: `Bearer ${token}`},
         cache: 'no-store',
     });
+    if (resp.status === 401) clearAuthToken(token);
     const dto = await parseEnvelope<ServerFishingStatsDto>(resp);
     return mapServerStats(dto);
 }
 
 export async function startServerCast(token: string): Promise<CastChallenge> {
+    const csrf = readCsrfToken();
     const resp = await fetchWithTimeout('/api/v1/me/fishing/cast', {
         method: 'POST',
-        headers: {Authorization: `Bearer ${token}`},
+        credentials: 'include',
+        headers: {
+            Authorization: `Bearer ${token}`,
+            ...(csrf ? {'X-CSRF-Token': csrf} : {}),
+        },
     });
+    if (resp.status === 401) clearAuthToken(token);
     const data = await parseEnvelope<{
         cast_id: string;
         wait_ms: number;
@@ -174,14 +184,18 @@ export async function settleServerReel(
     castId: string,
     inputs: Direction[],
 ): Promise<ServerReelResult> {
+    const csrf = readCsrfToken();
     const resp = await fetchWithTimeout('/api/v1/me/fishing/reel', {
         method: 'POST',
+        credentials: 'include',
         headers: {
             Authorization: `Bearer ${token}`,
             'Content-Type': 'application/json',
+            ...(csrf ? {'X-CSRF-Token': csrf} : {}),
         },
         body: JSON.stringify({cast_id: castId, inputs}),
     });
+    if (resp.status === 401) clearAuthToken(token);
     const data = await parseEnvelope<{
         catch_id: string;
         outcome: CatchOutcome;

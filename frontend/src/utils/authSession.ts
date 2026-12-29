@@ -1,15 +1,45 @@
 import {getTokenClaims} from './auth';
+import {readCsrfToken} from './csrf';
 
 const key = 'tokenKey';
 const bare = (token: string | null | undefined) => token?.replace(/^Bearer\s+/i, '') || null;
 
+function purgeLegacyJwtCacheKeys(): void {
+    try {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+            const k = localStorage.key(i);
+            if (k && (k.startsWith('chat_conv_eyJ') || k.startsWith('chat_history_eyJ'))) {
+                localStorage.removeItem(k);
+            }
+        }
+    } catch { /* ignore storage restrictions */ }
+}
+
 /** An old failed request must never sign out a newly authenticated session. */
 export function clearAuthToken(expected?: string | null): boolean {
     const current = localStorage.getItem(key);
+    purgeLegacyJwtCacheKeys();
     if (!current || (expected !== undefined && bare(expected) !== bare(current))) return false;
     localStorage.removeItem(key);
     window.dispatchEvent(new Event('auth-change'));
     return true;
+}
+
+/** Explicitly expire HttpOnly server cookies and clear all client auth state. */
+export async function signOutSession(): Promise<void> {
+    const csrf = readCsrfToken();
+    try {
+        await fetch('/api/logout', {
+            method: 'POST',
+            credentials: 'include',
+            headers: csrf ? {'X-CSRF-Token': csrf} : {},
+        });
+    } catch {
+        /* Always finish local sign-out even when offline. */
+    }
+    purgeLegacyJwtCacheKeys();
+    localStorage.removeItem(key);
+    window.dispatchEvent(new CustomEvent('auth-change'));
 }
 
 let owners = 0;

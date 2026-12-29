@@ -57,6 +57,17 @@ export function retainTempUsers(): () => void {
 // 全局监听在**模块加载时**挂一次：事件可能在任何时刻到达（看板娘那边刚冻了人），
 // 挂载点不该由"这一刻谁在显示账号列表"决定——要不要真去拉由 refreshTempUsers 的 active 判据决定。
 if (typeof window !== 'undefined') {
+    const clearOnAuthChange = () => {
+        list = null
+        failed = false
+        seq += 1
+        emit()
+        refreshTempUsers()
+    }
+    window.addEventListener('auth-change', clearOnAuthChange)
+    window.addEventListener('storage', (e) => {
+        if (!e.key || e.key === 'tokenKey') clearOnAuthChange()
+    })
     window.addEventListener(TEMP_USERS_CHANGED_EVENT, () => { refreshTempUsers() })
     // 看板娘的 `freeze_account` / 以后的管理写工具改的就是这份数据（同 favorites.ts 那条理由）
     window.addEventListener(AGENT_TURN_DONE_EVENT, () => { refreshTempUsers() })

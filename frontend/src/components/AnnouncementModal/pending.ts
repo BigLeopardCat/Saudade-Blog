@@ -82,15 +82,21 @@ export async function fetchPendingAnnouncement(): Promise<PendingAnnouncement | 
  * 服务端那条走既有接口，顺带派发 `unread-change`：红点当场重算，不必等下一次轮询
  * （用户刚在弹窗上点掉一条公告，红点却还挂着那一分，就成了"点了没生效"）。
  */
-export async function markAnnouncementRead(p: PendingAnnouncement): Promise<void> {
+export async function markAnnouncementRead(p: PendingAnnouncement): Promise<boolean> {
     if (p.source === 'local') {
         try { localStorage.setItem(ANNOUNCEMENT_SEEN_KEY, String(p.id)) } catch { /* ignore */ }
-        return
+        return true
     }
     try {
         const res = await readNotifications({ ids: [p.id] })
-        if (ok(res)) notifyUnreadChanged()
-    } catch { /* 记不上就地留着：下次复查还会弹一次，比静默丢掉强 */ }
+        if (ok(res)) {
+            notifyUnreadChanged()
+            return true
+        }
+        return false
+    } catch { /* 记不上就地留着：下次复查还会弹一次，比静默丢掉强 */
+        return false
+    }
 }
 
 /**

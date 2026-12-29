@@ -8,7 +8,7 @@ import * as React from 'react';
 import { useDispatch } from 'react-redux';
 import { fetchToken } from "../../store/components/user.tsx";
 import { useNavigate } from 'react-router-dom';
-import getToken from '../../apis/getToken';
+import { getLiveAuthToken } from '../../utils/useAuthToken';
 import { readKnownUsers, selectLoginAvatar, useViewerAvatar } from '../../components/UserCenter/identity';
 import { isAdminToken } from '../../utils/auth.ts';
 import UserData from "../../interface/UserData";
@@ -77,7 +77,7 @@ const Login: React.FC = () => {
     const avatar = selectLoginAvatar(viewerAvatar, knownUsers, account);
 
     useEffect(() => {
-        const token = getToken();
+        const token = getLiveAuthToken();
         if (token) {
             navigate(signedInDestination(token));
         }
@@ -128,7 +128,7 @@ const Login: React.FC = () => {
                 messageApi.success(tr("登录成功"));
                 // 令牌此刻已写入 localStorage（store 的 setToken 顺便派发 auth-change，
                 // 头部据此把登录态从 0 翻到 1——头部是常驻组件，不重挂载，不靠刷新）
-                const token = getToken();
+                const token = getLiveAuthToken();
                 setTimeout(() => navigate(signedInDestination(token)), 500);
             } else {
                 // result.message 的类型退化成 {}（store 的返回类型没写细），运行时是后端的中文串

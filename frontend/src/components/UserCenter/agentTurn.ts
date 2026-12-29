@@ -21,6 +21,7 @@ const CATALOG_MUTATION_TOOLS = new Set([
 
 const FAVORITE_MUTATION_TOOLS = new Set([
     'my_favorite',
+    'my_action',
 ])
 
 function mutatedToolList(event: Event): string[] {
