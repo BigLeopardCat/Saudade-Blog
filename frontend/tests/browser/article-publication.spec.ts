@@ -136,7 +136,7 @@ test('the cover picker reads gallery metadata and autosaves the immutable stored
   const picker=page.getByRole('dialog',{name:'选择图库图片',exact:true})
   await expect(picker.getByText('清晨原图.png',{exact:true})).toBeVisible()
   await picker.getByRole('img',{name:'清晨原图.png',exact:true}).click()
-  const crop=page.getByRole('dialog',{name:'封面显示方式',exact:true})
+  const crop=page.getByRole('dialog',{name:'封面设置',exact:true})
   await expect(crop).toBeVisible()
   await wikiShot(page, 'gallery-cover', crop)
   await crop.getByRole('button',{name:/^确\s*定$/}).click()
