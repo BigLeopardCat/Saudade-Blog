@@ -42,6 +42,7 @@ use super::{
 };
 
 const UPSTREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(150);
+const UPSTREAM_JSON_TIMEOUT: Duration = Duration::from_secs(20);
 
 static RUN_HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
@@ -84,6 +85,8 @@ pub struct ResumeChatRunRequest {
     pub decision: String,
     #[serde(default)]
     pub feedback: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edited_action: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -315,6 +318,7 @@ pub async fn create_run(
 
     let upstream = match RUN_HTTP
         .post(&url)
+        .timeout(UPSTREAM_JSON_TIMEOUT)
         .header("X-Agent-Assertion", assertion)
         .json(&upstream_body)
         .send()
@@ -336,7 +340,20 @@ pub async fn create_run(
 
     let status =
         StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
-    let raw = upstream.bytes().await.unwrap_or_default();
+    let raw = match upstream.bytes().await {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            if reserved_quota {
+                quota::try_refund(&state.db, actor.id).await;
+            }
+            tracing::warn!(error = %e, url = %url, "v2.1 agent run response read failed");
+            return envelope::err(
+                StatusCode::BAD_GATEWAY,
+                "agent_bad_response",
+                "读取 Agent 服务响应失败",
+            );
+        }
+    };
     if !status.is_success() {
         if reserved_quota {
             quota::try_refund(&state.db, actor.id).await;
@@ -349,8 +366,20 @@ pub async fn create_run(
             .into_response();
     }
 
-    let mut parsed: serde_json::Value =
-        serde_json::from_slice(&raw).unwrap_or_else(|_| serde_json::json!({}));
+    let mut parsed: serde_json::Value = match serde_json::from_slice(&raw) {
+        Ok(val) => val,
+        Err(e) => {
+            if reserved_quota {
+                quota::try_refund(&state.db, actor.id).await;
+            }
+            tracing::warn!(error = %e, "v2.1 agent run returned invalid JSON");
+            return envelope::err(
+                StatusCode::BAD_GATEWAY,
+                "agent_bad_response",
+                "Agent 服务返回了无效响应",
+            );
+        }
+    };
     let created = parsed
         .get("created")
         .and_then(|v| v.as_bool())
@@ -361,6 +390,16 @@ pub async fn create_run(
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_owned();
+    if created && run_id.is_empty() {
+        if reserved_quota {
+            quota::try_refund(&state.db, actor.id).await;
+        }
+        return envelope::err(
+            StatusCode::BAD_GATEWAY,
+            "agent_missing_run_id",
+            "Agent 服务未返回有效的 run_id",
+        );
+    }
 
     if !created {
         if reserved_quota {
@@ -435,6 +474,7 @@ pub async fn get_run(
     let url = format!("{}/v1/runs/{}", agent_base_url(), run_id);
     match RUN_HTTP
         .get(&url)
+        .timeout(UPSTREAM_JSON_TIMEOUT)
         .header("X-Agent-Assertion", assertion)
         .send()
         .await
@@ -566,6 +606,7 @@ pub async fn cancel_run(
     let url = format!("{}/v1/runs/{}/cancel", agent_base_url(), run_id);
     match RUN_HTTP
         .post(&url)
+        .timeout(UPSTREAM_JSON_TIMEOUT)
         .header("X-Agent-Assertion", assertion)
         .send()
         .await
@@ -603,6 +644,7 @@ pub async fn resume_run(
     let url = format!("{}/v1/runs/{}/resume", agent_base_url(), run_id);
     match RUN_HTTP
         .post(&url)
+        .timeout(UPSTREAM_JSON_TIMEOUT)
         .header("X-Agent-Assertion", assertion)
         .json(&req)
         .send()
@@ -811,6 +853,15 @@ pub async fn list_messages(
         Ok(tok) => tok,
         Err(resp) => return resp,
     };
+    if let Some(cursor) = before {
+        if cursor.len() > 64
+            || !cursor
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            return envelope::err(StatusCode::BAD_REQUEST, "invalid_cursor", "无效的分页游标");
+        }
+    }
     let mut url = format!(
         "{}/v1/threads/{}/messages?limit={}",
         agent_base_url(),
@@ -823,6 +874,7 @@ pub async fn list_messages(
     }
     match RUN_HTTP
         .get(&url)
+        .timeout(UPSTREAM_JSON_TIMEOUT)
         .header("X-Agent-Assertion", assertion)
         .send()
         .await
@@ -932,6 +984,7 @@ pub async fn rewind_conversation(
     );
     match RUN_HTTP
         .post(&url)
+        .timeout(UPSTREAM_JSON_TIMEOUT)
         .header("X-Agent-Assertion", assertion)
         .json(&req)
         .send()
@@ -1053,8 +1106,28 @@ pub async fn settle_run(
                 touch_conversation(&txn, cid, None).await;
             }
         }
-    } else if payload.conversation_id > 0 && target_status == "committed" {
-        touch_conversation(&txn, payload.conversation_id, None).await;
+    } else {
+        // Distinguish an idempotent re-delivery (row already settled) from a fast-run race
+        // where `settle_run` arrived before `create_run` committed the reservation row.
+        let exists_stmt = Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "SELECT 1 FROM chat_run_quota_settlement WHERE run_id = $1",
+            [run_id.clone().into()],
+        );
+        let exists = match txn.query_one(exists_stmt).await {
+            Ok(row) => row.is_some(),
+            Err(err) => return envelope::db_err("settle_run_exists", &err),
+        };
+        if !exists {
+            return envelope::err(
+                StatusCode::CONFLICT,
+                "reservation_pending",
+                "run 结算记录尚未就绪，请稍后重试",
+            );
+        }
+        if payload.conversation_id > 0 && target_status == "committed" {
+            touch_conversation(&txn, payload.conversation_id, None).await;
+        }
     }
 
     if let Err(err) = txn.commit().await {

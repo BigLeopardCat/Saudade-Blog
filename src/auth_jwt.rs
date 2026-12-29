@@ -39,15 +39,14 @@ pub fn extract_cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str>
 }
 
 /// Extract the bearer token from `Authorization` header (preferred) or `saudade_auth` HttpOnly cookie.
+///
+/// If an `Authorization` header is present (even empty), we intentionally do NOT fall back to the
+/// session cookie so `csrf_guard` and `delegation::boundary` see the exact same auth source.
 pub fn extract_token(headers: &HeaderMap) -> Option<&str> {
-    if let Some(value) = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-    {
+    if let Some(raw) = headers.get(header::AUTHORIZATION) {
+        let value = raw.to_str().ok()?;
         let token = value.strip_prefix("Bearer ").unwrap_or(value).trim();
-        if !token.is_empty() {
-            return Some(token);
-        }
+        return (!token.is_empty()).then_some(token);
     }
     extract_cookie(headers, AUTH_COOKIE_NAME)
 }
@@ -55,25 +54,25 @@ pub fn extract_token(headers: &HeaderMap) -> Option<&str> {
 /// Build `(auth_cookie, csrf_cookie)` `Set-Cookie` header values for browser sessions.
 pub fn build_auth_cookies(token: &str, secure: bool) -> (String, String) {
     let secure_flag = if secure { "; Secure" } else { "" };
-    let csrf = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
+    let csrf = format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    );
     let auth_cookie = format!(
         "{AUTH_COOKIE_NAME}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800{secure_flag}"
     );
-    let csrf_cookie = format!(
-        "{CSRF_COOKIE_NAME}={csrf}; SameSite=Lax; Path=/; Max-Age=604800{secure_flag}"
-    );
+    let csrf_cookie =
+        format!("{CSRF_COOKIE_NAME}={csrf}; SameSite=Lax; Path=/; Max-Age=604800{secure_flag}");
     (auth_cookie, csrf_cookie)
 }
 
 /// Build `Set-Cookie` header values that immediately expire the session and CSRF cookies.
 pub fn build_clear_auth_cookies(secure: bool) -> (String, String) {
     let secure_flag = if secure { "; Secure" } else { "" };
-    let auth_cookie = format!(
-        "{AUTH_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0{secure_flag}"
-    );
-    let csrf_cookie = format!(
-        "{CSRF_COOKIE_NAME}=; SameSite=Lax; Path=/; Max-Age=0{secure_flag}"
-    );
+    let auth_cookie =
+        format!("{AUTH_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0{secure_flag}");
+    let csrf_cookie = format!("{CSRF_COOKIE_NAME}=; SameSite=Lax; Path=/; Max-Age=0{secure_flag}");
     (auth_cookie, csrf_cookie)
 }
 
@@ -90,11 +89,8 @@ pub fn verify_cookie_csrf(headers: &HeaderMap) -> bool {
     else {
         return false;
     };
-    aws_lc_rs::constant_time::verify_slices_are_equal(
-        cookie_val.as_bytes(),
-        header_val.as_bytes(),
-    )
-    .is_ok()
+    aws_lc_rs::constant_time::verify_slices_are_equal(cookie_val.as_bytes(), header_val.as_bytes())
+        .is_ok()
 }
 
 /// Parse a validated login token for transaction services that recheck the locked actor row.
@@ -329,7 +325,10 @@ mod cookie_csrf_tests {
         );
         assert_eq!(extract_token(&h), Some("cookie.jwt.tok"));
 
-        h.insert(header::AUTHORIZATION, HeaderValue::from_static("Bearer header.jwt.tok"));
+        h.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_static("Bearer header.jwt.tok"),
+        );
         assert_eq!(extract_token(&h), Some("header.jwt.tok"));
     }
 
@@ -349,13 +348,19 @@ mod cookie_csrf_tests {
     #[test]
     fn verify_cookie_csrf_enforces_matching_double_submit_token() {
         let mut h = HeaderMap::new();
-        h.insert(header::COOKIE, HeaderValue::from_static("saudade_csrf=secret_nonce_123"));
+        h.insert(
+            header::COOKIE,
+            HeaderValue::from_static("saudade_csrf=secret_nonce_123"),
+        );
         assert!(!verify_cookie_csrf(&h));
 
         h.insert(CSRF_HEADER_NAME, HeaderValue::from_static("wrong_nonce"));
         assert!(!verify_cookie_csrf(&h));
 
-        h.insert(CSRF_HEADER_NAME, HeaderValue::from_static("secret_nonce_123"));
+        h.insert(
+            CSRF_HEADER_NAME,
+            HeaderValue::from_static("secret_nonce_123"),
+        );
         assert!(verify_cookie_csrf(&h));
     }
 }

@@ -1,3 +1,5 @@
+use crate::entity::user;
+use crate::routes::AppState;
 use axum::{
     body::{to_bytes, Body},
     extract::{Request, State},
@@ -8,8 +10,6 @@ use axum::{
 use sea_orm::EntityTrait;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
-use crate::routes::AppState;
-use crate::entity::user;
 
 const PUBLIC_CACHE_MAX_BYTES: usize = 4 * 1024 * 1024;
 const PUBLIC_CACHE_CONTROL: &str = "public, max-age=30, stale-while-revalidate=60";
@@ -134,13 +134,47 @@ pub async fn public_read_cache(req: Request, next: Next) -> Response {
     Response::from_parts(parts, Body::from(bytes))
 }
 
+fn percent_decode_once(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = (bytes[i + 1] as char).to_digit(16);
+            let lo = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(h), Some(l)) = (hi, lo) {
+                out.push(((h << 4) | l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn is_forbidden_download_path(raw_path: &str) -> bool {
+    let once = percent_decode_once(raw_path);
+    let decoded = percent_decode_once(&once);
+    for candidate in [raw_path, once.as_str(), decoded.as_str()] {
+        for seg in candidate.split(['/', '\\']) {
+            let lower = seg.trim().to_ascii_lowercase();
+            if lower.is_empty() || lower == "." {
+                continue;
+            }
+            if lower == ".." || lower == "support-feedback" || lower == ".thumbs" {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 pub async fn download_headers(req: Request, next: Next) -> Response {
     let req_path = req.uri().path();
     // Private support screenshots must be fetched via the authenticated `/api/v1/me/support/attachments/{name}` route.
-    if req_path.starts_with("/support-feedback/")
-        || req_path == "/support-feedback"
-        || req_path.starts_with("/api/protect/download/support-feedback/")
-    {
+    if is_forbidden_download_path(req_path) {
         return axum::response::IntoResponse::into_response((
             StatusCode::FORBIDDEN,
             "support attachments require authentication",
@@ -165,7 +199,10 @@ pub async fn download_headers(req: Request, next: Next) -> Response {
             HeaderValue::from_static("public, max-age=31536000, immutable"),
         );
     }
-    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
     resp
 }
 
@@ -202,7 +239,8 @@ pub async fn auth_guard(
                     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
                 match user_db {
                     Some(u) => {
-                        if crate::authz::check_token(u.status, u.token_version, claims.ver).is_err() {
+                        if crate::authz::check_token(u.status, u.token_version, claims.ver).is_err()
+                        {
                             return Err(StatusCode::UNAUTHORIZED);
                         }
                         if crate::authz::can_access_console(&u.role) {
@@ -253,7 +291,13 @@ mod tests {
             .unwrap();
         let res1 = app.clone().oneshot(req1).await.unwrap();
         assert_eq!(res1.status(), StatusCode::OK);
-        let etag = res1.headers().get(header::ETAG).unwrap().to_str().unwrap().to_owned();
+        let etag = res1
+            .headers()
+            .get(header::ETAG)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned();
         assert!(etag.starts_with("W/\""));
         assert_eq!(
             res1.headers().get(header::CACHE_CONTROL).unwrap(),
@@ -301,5 +345,30 @@ mod tests {
         assert!(!is_cacheable_public_path("/api/public/notes/132/stats"));
         assert!(!is_cacheable_public_path("/api/public/notes/132/comments"));
         assert!(!is_cacheable_public_path("/api/protected/notes"));
+    }
+
+    #[test]
+    fn forbidden_download_path_blocks_percent_encoding_and_normalization_bypasses() {
+        assert!(is_forbidden_download_path("/support-feedback/1_abc.png"));
+        assert!(is_forbidden_download_path("/%73upport-feedback/1_abc.png"));
+        assert!(is_forbidden_download_path(
+            "/%2573upport-feedback/1_abc.png"
+        ));
+        assert!(is_forbidden_download_path("//support-feedback/1_abc.png"));
+        assert!(is_forbidden_download_path("/./support-feedback/1_abc.png"));
+        assert!(is_forbidden_download_path("/.thumbs/cover.webp"));
+        assert!(is_forbidden_download_path("/foo/../bar.png"));
+        assert!(!is_forbidden_download_path("/2026/cover.webp"));
+    }
+
+    #[test]
+    fn empty_authorization_header_does_not_fall_back_to_cookie() {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(header::AUTHORIZATION, HeaderValue::from_static("Bearer   "));
+        headers.insert(
+            header::COOKIE,
+            HeaderValue::from_static("saudade_auth=cookie-jwt-value"),
+        );
+        assert!(crate::auth_jwt::extract_token(&headers).is_none());
     }
 }

@@ -314,10 +314,13 @@ pub async fn change_password(
     peer: Option<axum::extract::Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>>,
     headers: HeaderMap,
     Json(payload): Json<ChangePasswordRequest>,
-) -> Json<ApiResponse<PasswordChangedDto>> {
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
     let uid = match crate::auth_jwt::auth_uid(&state.db, &headers).await {
         Ok(uid) => uid,
-        Err(e) => return Json(ApiResponse::error(e.message())),
+        Err(e) => {
+            return Json(ApiResponse::<PasswordChangedDto>::error(e.message())).into_response()
+        }
     };
     match change_password_for(
         &state,
@@ -329,8 +332,20 @@ pub async fn change_password(
     )
     .await
     {
-        Ok(dto) => Json(ApiResponse::success(dto)),
-        Err((_, _, msg)) => Json(ApiResponse::error(&msg)),
+        Ok(dto) => {
+            let secure = crate::routes::auth::is_secure_cookie_request(&headers);
+            let (auth_cookie, csrf_cookie) =
+                crate::auth_jwt::build_auth_cookies(&dto.token, secure);
+            let mut resp = Json(ApiResponse::success(dto)).into_response();
+            if let Ok(v) = axum::http::HeaderValue::from_str(&auth_cookie) {
+                resp.headers_mut().append(axum::http::header::SET_COOKIE, v);
+            }
+            if let Ok(v) = axum::http::HeaderValue::from_str(&csrf_cookie) {
+                resp.headers_mut().append(axum::http::header::SET_COOKIE, v);
+            }
+            resp
+        }
+        Err((_, _, msg)) => Json(ApiResponse::<PasswordChangedDto>::error(&msg)).into_response(),
     }
 }
 

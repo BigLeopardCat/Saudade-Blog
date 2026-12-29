@@ -63,9 +63,11 @@ pub fn validate_all_enabled() -> Result<(), String> {
     for var in [
         "BLOG_DELEGATION_SECRET",
         "AGENT_ASSERTION_SECRET",
+        "RUN_SETTLE_SECRET",
         "RAG_WEBHOOK_SECRET",
         "MCP_MINT_SECRET",
         "INTERNAL_MESSAGE_SECRET",
+        "DEVICE_SIGNING_SECRET",
     ] {
         if let Ok(val) = std::env::var(var) {
             if !val.trim().is_empty() {

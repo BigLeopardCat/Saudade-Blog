@@ -238,7 +238,9 @@ async fn claim_in_progress(
                  status_code = 0, \
                  response_body = '', \
                  created_at = LOCALTIMESTAMP \
-             WHERE api_idempotency_key.created_at < LOCALTIMESTAMP - make_interval(days => $6)",
+             WHERE api_idempotency_key.created_at < LOCALTIMESTAMP - make_interval(days => $6) \
+                OR (api_idempotency_key.status_code = 0 \
+                    AND api_idempotency_key.created_at < LOCALTIMESTAMP - interval '2 minutes')",
             vec![
                 ctx.actor_id.into(),
                 ctx.method.into(),

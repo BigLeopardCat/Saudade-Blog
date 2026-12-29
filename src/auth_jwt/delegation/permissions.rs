@@ -166,15 +166,7 @@ const READS: &[&str] = &[
     "/api/protected/todos/item/:id",
     "/api/protected/favorites",
     "/api/protected/favorites/:id",
-    "/api/protected/notifications",
-    "/api/protected/notifications/state",
-    "/api/protected/notifications/:id",
-    "/api/protected/notifications/summary",
-    "/api/protected/notifications/announcement",
     "/api/protected/inbox/overview",
-    "/api/protected/messages",
-    "/api/protected/messages/recent",
-    "/api/protected/messages/:id",
     "/api/protected/my/board/page",
     "/api/protected/my/talks",
     "/api/protected/quota",
@@ -197,8 +189,12 @@ const READS: &[&str] = &[
     "/api/v1/public/articles/:id",
     "/api/v1/public/site-overview",
     "/api/v1/public/support/topics",
+    "/api/v1/public/fishing/leaderboard",
     "/api/v1/me/inbox",
+    "/api/v1/me/notifications/:id",
+    "/api/v1/me/messages/:id",
     "/api/v1/me/activity",
+    "/api/v1/me/fishing",
     "/api/v1/me/quota",
     "/api/v1/me/support/cases",
     "/api/v1/me/support/cases/:id",
@@ -270,7 +266,9 @@ const POSTS: &[&str] = &[
     // v2 unified /api/v1/ writes
     "/api/v1/me/favorites/:id",
     "/api/v1/me/notifications/read",
+    "/api/v1/me/notifications/state",
     "/api/v1/me/messages/read",
+    "/api/v1/me/messages/state",
     "/api/v1/me/quota/apply",
     "/api/v1/me/support/cases",
     "/api/v1/me/support/cases/:id/action",
@@ -313,6 +311,9 @@ const DELETES: &[&str] = &[
     // v2 unified /api/v1/ deletes
     "/api/v1/me/favorites/:id",
     "/api/v1/me/notifications",
+    "/api/v1/me/messages",
+    "/api/v1/admin/taxonomy/category",
+    "/api/v1/admin/taxonomy/tag",
     "/api/v1/admin/taxonomy/category/:id",
     "/api/v1/admin/taxonomy/tag/:id",
     "/api/v1/admin/announcements",
@@ -583,6 +584,35 @@ mod tests {
             assert!(
                 !allows(Scope::Steward, &method, path),
                 "Steward must block {method} {path}"
+            );
+        }
+        // Newly synced v1 Agent endpoints must be allowed for Scope::Tools.
+        for (method, path) in [
+            (Method::GET, "/api/v1/me/fishing"),
+            (Method::GET, "/api/v1/public/fishing/leaderboard"),
+            (Method::GET, "/api/v1/me/messages/42"),
+            (Method::GET, "/api/v1/me/notifications/9"),
+            (Method::POST, "/api/v1/me/notifications/state"),
+            (Method::POST, "/api/v1/me/messages/state"),
+            (Method::DELETE, "/api/v1/me/messages"),
+            (Method::DELETE, "/api/v1/admin/taxonomy/tag"),
+            (Method::DELETE, "/api/v1/admin/taxonomy/category"),
+        ] {
+            assert!(
+                allows(Scope::Tools, &method, path),
+                "Tools must allow {method} {path}"
+            );
+        }
+        // Legacy unmasked mailbox/notification reads must be blocked for Scope::Tools.
+        for path in [
+            "/api/protected/messages",
+            "/api/protected/messages/7",
+            "/api/protected/notifications",
+            "/api/protected/notifications/7",
+        ] {
+            assert!(
+                !allows(Scope::Tools, &Method::GET, path),
+                "Tools must block legacy unmasked {path}"
             );
         }
     }

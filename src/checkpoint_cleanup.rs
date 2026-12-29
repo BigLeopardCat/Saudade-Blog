@@ -1,6 +1,7 @@
 //! Transactional outbox for conversation and stable user-turn cleanup.
 
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, DbErr, FromQueryResult, Statement};
+use std::sync::LazyLock;
 use std::time::Duration;
 
 #[derive(Debug, FromQueryResult)]
@@ -11,11 +12,17 @@ struct Job {
     turn_id: String,
 }
 
-fn client() -> reqwest::Client {
+static CLEANUP_HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(10))
         .no_proxy()
         .build()
-        .expect("internal HTTP client")
+        .unwrap_or_else(|_| reqwest::Client::new())
+});
+
+fn client() -> reqwest::Client {
+    CLEANUP_HTTP.clone()
 }
 
 pub(crate) async fn enqueue<C: ConnectionTrait>(

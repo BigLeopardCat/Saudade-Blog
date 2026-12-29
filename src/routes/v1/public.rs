@@ -214,16 +214,17 @@ pub async fn load_article_stats<C: ConnectionTrait>(
         .collect::<Vec<_>>()
         .join(",");
     let sql = format!(
-        "SELECT req.note_id, \
+        "WITH req(note_id) AS (VALUES {slots}) \
+         SELECT req.note_id, \
                 COALESCE(v.cnt, 0)::bigint AS views, \
                 COALESCE(l.cnt, 0)::bigint AS likes, \
                 COALESCE(f.cnt, 0)::bigint AS favorites, \
                 COALESCE(c.cnt, 0)::bigint AS comments \
-         FROM (VALUES {slots}) AS req(note_id) \
-         LEFT JOIN (SELECT note_id, SUM(cnt) AS cnt FROM note_view GROUP BY note_id) v ON v.note_id = req.note_id \
-         LEFT JOIN (SELECT note_id, COUNT(*) AS cnt FROM note_like GROUP BY note_id) l ON l.note_id = req.note_id \
-         LEFT JOIN (SELECT note_id, COUNT(*) AS cnt FROM user_favorite GROUP BY note_id) f ON f.note_id = req.note_id \
-         LEFT JOIN (SELECT note_id, COUNT(*) AS cnt FROM note_comment WHERE approved = 1 AND is_deleted = 0 GROUP BY note_id) c ON c.note_id = req.note_id"
+         FROM req \
+         LEFT JOIN (SELECT note_id, SUM(cnt) AS cnt FROM note_view WHERE note_id IN (SELECT note_id FROM req) GROUP BY note_id) v ON v.note_id = req.note_id \
+         LEFT JOIN (SELECT note_id, COUNT(*) AS cnt FROM note_like WHERE note_id IN (SELECT note_id FROM req) GROUP BY note_id) l ON l.note_id = req.note_id \
+         LEFT JOIN (SELECT note_id, COUNT(*) AS cnt FROM user_favorite WHERE note_id IN (SELECT note_id FROM req) GROUP BY note_id) f ON f.note_id = req.note_id \
+         LEFT JOIN (SELECT note_id, COUNT(*) AS cnt FROM note_comment WHERE approved = 1 AND is_deleted = 0 AND note_id IN (SELECT note_id FROM req) GROUP BY note_id) c ON c.note_id = req.note_id"
     );
     let rows = StatsRow::find_by_statement(Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
@@ -353,7 +354,7 @@ pub async fn list_articles(
     };
 
     // For views/likes sorting, load matching rows (personal blog corpus is compact) and rank by real stats.
-    let rows = if matches!(sort, "views" | "likes") {
+    let (rows, preloaded_stats) = if matches!(sort, "views" | "likes") {
         let all = match select
             .order_by_desc(note::Column::IsTop)
             .order_by_desc(note::Column::CreatedAt)
@@ -381,13 +382,14 @@ pub async fn list_articles(
             kb.cmp(&ka).then_with(|| b.created_at.cmp(&a.created_at))
         });
         let start = ((page - 1) * page_size) as usize;
-        ranked
+        let sliced = ranked
             .into_iter()
             .skip(start)
             .take(page_size as usize)
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>();
+        (sliced, Some(stats_map))
     } else {
-        match select
+        let list = match select
             .order_by_desc(note::Column::IsTop)
             .order_by_desc(note::Column::CreatedAt)
             .order_by_desc(note::Column::Id)
@@ -398,7 +400,8 @@ pub async fn list_articles(
         {
             Ok(r) => r,
             Err(error) => return envelope::db_err("v1_public_articles_list", &error),
-        }
+        };
+        (list, None)
     };
 
     let ids: Vec<i32> = rows.iter().map(|n| n.id).collect();
@@ -406,9 +409,12 @@ pub async fn list_articles(
         Ok(m) => m,
         Err(error) => return envelope::db_err("v1_public_articles_tags", &error),
     };
-    let stats_map = match load_article_stats(&state.db, &ids).await {
-        Ok(m) => m,
-        Err(error) => return envelope::db_err("v1_public_articles_stats", &error),
+    let stats_map = match preloaded_stats {
+        Some(m) => m,
+        None => match load_article_stats(&state.db, &ids).await {
+            Ok(m) => m,
+            Err(error) => return envelope::db_err("v1_public_articles_stats", &error),
+        },
     };
     let cat_map: HashMap<i32, String> = match category::Entity::find().all(&state.db).await {
         Ok(c) => c.into_iter().map(|item| (item.id, item.name)).collect(),
@@ -544,14 +550,28 @@ pub async fn site_overview(
             .collect(),
     };
 
+    const PUBLIC_WEB_INFO_KEYS: &[&str] = &[
+        "userAvatar",
+        "userTalk",
+        "blogAuthor",
+        "blogTitle",
+        "siteTitle",
+        "blogDescription",
+        "blogIcp",
+        "blogPublicIcp",
+        "blogCopyright",
+        "socialGithub",
+        "socialQQ",
+        "socialWechat",
+        "socialBilibili",
+        "socialEmail",
+    ];
     let about = if includes.contains("about") {
         match web_info::Entity::find().all(&state.db).await {
             Ok(rows) => {
                 let mut map = HashMap::new();
                 for row in rows {
-                    if !row.key_name.to_ascii_lowercase().contains("secret")
-                        && !row.key_name.to_ascii_lowercase().contains("password")
-                    {
+                    if PUBLIC_WEB_INFO_KEYS.contains(&row.key_name.as_str()) {
                         map.insert(row.key_name, row.value);
                     }
                 }

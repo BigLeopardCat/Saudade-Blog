@@ -395,11 +395,14 @@ async fn handle_create_folder(
         parent_id,
     };
     if let Err(e) = gallery::folders::creation_name(&txn, &input).await {
-        return Err(envelope::err(
-            StatusCode::BAD_REQUEST,
-            "invalid_folder_name",
-            format!("相册目录名称或层级无效：{e}"),
-        ));
+        return match e {
+            sea_orm::DbErr::Custom(msg) => Err(envelope::err(
+                StatusCode::BAD_REQUEST,
+                "invalid_folder_name",
+                format!("相册目录名称或层级无效：{msg}"),
+            )),
+            other => Err(envelope::db_err("v1_gallery_folder_validate", &other)),
+        };
     }
 
     let duplicate = txn

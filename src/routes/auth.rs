@@ -74,7 +74,7 @@ pub(crate) fn client_ip_from_connect(peer: Option<SocketAddr>, headers: &HeaderM
     }
 }
 
-fn is_secure_cookie_request(headers: &HeaderMap) -> bool {
+pub(crate) fn is_secure_cookie_request(headers: &HeaderMap) -> bool {
     if std::env::var("COOKIE_SECURE")
         .ok()
         .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))

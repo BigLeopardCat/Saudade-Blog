@@ -93,12 +93,20 @@ pub fn allows(scope: Scope, method: &Method, path: &str) -> bool {
 }
 
 pub async fn boundary(request: Request, next: Next) -> Result<Response, StatusCode> {
+    // Reject delegation tokens smuggled via browser session cookie (defense-in-depth).
+    if let Some(cookie_tok) = super::extract_cookie(request.headers(), super::AUTH_COOKIE_NAME) {
+        if verify(cookie_tok).is_some() {
+            return Err(StatusCode::FORBIDDEN);
+        }
+    }
     if let Some(token) = request
         .headers()
         .get("authorization")
         .and_then(|h| h.to_str().ok())
+        .map(|v| v.strip_prefix("Bearer ").unwrap_or(v).trim())
+        .filter(|t| !t.is_empty())
     {
-        if let Some(grant) = verify(token.strip_prefix("Bearer ").unwrap_or(token)) {
+        if let Some(grant) = verify(token) {
             if !allows(grant.scope, request.method(), request.uri().path()) {
                 return Err(StatusCode::FORBIDDEN);
             }

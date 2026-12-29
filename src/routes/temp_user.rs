@@ -1,12 +1,17 @@
-use axum::{Json, extract::{State, Path}};
-use sea_orm::{EntityTrait, Set, QueryFilter, QuerySelect, ColumnTrait, ActiveModelTrait, TransactionTrait};
+use crate::entity::{password_reset_token, user};
+use crate::routes::AppState;
+use crate::utils::hash_password_async;
+use axum::{
+    extract::{Path, State},
+    Json,
+};
 use chrono::{Duration, Utc};
-use uuid::Uuid;
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QuerySelect, Set, TransactionTrait,
+};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use crate::routes::AppState;
-use crate::entity::{password_reset_token, user};
-use crate::utils::hash_password_async;
+use uuid::Uuid;
 
 #[derive(Deserialize)]
 pub struct CreateTempUser {
@@ -22,7 +27,12 @@ pub(super) fn actor_label(row: &user::Model) -> String {
     } else {
         row.nickname.trim().to_string()
     };
-    format!("{}「{}」（uid={}）", crate::authz::role_label(&row.role), name, row.id)
+    format!(
+        "{}「{}」（uid={}）",
+        crate::authz::role_label(&row.role),
+        name,
+        row.id
+    )
 }
 
 /// 账号变更通知的正文模板。**写在这里一处**，三个调用点各自只给"变了什么"
@@ -55,9 +65,7 @@ pub struct TempUserInfo {
     pub muted_until: Option<String>,
 }
 
-pub async fn list_temp_users(
-    State(state): State<Arc<AppState>>,
-) -> Json<Vec<TempUserInfo>> {
+pub async fn list_temp_users(State(state): State<Arc<AppState>>) -> Json<Vec<TempUserInfo>> {
     let rows = user::Entity::find()
         .select_only()
         .column(user::Column::Id)
@@ -70,23 +78,27 @@ pub async fn list_temp_users(
         .all(&state.db)
         .await
         .unwrap_or_default();
-    Json(rows.into_iter()
-        // 判据在 `authz::is_listable_role`（= 已知角色 且 不是超管），抽出去是为了
-        // 让"超管不露脸"这条需求可测：两个条件写在两行里时，删掉任何一行都不报错
-        .filter(|(_id, _username, role, _status, _quota, _muted)| {
-            crate::authz::is_listable_role(role)
-        })
-        .map(|(id, username, role, status, chat_quota_used, muted_until)| TempUserInfo {
-            id,
-            username,
-            role: role.clone(),
-            status,
-            chat_quota_used,
-            chat_quota_limit: crate::routes::quota::limit_of(&role),
-            muted: crate::authz::is_muted(muted_until, chrono::Local::now().naive_local()),
-            muted_until: muted_until.map(|t| t.format("%Y-%m-%d %H:%M:%S").to_string()),
-        })
-        .collect())
+    Json(
+        rows.into_iter()
+            // 判据在 `authz::is_listable_role`（= 已知角色 且 不是超管），抽出去是为了
+            // 让"超管不露脸"这条需求可测：两个条件写在两行里时，删掉任何一行都不报错
+            .filter(|(_id, _username, role, _status, _quota, _muted)| {
+                crate::authz::is_listable_role(role)
+            })
+            .map(
+                |(id, username, role, status, chat_quota_used, muted_until)| TempUserInfo {
+                    id,
+                    username,
+                    role: role.clone(),
+                    status,
+                    chat_quota_used,
+                    chat_quota_limit: crate::routes::quota::limit_of(&role),
+                    muted: crate::authz::is_muted(muted_until, chrono::Local::now().naive_local()),
+                    muted_until: muted_until.map(|t| t.format("%Y-%m-%d %H:%M:%S").to_string()),
+                },
+            )
+            .collect(),
+    )
 }
 
 #[derive(Deserialize)]
@@ -255,12 +267,13 @@ pub async fn send_user_notice(
     Path(user_id): Path<i32>,
     Json(payload): Json<SendNoticeReq>,
 ) -> Json<crate::utils::ApiResponse<String>> {
-    super::notice_actions::legacy_send(&state, &headers, user_id, payload.title, payload.content).await
+    super::notice_actions::legacy_send(&state, &headers, user_id, payload.title, payload.content)
+        .await
 }
 
 #[derive(Deserialize)]
 pub struct SetRoleReq {
-/// 目标身份。**取值域分两档**（`authz::check_role_change` 才是判据，这里只是
+    /// 目标身份。**取值域分两档**（`authz::check_role_change` 才是判据，这里只是
     pub role: String,
 }
 
@@ -352,14 +365,23 @@ mod tests {
             super::mute_denial_message(D::NotPermitted, true),
             "只有管理员可以禁言或解除禁言"
         );
-        assert_eq!(super::mute_denial_message(D::SelfTarget, true), "不能禁言自己的账号");
+        assert_eq!(
+            super::mute_denial_message(D::SelfTarget, true),
+            "不能禁言自己的账号"
+        );
         assert_eq!(
             super::mute_denial_message(D::TargetSuperadmin, true),
             "不能禁言超级管理员账号"
         );
-        assert_eq!(super::mute_denial_message(D::PeerAdmin, true), "管理员之间不可互相禁言");
+        assert_eq!(
+            super::mute_denial_message(D::PeerAdmin, true),
+            "管理员之间不可互相禁言"
+        );
         // 解禁方向换动词（与冻结那一族的"解冻"各说各的）
-        assert_eq!(super::mute_denial_message(D::SelfTarget, false), "不能解除禁言自己的账号");
+        assert_eq!(
+            super::mute_denial_message(D::SelfTarget, false),
+            "不能解除禁言自己的账号"
+        );
         assert_eq!(
             super::mute_denial_message(D::TargetSuperadmin, false),
             "不能解除禁言超级管理员账号"
@@ -374,7 +396,12 @@ mod tests {
         );
         // **禁言话术里不许出现"冻结"**：这两件事混说，当事人会以为账号被封了
         for muted in [true, false] {
-            for d in [D::NotPermitted, D::SelfTarget, D::TargetSuperadmin, D::PeerAdmin] {
+            for d in [
+                D::NotPermitted,
+                D::SelfTarget,
+                D::TargetSuperadmin,
+                D::PeerAdmin,
+            ] {
                 let s = super::mute_denial_message(d, muted);
                 assert!(!s.contains("冻结") && !s.contains("解冻"), "{s}");
             }
@@ -384,11 +411,9 @@ mod tests {
     /// 永久禁言展示为“永久”，不暴露哨兵日期。
     #[test]
     fn 禁言到期时刻永久直说永久() {
-        let until = chrono::NaiveDateTime::parse_from_str(
-            "2026-10-04 12:00:00",
-            "%Y-%m-%d %H:%M:%S",
-        )
-        .unwrap();
+        let until =
+            chrono::NaiveDateTime::parse_from_str("2026-10-04 12:00:00", "%Y-%m-%d %H:%M:%S")
+                .unwrap();
         assert_eq!(crate::authz::mute_until_text(until), "至 2026-10-04 12:00");
         let forever = crate::authz::mute_until_text(crate::authz::mute_forever_at());
         assert_eq!(forever, "永久");
@@ -397,14 +422,25 @@ mod tests {
 
     #[test]
     fn 禁言通知不说登录失效() {
-        let muted = super::mute_change_body(true, "管理员「心关」（uid=7）禁言了你的账号（至 2026-10-04 12:00）", "2026年10月03日 12:00");
+        let muted = super::mute_change_body(
+            true,
+            "管理员「心关」（uid=7）禁言了你的账号（至 2026-10-04 12:00）",
+            "2026年10月03日 12:00",
+        );
         assert!(muted.contains("禁言了你的账号"), "{muted}");
         assert!(muted.contains("至 2026-10-04 12:00"), "{muted}");
-        assert!(muted.contains("仍可正常登录、浏览文章、与泠月喵对话"), "{muted}");
+        assert!(
+            muted.contains("仍可正常登录、浏览文章、与泠月喵对话"),
+            "{muted}"
+        );
         assert!(!muted.contains("失效"), "{muted}");
         assert!(!muted.contains("重新登录"), "{muted}");
 
-        let unmuted = super::mute_change_body(false, "管理员「心关」（uid=7）解除了你的禁言", "2026年10月03日 12:00");
+        let unmuted = super::mute_change_body(
+            false,
+            "管理员「心关」（uid=7）解除了你的禁言",
+            "2026年10月03日 12:00",
+        );
         assert!(unmuted.contains("可以正常发布评论与留言"), "{unmuted}");
         assert!(!unmuted.contains("失效"), "{unmuted}");
 
@@ -531,13 +567,17 @@ pub async fn create_temp_user(
         password: Set(encrypted_password),
         role: Set("user".into()),
         ..Default::default()
-    }).save(&state.db).await;
+    })
+    .save(&state.db)
+    .await;
     if let Err(e) = created {
         tracing::error!("[账号管理] 创建账号失败 username={username}: {e}");
         return Json(crate::utils::ApiResponse::error("创建失败，请稍后再试"));
     }
 
-    Json(crate::utils::ApiResponse::success("临时用户创建成功".to_string()))
+    Json(crate::utils::ApiResponse::success(
+        "临时用户创建成功".to_string(),
+    ))
 }
 
 pub async fn delete_temp_user(
@@ -546,11 +586,17 @@ pub async fn delete_temp_user(
     Path(user_id): Path<i32>,
 ) -> Json<crate::utils::ApiResponse<String>> {
     let operator = crate::auth_jwt::auth_uid(&state.db, &headers).await.ok();
-    let Some(target) = user::Entity::find_by_id(user_id).one(&state.db).await.unwrap_or(None) else {
+    let Some(target) = user::Entity::find_by_id(user_id)
+        .one(&state.db)
+        .await
+        .unwrap_or(None)
+    else {
         return Json(crate::utils::ApiResponse::error("用户不存在"));
     };
     if target.role != crate::authz::ROLE_USER {
-        return Json(crate::utils::ApiResponse::error("该账号不是普通用户，不能在这里删除"));
+        return Json(crate::utils::ApiResponse::error(
+            "该账号不是普通用户，不能在这里删除",
+        ));
     }
     // 删除前保留目标称呼，用于操作通知。
     let who = if target.nickname.trim().is_empty() {
@@ -567,11 +613,14 @@ pub async fn delete_temp_user(
     };
     let deletion = async {
         let threads = crate::routes::conversation::purge_conversation_data(
-            &txn, crate::routes::conversation::ConvScope::UserId(user_id),
-        ).await?;
+            &txn,
+            crate::routes::conversation::ConvScope::UserId(user_id),
+        )
+        .await?;
         user::Entity::delete_by_id(user_id).exec(&txn).await?;
         Ok::<_, sea_orm::DbErr>(threads)
-    }.await;
+    }
+    .await;
     let threads = match deletion {
         Ok(threads) => threads,
         Err(error) => {
@@ -609,7 +658,8 @@ async fn credential_change_transaction(
     headers: &axum::http::HeaderMap,
     target_id: i32,
 ) -> Result<(sea_orm::DatabaseTransaction, user::Model), &'static str> {
-    let operator = crate::auth_jwt::auth_uid(&state.db, headers).await
+    let operator = crate::auth_jwt::auth_uid(&state.db, headers)
+        .await
         .map_err(|_| "未登录")?;
     if operator == target_id {
         return Err("请在个人中心验证原密码后修改自己的密码");
@@ -618,10 +668,16 @@ async fn credential_change_transaction(
         tracing::error!("[账号管理] 开启凭据事务失败: {e}");
         "服务暂时不可用，请稍后再试"
     })?;
-    let actor = user::Entity::find_by_id(operator).lock_shared().one(&txn).await
+    let actor = user::Entity::find_by_id(operator)
+        .lock_shared()
+        .one(&txn)
+        .await
         .map_err(|_| "服务暂时不可用，请稍后再试")?
         .ok_or("未登录")?;
-    let target = user::Entity::find_by_id(target_id).lock_exclusive().one(&txn).await
+    let target = user::Entity::find_by_id(target_id)
+        .lock_exclusive()
+        .one(&txn)
+        .await
         .map_err(|_| "服务暂时不可用，请稍后再试")?
         .ok_or("用户不存在")?;
     if crate::authz::is_frozen(actor.status)
@@ -641,15 +697,16 @@ pub async fn change_password(
     if let Some(msg) = crate::utils::password_reject(&payload.password) {
         return Json(crate::utils::ApiResponse::error(msg));
     }
+    let password_hash = match hash_password_async(payload.password.clone()).await {
+        Ok(v) => v,
+        Err(msg) => return Json(crate::utils::ApiResponse::error(msg)),
+    };
     let (txn, target) = match credential_change_transaction(&state, &headers, user_id).await {
         Ok(v) => v,
         Err(msg) => return Json(crate::utils::ApiResponse::error(msg)),
     };
     let mut am: user::ActiveModel = target.clone().into();
-    am.password = Set(match hash_password_async(payload.password.clone()).await {
-        Ok(v) => v,
-        Err(msg) => return Json(crate::utils::ApiResponse::error(msg)),
-    });
+    am.password = Set(password_hash);
     am.token_version = Set(target.token_version + 1);
     if let Err(e) = am.update(&txn).await {
         tracing::error!("[账号管理] 修改密码失败 uid={user_id}: {e}");
@@ -657,7 +714,9 @@ pub async fn change_password(
     }
     // 修改凭据后，之前签发的恢复码也不再允许取回账号。
     if let Err(e) = password_reset_token::Entity::delete_many()
-        .filter(password_reset_token::Column::UserId.eq(user_id)).exec(&txn).await
+        .filter(password_reset_token::Column::UserId.eq(user_id))
+        .exec(&txn)
+        .await
     {
         tracing::error!("[账号管理] 清理恢复码失败 uid={user_id}: {e}");
         return Json(crate::utils::ApiResponse::error("密码修改失败，请稍后再试"));
@@ -676,24 +735,27 @@ pub async fn create_password_reset_token(
     headers: axum::http::HeaderMap,
     Path(user_id): Path<i32>,
 ) -> Json<crate::utils::ApiResponse<String>> {
+    let code = Uuid::new_v4().simple().to_string();
+    let code_hash = match hash_password_async(code.clone()).await {
+        Ok(v) => v,
+        Err(msg) => return Json(crate::utils::ApiResponse::error(msg)),
+    };
     let (txn, _) = match credential_change_transaction(&state, &headers, user_id).await {
         Ok(v) => v,
         Err(msg) => return Json(crate::utils::ApiResponse::error(msg)),
     };
     if let Err(e) = password_reset_token::Entity::delete_many()
-        .filter(password_reset_token::Column::UserId.eq(user_id)).exec(&txn).await
+        .filter(password_reset_token::Column::UserId.eq(user_id))
+        .exec(&txn)
+        .await
     {
         tracing::error!("[账号管理] 清理旧恢复码失败 uid={user_id}: {e}");
         return Json(crate::utils::ApiResponse::error("恢复码生成失败"));
     }
-    let code = Uuid::new_v4().simple().to_string();
     let now = Utc::now().naive_utc();
     let record = password_reset_token::ActiveModel {
         user_id: Set(user_id),
-        token_hash: Set(match hash_password_async(code.clone()).await {
-            Ok(v) => v,
-            Err(msg) => return Json(crate::utils::ApiResponse::error(msg)),
-        }),
+        token_hash: Set(code_hash),
         expires_at: Set(now + Duration::minutes(15)),
         used_at: Set(None),
         created_at: Set(now),

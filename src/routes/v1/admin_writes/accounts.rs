@@ -5,7 +5,7 @@ use axum::{
     Json,
 };
 use chrono::Duration;
-use sea_orm::{ActiveModelTrait, EntityTrait, Set, TransactionTrait};
+use sea_orm::{ActiveModelTrait, EntityTrait, QuerySelect, Set, TransactionTrait};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -69,8 +69,81 @@ pub async fn account_action(
     let state_op = Arc::clone(&state);
     run_idempotent(&state.db, ctx, || async move {
         let db = &state_op.db;
+        if matches!(body.action.as_str(), "notify" | "reset_quota") {
+            let Some(target) = user::Entity::find_by_id(target_id)
+                .one(db)
+                .await
+                .map_err(|e| envelope::db_err("v1_account_find", &e))?
+            else {
+                return Err(envelope::err(
+                    StatusCode::NOT_FOUND,
+                    "account_not_found",
+                    "目标账号不存在",
+                ));
+            };
+            if body.action == "notify" {
+                let content = body.content.as_deref().unwrap_or("").trim();
+                if content.is_empty() {
+                    return Err(envelope::err(
+                        StatusCode::BAD_REQUEST,
+                        "empty_content",
+                        "通知正文不能为空",
+                    ));
+                }
+                let title = body
+                    .title
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(notice::DEFAULT_TITLE);
+                notice::push_notice_checked(db, target.id, title, Some(content.to_owned()), None)
+                    .await
+                    .map_err(|msg| {
+                        envelope::err(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "v1_account_notify_failed",
+                            msg,
+                        )
+                    })?;
+                return Ok((
+                    StatusCode::OK,
+                    AccountActionResult {
+                        user_id: target.id,
+                        action: body.action,
+                        status: target.status,
+                        role: target.role,
+                        muted_until: target
+                            .muted_until
+                            .map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
+                    },
+                ));
+            }
+            let outcome = quota_actions::service::reset(db, target.id, None)
+                .await
+                .map_err(|msg| {
+                    envelope::err(StatusCode::BAD_REQUEST, "quota_reset_rejected", msg)
+                })?;
+            return Ok((
+                StatusCode::OK,
+                AccountActionResult {
+                    user_id: outcome.state.user_id,
+                    action: body.action,
+                    status: target.status,
+                    role: target.role,
+                    muted_until: target
+                        .muted_until
+                        .map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
+                },
+            ));
+        }
+
+        let txn = db
+            .begin()
+            .await
+            .map_err(|e| envelope::db_err("v1_account_txn", &e))?;
         let Some(target) = user::Entity::find_by_id(target_id)
-            .one(db)
+            .lock_exclusive()
+            .one(&txn)
             .await
             .map_err(|e| envelope::db_err("v1_account_find", &e))?
         else {
@@ -142,62 +215,6 @@ pub async fn account_action(
                 active.role = Set(new_role.to_owned());
                 active.token_version = Set(target.token_version + 1);
             }
-            "notify" => {
-                let content = body.content.as_deref().unwrap_or("").trim();
-                if content.is_empty() {
-                    return Err(envelope::err(
-                        StatusCode::BAD_REQUEST,
-                        "empty_content",
-                        "通知正文不能为空",
-                    ));
-                }
-                let title = body
-                    .title
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or(notice::DEFAULT_TITLE);
-                notice::push_notice_checked(db, target.id, title, Some(content.to_owned()), None)
-                    .await
-                    .map_err(|msg| {
-                        envelope::err(
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            "v1_account_notify_failed",
-                            msg,
-                        )
-                    })?;
-                return Ok((
-                    StatusCode::OK,
-                    AccountActionResult {
-                        user_id: target.id,
-                        action: body.action,
-                        status: target.status,
-                        role: target.role,
-                        muted_until: target
-                            .muted_until
-                            .map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
-                    },
-                ));
-            }
-            "reset_quota" => {
-                let outcome = quota_actions::service::reset(db, target.id, None)
-                    .await
-                    .map_err(|msg| {
-                        envelope::err(StatusCode::BAD_REQUEST, "quota_reset_rejected", msg)
-                    })?;
-                return Ok((
-                    StatusCode::OK,
-                    AccountActionResult {
-                        user_id: outcome.state.user_id,
-                        action: body.action,
-                        status: target.status,
-                        role: target.role,
-                        muted_until: target
-                            .muted_until
-                            .map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
-                    },
-                ));
-            }
             other => {
                 return Err(envelope::err(
                     StatusCode::BAD_REQUEST,
@@ -207,10 +224,6 @@ pub async fn account_action(
             }
         }
 
-        let txn = db
-            .begin()
-            .await
-            .map_err(|e| envelope::db_err("v1_account_txn", &e))?;
         let updated = active
             .update(&txn)
             .await

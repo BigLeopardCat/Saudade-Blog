@@ -202,7 +202,11 @@ pub async fn get_inbox(
                 q = q.filter(
                     Condition::any()
                         .add(Expr::col(user_notification::Column::Title).ilike(pat))
-                        .add(Expr::col(user_notification::Column::Content).ilike(pat)),
+                        .add(
+                            Condition::all()
+                                .add(user_notification::Column::IsSensitive.eq(false))
+                                .add(Expr::col(user_notification::Column::Content).ilike(pat)),
+                        ),
                 );
             }
             let total = match q.clone().count(&state.db).await {
@@ -245,7 +249,11 @@ pub async fn get_inbox(
             q = q.filter(
                 Condition::any()
                     .add(Expr::col(user_message::Column::Title).ilike(pat))
-                    .add(Expr::col(user_message::Column::Content).ilike(pat)),
+                    .add(
+                        Condition::all()
+                            .add(user_message::Column::IsSensitive.eq(false))
+                            .add(Expr::col(user_message::Column::Content).ilike(pat)),
+                    ),
             );
         }
         let total = match q.clone().count(&state.db).await {
@@ -730,13 +738,6 @@ pub async fn mark_notifications_read(
         Err(resp) => return *resp,
     };
     let scope = match resolve_read_scope(&body) {
-        Ok(ReadScope::Announcement(_)) => {
-            return envelope::err(
-                StatusCode::BAD_REQUEST,
-                "invalid_scope",
-                "站内信不支持按公告编号标记",
-            );
-        }
         Ok(s) => s,
         Err((code, msg)) => return envelope::err(StatusCode::BAD_REQUEST, code, msg),
     };
@@ -1561,7 +1562,19 @@ pub async fn change_password(
     )
     .await
     {
-        Ok(dto) => envelope::ok(dto),
+        Ok(dto) => {
+            let secure = crate::routes::auth::is_secure_cookie_request(&headers);
+            let (auth_cookie, csrf_cookie) =
+                crate::auth_jwt::build_auth_cookies(&dto.token, secure);
+            let mut resp = envelope::ok(dto);
+            if let Ok(v) = axum::http::HeaderValue::from_str(&auth_cookie) {
+                resp.headers_mut().append(axum::http::header::SET_COOKIE, v);
+            }
+            if let Ok(v) = axum::http::HeaderValue::from_str(&csrf_cookie) {
+                resp.headers_mut().append(axum::http::header::SET_COOKIE, v);
+            }
+            resp
+        }
         Err((status, code, msg)) => envelope::err(status, code, msg),
     }
 }

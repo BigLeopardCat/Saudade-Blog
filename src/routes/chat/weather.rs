@@ -141,7 +141,7 @@ pub fn extract_public_client_ip(headers: &HeaderMap) -> Option<IpAddr> {
         }
     }
     if let Some(raw) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
-        for part in raw.split(',') {
+        for part in raw.split(',').rev() {
             if let Ok(ip) = part.trim().parse::<IpAddr>() {
                 if is_public_ip(ip) {
                     return Some(ip);
@@ -197,7 +197,11 @@ async fn fetch_weather_for_ip(ip: IpAddr) -> Option<WeatherSnapshot> {
     let country_code = geo.country_code?.trim().to_ascii_uppercase();
     let lat: f64 = geo.latitude?.trim().parse().ok()?;
     let lon: f64 = geo.longitude?.trim().parse().ok()?;
-    if !lat.is_finite() || !lon.is_finite() || !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
+    if !lat.is_finite()
+        || !lon.is_finite()
+        || !(-90.0..=90.0).contains(&lat)
+        || !(-180.0..=180.0).contains(&lon)
+    {
         return None;
     }
 

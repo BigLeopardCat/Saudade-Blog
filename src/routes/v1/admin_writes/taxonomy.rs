@@ -207,20 +207,44 @@ pub async fn delete_taxonomy(
                     .rows_affected
             }
             "tag" => {
+                let ids = [id];
+                let txn = db
+                    .begin()
+                    .await
+                    .map_err(|e| envelope::db_err("v1_delete_tag_txn", &e))?;
+                let affected_one = note_tags::note_ids_with_tags(&txn, &ids, false)
+                    .await
+                    .map_err(|e| envelope::db_err("v1_tag_refs_one", &e))?;
                 let r1 = tag_one::Entity::delete_by_id(id)
-                    .exec(db)
+                    .exec(&txn)
                     .await
                     .map_err(|e| envelope::db_err("v1_delete_tag_one", &e))?
                     .rows_affected;
-                if r1 > 0 {
+                let affected = if r1 > 0 {
+                    note_tags::resync_tags_column(&txn, &affected_one)
+                        .await
+                        .map_err(|e| envelope::db_err("v1_resync_note_tags", &e))?;
                     r1
                 } else {
-                    tag_two::Entity::delete_by_id(id)
-                        .exec(db)
+                    let affected_two = note_tags::note_ids_with_tags(&txn, &ids, true)
+                        .await
+                        .map_err(|e| envelope::db_err("v1_tag_refs_two", &e))?;
+                    let r2 = tag_two::Entity::delete_by_id(id)
+                        .exec(&txn)
                         .await
                         .map_err(|e| envelope::db_err("v1_delete_tag_two", &e))?
-                        .rows_affected
-                }
+                        .rows_affected;
+                    if r2 > 0 {
+                        note_tags::resync_tags_column(&txn, &affected_two)
+                            .await
+                            .map_err(|e| envelope::db_err("v1_resync_note_tags", &e))?;
+                    }
+                    r2
+                };
+                txn.commit()
+                    .await
+                    .map_err(|e| envelope::db_err("v1_delete_tag_commit", &e))?;
+                affected
             }
             _ => {
                 return Err(envelope::err(

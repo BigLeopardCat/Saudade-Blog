@@ -21,6 +21,12 @@ pub(crate) fn review_endpoint() -> Option<String> {
 }
 
 pub(crate) fn agent_base_url() -> String {
+    if let Ok(explicit) = std::env::var("AGENT_INTERNAL_BASE") {
+        let trimmed = explicit.trim().trim_end_matches('/');
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
     let raw = agent_chat_url();
     let value = raw.trim_end_matches('/');
     value
