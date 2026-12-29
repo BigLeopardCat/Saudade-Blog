@@ -1,25 +1,32 @@
 import { describe, expect, it } from 'vitest'
-import { computeMermaidLayout, parseSvgIntrinsicSize } from '../../src/utils/bytemdMermaid'
+import {
+  computeMermaidViewportPlan,
+  detectMermaidKind,
+  parseSvgIntrinsicSize,
+} from '../../src/utils/bytemdMermaid'
 
-describe('bytemdMermaid layout sizing', () => {
-  it('switches wide horizontal flowcharts to readable scroll mode instead of crushing them', () => {
-    // Mirrors a 6-node horizontal flowchart LR (1826x100) inside a ~760px article column.
-    const metrics = computeMermaidLayout(1826, 100, 760, 900)
-    expect(metrics.wide).toBe(true)
-    expect(metrics.scrollWidth).toBeGreaterThan(1500)
-    expect(metrics.scrollHeight).toBeGreaterThanOrEqual(90)
+describe('bytemdMermaid VSCode-style viewport planning', () => {
+  it('keeps wide horizontal flowcharts at crisp 100% scale in a comfortable resizable window', () => {
+    const plan = computeMermaidViewportPlan(1826, 100, 760, 900)
+    expect(plan.wide).toBe(true)
+    expect(plan.initialZoom).toBe(1)
+    expect(plan.defaultHeight).toBeGreaterThanOrEqual(180)
+    expect(plan.defaultHeight).toBeLessThanOrEqual(480)
   })
 
-  it('caps tall diagrams to viewport height and keeps them in fit mode on mobile', () => {
-    const metrics = computeMermaidLayout(600, 1400, 340, 812)
-    expect(metrics.wide).toBe(false)
+  it('bounds tall vertical diagrams to a readable initial zoom and bounded default window height', () => {
+    const plan = computeMermaidViewportPlan(251, 1603, 760, 900)
+    expect(plan.wide).toBe(false)
+    expect(plan.initialZoom).toBeGreaterThanOrEqual(0.72)
+    expect(plan.defaultHeight).toBeLessThanOrEqual(480)
   })
 
-  it('keeps compact diagrams centered in fit mode without unnecessary scrollbars', () => {
-    const metrics = computeMermaidLayout(640, 320, 760, 900)
-    expect(metrics.wide).toBe(false)
-    expect(metrics.scrollWidth).toBe(640)
-    expect(metrics.scrollHeight).toBe(320)
+  it('detects common Mermaid diagram types from source headers', () => {
+    expect(detectMermaidKind('%% comment\nflowchart LR\nA --> B')).toBe('Flowchart')
+    expect(detectMermaidKind('sequenceDiagram\nA->>B: hi')).toBe('Sequence')
+    expect(detectMermaidKind('stateDiagram-v2\n[*] --> A')).toBe('State')
+    expect(detectMermaidKind('erDiagram\nUSER ||--o{ POST : writes')).toBe('ER Diagram')
+    expect(detectMermaidKind('unknownDiagram')).toBe('Mermaid')
   })
 
   it('parses intrinsic dimensions from SVG viewBox with attribute fallback', () => {

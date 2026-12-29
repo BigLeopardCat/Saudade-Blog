@@ -1,46 +1,60 @@
 .analyticsBody
   display: flex
   flex-direction: column
-  gap: 16px
-  padding: 16px 20px 24px
+  gap: 18px
+  padding: 20px 24px 32px
   height: 100%
   overflow: auto
+  box-sizing: border-box
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Segoe UI', sans-serif
 
-  // 页标题 + 页签。`.analyticsBody` 是 flex column ⇒ 两块自然竖排，
-  // `gap` 由上面那条统一给
+  @media only screen and (max-width: 768px)
+    padding: 14px 14px 24px
+
   .akTitle
     margin: 0
-    font-size: 20px
-    font-weight: 600
+    font-size: 22px
+    font-weight: 700
+    letter-spacing: -0.01em
 
-  // 每个页签内部自己竖排（汇总卡 / 面板 / 分期列表）。
-  // ⚠️ **不要**把这段挂到 `.ant-tabs-tabpane` 上：antd 藏非活动页签靠的是
-  // `.ant-tabs-tabpane-hidden { display: none }`，而 `.analyticsBody .ant-tabs-tabpane`
-  // 特异性比它高（0,2,0 > 0,1,0）——写上去会把两个页签的内容**同时显示出来**。
-  // 所以间距由页签内容自己那层 `.akPane` 给。
+  .ant-tabs
+    > .ant-tabs-nav
+      margin-bottom: 18px
+      .ant-tabs-tab
+        padding: 8px 4px
+        h3
+          margin: 0
+          font-size: 14.5px
+          font-weight: 600
+
+  // Keep layout on .akPane instead of .ant-tabs-tabpane so inactive AntD tabs stay display:none.
   .akPane
     display: flex
     flex-direction: column
-    gap: 16px
+    gap: 18px
+    min-width: 0
 
   .akHead
     display: flex
-    align-items: baseline
+    align-items: center
     justify-content: space-between
     flex-wrap: wrap
-    gap: 8px
+    gap: 10px
 
     .akHeadMeta
       display: flex
       align-items: center
+      flex-wrap: wrap
       gap: 10px
-      font-size: 12px
-      opacity: 0.75
+      font-size: 12.5px
+      opacity: 0.82
 
   .akLoading
     display: flex
     justify-content: center
-    padding: 60px 0
+    align-items: center
+    min-height: 220px
+    padding: 40px 0
 
   .akErr
     display: flex
@@ -50,89 +64,164 @@
     padding: 40px 0
     opacity: 0.85
 
+  // Responsive symmetric KPI metric grid.
   .akSummary
-    display: flex
-    gap: 16px
-    flex-wrap: wrap
+    display: grid
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr))
+    gap: 14px
 
     .akCard
-      flex: 1 1 200px
-      min-width: 180px
-      // 身份色（浅色档）由 TSX 以 --ak-bg 传入，落地在这里
-      background: var(--ak-bg)
-      // 深色档不换成灰块，而是留色相、退成深底上的一层薄色（--ak-bg-dark = 同色 16% 透明）——
-      // 这样几张卡在夜间仍分得出来，白字也压得住
+      position: relative
+      overflow: hidden
+      min-width: 0
+      height: 76px
+      border-radius: 14px
+      border: 1px solid rgba(130, 112, 142, 0.14)
+      background: linear-gradient(135deg, color-mix(in srgb, var(--ak-bg) 52%, #ffffff) 0%, rgba(255, 255, 255, 0.92) 100%)
+      box-shadow: 0 4px 18px -12px rgba(26, 20, 38, 0.22)
+      transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease
+      &::before
+        content: ''
+        position: absolute
+        left: 0
+        top: 14px
+        bottom: 14px
+        width: 3.5px
+        border-radius: 0 4px 4px 0
+        background: color-mix(in srgb, var(--ak-bg) 82%, #4a3550)
+      &:hover
+        transform: translateY(-1px)
+        box-shadow: 0 8px 24px -14px rgba(26, 20, 38, 0.28)
       .dark &
-        background: var(--ak-bg-dark)
-      border: 0
-      box-shadow: 0 1px 22px -8px rgba(26, 26, 26, .6)
-      // 上面刚定的那个量（见本节头注）：**高度不跟内容走**
-      height: 56px
+        border-color: rgba(255, 255, 255, 0.08)
+        background: linear-gradient(135deg, var(--ak-bg-dark) 0%, rgba(255, 255, 255, 0.03) 100%)
+        box-shadow: 0 6px 20px -12px rgba(0, 0, 0, 0.5)
+        &::before
+          background: color-mix(in srgb, var(--ak-bg) 78%, #ffffff)
 
       .ant-card-body
         height: 100%
-        padding: 0 14px
+        padding: 0 18px 0 20px
         display: flex
         align-items: center
 
-      // 标签与数字并线。`space-between` 让数字贴右缘 —— 一行里四张卡的标签长短不一，
-      // 数字落在同一条竖线上才读得出"哪个数属于哪张卡"以外的对齐感。
-      // `baseline` 不是 `center`：两个字号差一档（13 / 24），按中线对齐会让数字看起来偏上。
       .ant-statistic
         display: flex
         align-items: baseline
         justify-content: space-between
-        gap: 10px
+        gap: 12px
         width: 100%
 
       .ant-statistic-title
-        // antd 默认给标签 `margin-bottom: 4px`（它是给上下两行那套留的）——并线之后
-        // 那 4px 会把整条压歪，必须摘掉
         margin-bottom: 0
         font-size: 13px
-        // 标签是这一行里**唯一可以牺牲的部分**：卡窄到放不下时截断标签，
-        // 绝不截断数字，也不许把数字挤出卡外（`min-width: 0` 才让 flex 允许它收缩）
+        font-weight: 500
+        letter-spacing: 0.01em
+        color: rgba(45, 34, 54, 0.72)
         min-width: 0
         overflow: hidden
         text-overflow: ellipsis
         white-space: nowrap
+        .dark &
+          color: rgba(226, 232, 240, 0.72)
 
       .ant-statistic-content
         flex: 0 0 auto
+        line-height: 1
 
     .ant-statistic .ant-statistic-content .ant-statistic-content-value
-      font-size: 24px
-      // 数字自己那行高（antd 默认 1.35）会把 24px 撑成 32px：这条与上面 56px 是同一个量
+      font-size: 26px
+      font-weight: 700
       line-height: 1
+      letter-spacing: -0.02em
+      font-variant-numeric: tabular-nums
 
+  // Clean 2-column symmetric grid for ranking & breakdown panels (1-col on narrow screens).
   .akPanels
-    display: flex
+    display: grid
+    grid-template-columns: repeat(2, minmax(0, 1fr))
     gap: 16px
-    flex-wrap: wrap
-
-    .akPanel
-      flex: 1 1 320px
-      min-width: 300px
+    @media only screen and (max-width: 960px)
+      grid-template-columns: minmax(0, 1fr)
 
   .akPanel
-    border-radius: 20px
-    background: rgba(255, 255, 255, 0.33)
-    box-shadow: 0 1px 22px -8px rgba(26, 26, 26, .6)
-    padding: 14px 18px
+    min-width: 0
+    border-radius: 16px
+    background: rgba(255, 255, 255, 0.82)
+    border: 1px solid rgba(130, 112, 142, 0.14)
+    box-shadow: 0 6px 24px -16px rgba(26, 20, 38, 0.2)
+    padding: 18px 20px
+    box-sizing: border-box
 
-    // 面板底同样要换档：深色页上留一块半透明白会是「白底白字」
     .dark &
-      background: rgba(255, 255, 255, 0.06)
+      background: rgba(255, 255, 255, 0.04)
+      border-color: rgba(255, 255, 255, 0.08)
+      box-shadow: 0 8px 28px -16px rgba(0, 0, 0, 0.55)
 
     h3
-      margin: 0 0 10px
+      margin: 0 0 14px
       font-size: 15px
-      font-weight: 600
+      font-weight: 650
+      letter-spacing: -0.005em
+      display: flex
+      align-items: baseline
+      flex-wrap: wrap
+      gap: 4px
+      small
+        font-size: 12px
+        font-weight: 400
+        opacity: 0.65
+
+  .akChartPills
+    display: flex
+    align-items: center
+    flex-wrap: wrap
+    gap: 8px
+    margin: -4px 0 12px
+    span
+      display: inline-flex
+      align-items: center
+      padding: 3px 10px
+      border-radius: 999px
+      font-size: 12px
+      font-weight: 500
+      font-variant-numeric: tabular-nums
+      background: rgba(120, 102, 132, 0.08)
+      color: rgba(45, 34, 54, 0.78)
+      &:first-child
+        background: transparent
+        padding-left: 0
+        font-weight: 600
+        opacity: 0.65
+      .dark &
+        background: rgba(148, 163, 184, 0.12)
+        color: rgba(226, 232, 240, 0.85)
+        &:first-child
+          background: transparent
 
   .akPanelWide
     width: 100%
 
-  // 周报 / 月报 / 年报
+  // Full-width chart container: block layout ensures G2 canvas autoFit stretches cleanly edge-to-edge.
+  .akChart
+    display: block
+    width: 100%
+    min-width: 0
+    min-height: 340px
+    padding-top: 2px
+
+  .akChartInner
+    width: 100%
+    min-width: 0
+    height: 340px
+
+  .akChartEmpty
+    min-height: 280px
+    display: flex
+    align-items: center
+    justify-content: center
+
+  // Weekly / monthly / yearly breakdown panel.
   .akPeriods
     .akPeriodsHead
       display: flex
@@ -140,35 +229,32 @@
       justify-content: space-between
       flex-wrap: wrap
       gap: 10px
-      margin-bottom: 6px
+      margin-bottom: 10px
 
       h3
         margin: 0
 
-  // 期列表用 antd 的 `Collapse ghost`：它的底色本来就是透明的，
-  // 文字落在 `.akPanel` 那层上（深色档也是）⇒ 对比度探针量到的就是这块的底色。
-  // ⚠️ 别给 `ghost` 换掉：非 ghost 的 Collapse 自带一层白底，
-  // 深色档会变成"白底白字"。
+  // Keep Collapse ghost transparent so dark mode never renders white-on-white.
   .akPeriodList
     .ant-collapse-item
-      border-bottom: 1px solid rgba(140, 140, 140, 0.22)
+      border-bottom: 1px solid rgba(140, 140, 140, 0.18)
 
       &:last-child
         border-bottom: 0
 
-    // 展开区的内边距收一点：期报的正文是一列标题 + 四个数，不需要 antd 默认那么厚
     .ant-collapse-content-box
-      padding-block: 4px 10px !important
+      padding-block: 6px 12px !important
 
     .akPeriodRow
       display: flex
       align-items: baseline
       justify-content: space-between
       flex-wrap: wrap
-      gap: 8px
+      gap: 8px 16px
 
       .akPeriodLabel
         font-weight: 600
+        font-size: 13.5px
 
         .akPartial
           margin-left: 8px
@@ -176,69 +262,103 @@
 
       .akPeriodNums
         display: flex
+        flex-wrap: wrap
         gap: 14px
-        font-size: 13px
+        font-size: 12.5px
         font-variant-numeric: tabular-nums
-        opacity: 0.85
+        opacity: 0.82
 
-    // 期报正文那四列数（阅读/点赞/收藏/讨论）在行尾横排
     .akRankNums
       flex: 0 0 auto
       display: flex
+      flex-wrap: wrap
       gap: 12px
       font-size: 12px
       font-variant-numeric: tabular-nums
-      opacity: 0.85
+      opacity: 0.82
 
   .akRoles
     display: flex
     flex-wrap: wrap
     gap: 8px
 
-  // 「无活动」那类占位文字：**不是**要显眼，是要让人看出这是刻意写的而不是渲染坏了
   .akMuted
     opacity: 0.55
 
-  .akChart
-    min-height: 360px
-    display: flex
-    align-items: center
-    justify-content: center
-
-  // 排行榜：HTML 列表而不是图表 —— 这一页要回答的是「哪几篇」，
-  // 图表里标题必然被截断，列表能给出完整标题
+  // Top-N ranking list with tabular numbers and sleek progress tracks.
   .akRank
     list-style: none
     margin: 0
     padding: 0
     display: flex
     flex-direction: column
-    gap: 8px
+    gap: 6px
 
     li
       display: flex
       align-items: center
       gap: 10px
+      padding: 5px 6px
+      border-radius: 9px
+      transition: background-color 0.15s ease
+      &:hover
+        background: rgba(120, 102, 132, 0.06)
+        .dark &
+          background: rgba(255, 255, 255, 0.04)
 
     .akRankNo
-      flex: 0 0 18px
-      text-align: center
-      font-size: 12px
-      opacity: 0.6
+      flex: 0 0 22px
+      height: 22px
+      border-radius: 7px
+      display: inline-flex
+      align-items: center
+      justify-content: center
+      font-size: 11.5px
+      font-weight: 600
+      font-variant-numeric: tabular-nums
+      color: rgba(74, 53, 80, 0.58)
+      background: rgba(120, 102, 132, 0.08)
+      .dark &
+        color: rgba(226, 232, 240, 0.58)
+        background: rgba(255, 255, 255, 0.06)
+      &.is-top-1
+        background: rgba(245, 180, 48, 0.22)
+        color: #9e6b0b
+        .dark &
+          color: #fcd36a
+      &.is-top-2
+        background: rgba(148, 163, 184, 0.24)
+        color: #475569
+        .dark &
+          color: #cbd5e1
+      &.is-top-3
+        background: rgba(205, 133, 82, 0.2)
+        color: #9a5324
+        .dark &
+          color: #efb083
+
+    .akStarLabel
+      flex: 0 0 74px
+      font-size: 12.5px
+      letter-spacing: 1px
+      color: #d99326
+      .dark &
+        color: #f0b85c
 
     .akRankBody
       flex: 1 1 auto
       min-width: 0
       display: flex
       flex-direction: column
-      gap: 4px
+      gap: 5px
 
-    // 链接继承面板文字色，悬停时用主题强调色并添加下划线。
     .akRankTitle
       overflow: hidden
       text-overflow: ellipsis
       white-space: nowrap
       font-size: 13px
+      font-weight: 500
+      line-height: 1.35
       color: inherit
 
       &:hover
@@ -248,19 +368,17 @@
         .dark &
           color: var(--ak-accent-dark)
 
-    // 条宽由 TSX 按本块最大值归一（两块各归各的尺子）
     .akRankBar
       display: block
-      height: 5px
+      height: 6px
       border-radius: 999px
-      background: rgba(140, 140, 140, 0.25)
+      background: rgba(140, 140, 160, 0.16)
       overflow: hidden
 
       .akRankBarFill
         display: block
         height: 100%
         border-radius: 999px
-        // 身份色由 TSX 以变量传入、两档各一份：写成内联色 `.dark &` 就赢不了
         background: var(--ak-accent)
         transition: width 0.4s ease
 
@@ -269,13 +387,22 @@
 
     .akRankNum
       flex: 0 0 auto
-      min-width: 4ch
+      min-width: 4.5ch
       text-align: right
       font-size: 13px
-      font-weight: 600
+      font-weight: 650
       font-variant-numeric: tabular-nums
-      // 数字使用与当前主题背景有足够对比度的强调色。
       color: var(--ak-accent)
 
       .dark &
         color: var(--ak-accent-dark)
+
+  .ant-table-wrapper
+    .ant-table
+      background: transparent
+      font-size: 13px
+      font-variant-numeric: tabular-nums
+    .ant-table-thead > tr > th
+      font-size: 12px
+      font-weight: 600
+      opacity: 0.78

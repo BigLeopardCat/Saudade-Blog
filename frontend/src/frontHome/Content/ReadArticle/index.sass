@@ -158,6 +158,38 @@ html
         .readTimeDot
           opacity: 0.65
 
+      .readMetaRight
+        display: flex
+        align-items: center
+        flex-wrap: wrap
+        gap: 8px
+        min-width: 0
+
+      .readImmersiveBtn
+        display: inline-flex
+        align-items: center
+        justify-content: center
+        gap: 5px
+        height: 30px
+        padding: 0 12px
+        font-size: 12.5px
+        font-weight: 500
+        line-height: 1
+        color: #fff6f2
+        background: rgba(255, 241, 235, 0.14)
+        border: 1px solid rgba(255, 241, 235, 0.5)
+        border-radius: 999px
+        white-space: nowrap
+        cursor: pointer
+        transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease
+        &:hover
+          background: rgba(255, 241, 235, 0.26)
+          border-color: rgba(255, 241, 235, 0.85)
+        &.isActive
+          color: #2d1b33
+          background: #f8d8e8
+          border-color: #f8d8e8
+
       .readStats
         display: grid
         grid-template-columns: repeat(4, auto)
@@ -512,6 +544,13 @@ html
         border-top-color: var(--washi-line, rgba(198, 152, 192, 0.28)) !important
       .readAuthor .readTimes
         color: var(--scene-muted, #6f5b72) !important
+      .readMetaRight
+        flex-direction: column
+        align-items: stretch !important
+      .readImmersiveBtn
+        color: inherit !important
+        background: transparent !important
+        border-color: var(--washi-line, rgba(198, 152, 192, 0.42))
       .readStats
         grid-template-columns: 1fr 1fr !important
       .readStat
@@ -550,29 +589,30 @@ html
           overflow-x: auto !important
           font-size: 13px
 
-// Readable Mermaid container: wide horizontal diagrams scroll cleanly instead of squashing into micro-text.
+// VSCode-style live SVG Mermaid canvas: selectable vector diagram, pan/zoom controls, and draggable height resizer.
 .readContent .markdown-body .bytemd-mermaid
   position: relative
   max-width: 100%
   margin: 24px 0
-  padding: 10px 14px 14px
   background: #fffdfa
   border: 1px solid var(--washi-line)
-  border-radius: 14px
-  box-shadow: 0 2px 12px rgba(74, 53, 80, 0.04)
-  cursor: zoom-in
+  border-radius: 12px
+  box-shadow: 0 2px 12px rgba(74, 53, 80, 0.05)
   overflow: hidden
-  &:focus-visible
-    outline: 2px solid var(--washi-pink-deep)
-    outline-offset: 3px
-  &[data-mermaid-wide='1'][data-mermaid-mode='scroll']
-    cursor: grab
+  transition: width 0.22s ease, max-width 0.22s ease, margin-left 0.22s ease
+  &.is-expanded
+    width: min(1240px, 92vw)
+    max-width: min(1240px, 92vw)
+    margin-left: 50%
+    transform: translateX(-50%)
+  &.is-resizing
+    user-select: none
   &::before, &::after
     content: ''
     position: absolute
     top: 38px
-    bottom: 12px
-    width: 28px
+    bottom: 18px
+    width: 24px
     pointer-events: none
     z-index: 2
     opacity: 0
@@ -592,50 +632,87 @@ html
     display: flex
     align-items: center
     justify-content: space-between
+    flex-wrap: wrap
     gap: 8px
-    min-height: 24px
-    margin-bottom: 6px
-    font-size: 11px
+    padding: 7px 12px
+    background: rgba(246, 239, 248, 0.65)
+    border-bottom: 1px solid rgba(155, 143, 166, 0.2)
+    font-size: 11.5px
     line-height: 1
     user-select: none
 
+  .bytemd-mermaid-meta
+    display: inline-flex
+    align-items: center
+    gap: 8px
+    min-width: 0
+
+  .bytemd-mermaid-badge
+    display: inline-flex
+    align-items: center
+    padding: 3px 8px
+    border-radius: 6px
+    background: rgba(166, 78, 112, 0.12)
+    color: #8f3a60
+    font-weight: 600
+    font-size: 11px
+    letter-spacing: 0.02em
+
+  .bytemd-mermaid-zoom-readout
+    font-family: 'JetBrains Mono', Consolas, monospace
+    font-variant-numeric: tabular-nums
+    color: #6c5275
+    font-size: 11px
+
   .bytemd-mermaid-hint
     color: #8b7494
-    letter-spacing: 0.01em
+    font-size: 11px
+    @media only screen and (max-width: 720px)
+      display: none
 
   .bytemd-mermaid-actions
     margin-left: auto
     display: inline-flex
     align-items: center
-    gap: 6px
+    gap: 4px
 
   .bytemd-mermaid-btn
     appearance: none
-    border: 1px solid rgba(155, 143, 166, 0.34)
-    background: rgba(255, 253, 250, 0.9)
+    border: 1px solid rgba(155, 143, 166, 0.3)
+    background: rgba(255, 253, 250, 0.92)
     color: #5b4363
-    border-radius: 999px
-    padding: 4px 10px
-    font-size: 11px
-    line-height: 1.2
+    border-radius: 6px
+    padding: 4px 8px
+    min-width: 26px
+    font-size: 11.5px
+    line-height: 1.15
     cursor: pointer
     transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease
     &:hover
       background: #fdf1f7
       border-color: #d94f9a
       color: #a63274
+    &.is-active
+      background: #d94f9a
+      border-color: #d94f9a
+      color: #fff
 
   .bytemd-mermaid-viewport
     width: 100%
-    overflow-x: auto
-    overflow-y: hidden
-    padding: 4px 2px 8px
+    min-height: 140px
+    overflow: auto
+    padding: 16px 18px
+    box-sizing: border-box
+    display: grid
+    place-items: safe center
+    cursor: default
     scrollbar-width: thin
     scrollbar-color: rgba(155, 143, 166, 0.45) transparent
-    &.is-dragging
+    &.is-panning
       cursor: grabbing
       user-select: none
     &::-webkit-scrollbar
+      width: 6px
       height: 6px
     &::-webkit-scrollbar-track
       background: transparent
@@ -646,20 +723,57 @@ html
         background: rgba(155, 143, 166, 0.68)
 
   .bytemd-mermaid-canvas
-    min-width: 100%
-    display: flex
-    justify-content: center
-    align-items: center
-
-  &[data-mermaid-wide='1'][data-mermaid-mode='scroll'] .bytemd-mermaid-canvas
     display: inline-flex
+    align-items: center
+    justify-content: center
     min-width: max-content
-    padding-right: 12px
+    min-height: max-content
+
+  .bytemd-mermaid-source
+    position: relative
+    padding: 12px 14px
+    background: #0f172a
+    pre
+      margin: 0 !important
+      padding: 4px 0 !important
+      border: none !important
+      background: transparent !important
+      max-height: 360px
+      overflow: auto
+      font-size: 12.5px
+    .bytemd-mermaid-copy
+      position: absolute
+      top: 10px
+      right: 12px
+      z-index: 2
+
+  .bytemd-mermaid-resizer
+    height: 14px
+    display: flex
+    align-items: center
+    justify-content: center
+    cursor: ns-resize
+    touch-action: none
+    background: rgba(246, 239, 248, 0.45)
+    border-top: 1px solid rgba(155, 143, 166, 0.16)
+    transition: background-color 0.15s ease
+    &:hover
+      background: rgba(217, 79, 154, 0.12)
+      .bytemd-mermaid-grip
+        background: #c0568d
+        width: 48px
+
+  .bytemd-mermaid-grip
+    width: 36px
+    height: 3px
+    border-radius: 999px
+    background: rgba(155, 143, 166, 0.55)
+    transition: width 0.15s ease, background-color 0.15s ease
 
   svg
     display: block
-    height: auto
     margin: 0 auto
+    user-select: text
 
 .frontDark .readContainer .readContent .markdown-body
   pre, .code-block-head
@@ -677,20 +791,39 @@ html
       background: linear-gradient(90deg, #162033 0%, rgba(22, 32, 51, 0) 100%)
     &::after
       background: linear-gradient(270deg, #162033 0%, rgba(22, 32, 51, 0) 100%)
-    .bytemd-mermaid-hint
+    .bytemd-mermaid-toolbar
+      background: rgba(15, 23, 42, 0.72)
+      border-bottom-color: rgba(148, 163, 184, 0.2)
+    .bytemd-mermaid-badge
+      background: rgba(236, 114, 177, 0.18)
+      color: #f4a4cc
+    .bytemd-mermaid-zoom-readout, .bytemd-mermaid-hint
       color: #94a3b8
     .bytemd-mermaid-btn
       background: rgba(30, 43, 66, 0.9)
-      border-color: rgba(148, 163, 184, 0.32)
+      border-color: rgba(148, 163, 184, 0.3)
       color: #cbd5e1
       &:hover
         background: rgba(51, 65, 85, 0.95)
         border-color: #ec72b1
         color: #f8fafc
+      &.is-active
+        background: #ec72b1
+        border-color: #ec72b1
+        color: #0f172a
     .bytemd-mermaid-viewport
       scrollbar-color: rgba(148, 163, 184, 0.4) transparent
       &::-webkit-scrollbar-thumb
         background: rgba(148, 163, 184, 0.36)
+    .bytemd-mermaid-resizer
+      background: rgba(15, 23, 42, 0.65)
+      border-top-color: rgba(148, 163, 184, 0.18)
+      &:hover
+        background: rgba(236, 114, 177, 0.16)
+        .bytemd-mermaid-grip
+          background: #ec72b1
+    .bytemd-mermaid-grip
+      background: rgba(148, 163, 184, 0.45)
   // Soften bright white diagrams/screenshots in dark mode without distorting colors.
   img:not(.sticker):not([src^="/stickers/"])
     filter: brightness(0.86) contrast(1.04)
@@ -719,3 +852,172 @@ html
 .readContainer .readCover img.readCoverLoading
   width: 40px
   height: 40px
+
+// Immersive Reading Mode: hide all flanking widgets, header, footer, and TOC; center serene editorial column.
+body.saudade-immersive-reading
+  #waifu, #waifu-toggle, #waifu-chat, #waifu-tips, #waifu-tool, #waifu-conv-panel,
+  .frontRoot > header, .navigationReveal, .TopMao, .footerContainer, .bottomMenu,
+  .readContainer.is-immersive .navigation#toc
+    display: none !important
+
+.immersiveProgress
+  position: fixed
+  top: 0
+  left: 0
+  right: 0
+  height: 3px
+  z-index: 1200
+  background: rgba(166, 78, 112, 0.12)
+  pointer-events: none
+
+.immersiveProgressFill
+  height: 100%
+  background: linear-gradient(90deg, #d94f9a 0%, #8f63d2 100%)
+  transition: width 0.08s linear
+
+.immersiveToolbar
+  position: fixed
+  top: 16px
+  right: 20px
+  z-index: 1201
+  display: inline-flex
+  align-items: center
+  gap: 6px
+  padding: 6px 10px
+  border-radius: 999px
+  background: rgba(255, 252, 248, 0.84)
+  border: 1px solid rgba(166, 78, 112, 0.2)
+  box-shadow: 0 6px 24px rgba(56, 36, 62, 0.12)
+  backdrop-filter: blur(12px)
+  -webkit-backdrop-filter: blur(12px)
+  opacity: 0.62
+  transition: opacity 0.2s ease, transform 0.2s ease
+  &:hover, &:focus-within
+    opacity: 1
+  @media (hover: none)
+    opacity: 0.94
+  @media only screen and (max-width: 640px)
+    top: 10px
+    right: 10px
+    left: 10px
+    justify-content: center
+    flex-wrap: wrap
+
+  .immersiveGroup
+    display: inline-flex
+    align-items: center
+    gap: 2px
+
+  .immersiveSep
+    width: 1px
+    height: 14px
+    background: rgba(120, 96, 130, 0.22)
+
+  .immersiveBtn
+    appearance: none
+    border: 1px solid transparent
+    background: transparent
+    color: #4a3550
+    padding: 5px 10px
+    border-radius: 999px
+    font-size: 12px
+    font-weight: 500
+    line-height: 1.1
+    cursor: pointer
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease
+    &:hover:not(:disabled)
+      background: rgba(166, 78, 112, 0.12)
+      color: #8f3a60
+    &:disabled
+      opacity: 0.36
+      cursor: not-allowed
+    &.is-active
+      background: rgba(166, 78, 112, 0.16)
+      color: #8f3a60
+    &.is-exit
+      background: #4a3550
+      color: #fffdfa
+      &:hover
+        background: #8f3a60
+        color: #fff
+
+.frontDark .immersiveToolbar
+  background: rgba(17, 25, 39, 0.86)
+  border-color: rgba(148, 163, 184, 0.24)
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.42)
+  .immersiveSep
+    background: rgba(148, 163, 184, 0.24)
+  .immersiveBtn
+    color: #cbd5e1
+    &:hover:not(:disabled)
+      background: rgba(148, 163, 184, 0.16)
+      color: #f8fafc
+    &.is-active
+      background: rgba(236, 114, 177, 0.2)
+      color: #f4a4cc
+    &.is-exit
+      background: #ec72b1
+      color: #0f172a
+      &:hover
+        background: #f48cc2
+
+.readContainer.is-immersive
+  min-height: 100vh
+  padding: 58px 0 72px
+  background: #faf7f2 !important
+  .frontDark &
+    background: #0f1722 !important
+
+  .readCover
+    width: min(var(--immersive-width, 760px), calc(100% - 36px))
+    margin: 0 auto 24px
+    border-radius: 18px
+    box-shadow: 0 10px 36px rgba(48, 32, 54, 0.08)
+    .readCoverMedia
+      max-height: 300px
+    .readInfoFrame
+      padding: 16px 20px
+    .readInfo
+      width: 100%
+      padding: 18px 22px
+      background: rgba(15, 23, 38, 0.56)
+
+  .readDescription
+    max-width: var(--immersive-width, 760px)
+    width: calc(100% - 36px)
+    margin: 0 auto 24px
+    background: rgba(255, 255, 255, 0.72)
+    border: 1px solid rgba(166, 78, 112, 0.14)
+    box-shadow: none
+    .frontDark &
+      background: rgba(30, 41, 59, 0.55)
+      border-color: rgba(148, 163, 184, 0.18)
+
+  .readContent
+    width: calc(100% - 36px)
+    max-width: var(--immersive-width, 760px)
+    padding: 8px 6px 28px
+    margin: 0 auto
+    .markdown-body
+      max-width: 100%
+      font-size: var(--immersive-font-size, 18px)
+      line-height: 1.88
+      letter-spacing: 0.012em
+      p
+        margin: 1.15em 0
+      h1, h2, h3, h4
+        margin-top: 1.9em
+        margin-bottom: 0.8em
+        letter-spacing: -0.01em
+      blockquote
+        border-left: 3px solid #c9729e
+        padding: 4px 16px
+        margin: 1.3em 0
+        opacity: 0.9
+
+  .commentSection
+    max-width: var(--immersive-width, 760px)
+    width: calc(100% - 36px)
+    margin: 24px auto 0
+    padding-top: 24px
+    border-top: 1px solid rgba(155, 143, 166, 0.2)

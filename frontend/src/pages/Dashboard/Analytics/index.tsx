@@ -104,11 +104,11 @@ const rankPanel = (
             {rows.length === 0 ? (
                 <Empty description="还没有数据" image={Empty.PRESENTED_IMAGE_SIMPLE}/>
             ) : (
-                <ol className="akRank">
-                    {rows.map((r, i) => (
-                        <li key={r.noteId}>
-                            <span className="akRankNo">{i + 1}</span>
-                            <span className="akRankBody">
+                    <ol className="akRank">
+                        {rows.map((r, i) => (
+                            <li key={r.noteId}>
+                                <span className={`akRankNo${i < 3 ? ` is-top-${i + 1}` : ''}`}>{i + 1}</span>
+                                <span className="akRankBody">
                                 <a className="akRankTitle" href={`/article/${r.noteId}`} target="_blank"
                                    rel="noreferrer" title={r.title}>{r.title}</a>
                                 <span className="akRankBar">
@@ -229,9 +229,18 @@ const NoteData = () => {
                         <h3>最近 30 天趋势{report?.dailyWindow && (
                             <small>（{report.dailyWindow.start} 至 {report.dailyWindow.end}）</small>
                         )}</h3>
+                        {(report?.daily ?? []).length > 0 && (
+                            <div className="akChartPills">
+                                <span>30 日合计</span>
+                                <span>阅读 {fmt((report?.daily ?? []).reduce((s, d) => s + num(d.views), 0))}</span>
+                                <span>点赞 {fmt((report?.daily ?? []).reduce((s, d) => s + num(d.likes), 0))}</span>
+                                <span>收藏 {fmt((report?.daily ?? []).reduce((s, d) => s + num(d.favorites), 0))}</span>
+                                <span>讨论 {fmt((report?.daily ?? []).reduce((s, d) => s + num(d.comments), 0))}</span>
+                            </div>
+                        )}
                         <div className="akChart">
                             {trendData.length === 0
-                                ? <Empty description="还没有数据" image={Empty.PRESENTED_IMAGE_SIMPLE}/>
+                                ? <div className="akChartEmpty"><Empty description="还没有数据" image={Empty.PRESENTED_IMAGE_SIMPLE}/></div>
                                 : (
                                     <Suspense fallback={<div className="akLoading"><Spin/></div>}>
                                         <TrendChart data={trendData} isDarkMode={isDarkMode}/>
@@ -580,27 +589,44 @@ const SupportReport = () => {
                             )}
                         </div>
 
-                        <div className="akPanel">
-                            <h3>服务满意度分布（已评 {fmt(data?.ratedCount ?? 0)} 条）</h3>
+                        <div className="akPanel" style={{"--ak-accent": '#c98828', "--ak-accent-dark": '#f0b85c'} as React.CSSProperties}>
+                            <h3>服务满意度分布<small>（已评 {fmt(data?.ratedCount ?? 0)} 条）</small></h3>
                             {(data?.ratedCount ?? 0) === 0 ? (
                                 <Empty description="暂无用户评分" image={Empty.PRESENTED_IMAGE_SIMPLE}/>
                             ) : (
-                                <div className="akRoles">
-                                    {[...(data?.ratingDistribution ?? [])].reverse().map((b) => (
-                                        <Tag key={b.stars} color={b.stars >= 4 ? 'green' : b.stars === 3 ? 'blue' : 'orange'}>
-                                            {'★'.repeat(b.stars)}：{fmt(num(b.count))}
-                                        </Tag>
-                                    ))}
-                                </div>
+                                <ol className="akRank akRatingRank">
+                                    {[...(data?.ratingDistribution ?? [])].reverse().map((b) => {
+                                        const count = num(b.count)
+                                        const pct = (data?.ratedCount ?? 0) > 0 ? Math.round((count / (data?.ratedCount ?? 1)) * 100) : 0
+                                        return (
+                                            <li key={b.stars}>
+                                                <span className="akStarLabel">{'★'.repeat(b.stars)}</span>
+                                                <span className="akRankBody">
+                                                    <span className="akRankBar">
+                                                        <span className="akRankBarFill" style={{width: `${Math.max(count > 0 ? 4 : 0, pct)}%`}}/>
+                                                    </span>
+                                                </span>
+                                                <span className="akRankNum">{fmt(count)} <small className="akMuted">({pct}%)</small></span>
+                                            </li>
+                                        )
+                                    })}
+                                </ol>
                             )}
                         </div>
                     </div>
 
                     <div className="akPanel akPanelWide">
                         <h3>最近 30 天工单趋势</h3>
+                        {(data?.daily ?? []).length > 0 && (
+                            <div className="akChartPills">
+                                <span>30 日合计</span>
+                                <span>新建 {fmt((data?.daily ?? []).reduce((s, d) => s + num(d.created), 0))}</span>
+                                <span>已解决 {fmt((data?.daily ?? []).reduce((s, d) => s + num(d.resolved), 0))}</span>
+                            </div>
+                        )}
                         <div className="akChart">
                             {trendData.length === 0
-                                ? <Empty description="还没有数据" image={Empty.PRESENTED_IMAGE_SIMPLE}/>
+                                ? <div className="akChartEmpty"><Empty description="还没有数据" image={Empty.PRESENTED_IMAGE_SIMPLE}/></div>
                                 : (
                                     <Suspense fallback={<div className="akLoading"><Spin/></div>}>
                                         <TrendChart data={trendData} isDarkMode={isDarkMode}/>

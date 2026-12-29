@@ -1,6 +1,6 @@
 import {t as tr, useLocale} from '../../../i18n';
 import './index.sass'
-import {useEffect, useMemo, useState, useRef} from "react";
+import {useEffect, useMemo, useState, useRef, type CSSProperties} from "react";
 import {useParams} from "react-router-dom";
 import {NoteType} from "../../../interface/NoteType";
 import { motion } from 'framer-motion';
@@ -9,6 +9,13 @@ import {useSelector} from "react-redux";
 import UserState from "../../../interface/UserState";
 import dayjs from "dayjs";
 import ReadingOutline from './ReadingOutline';
+import ImmersiveBar, {
+    FONT_PX,
+    WIDTH_PX,
+    loadImmersivePrefs,
+    saveImmersivePrefs,
+    type ImmersivePrefs,
+} from './ImmersiveBar';
 import AssetImage from "../../../components/AssetImage";
 import articleLoading from "../../../assets/bongo-cat.svg";
 import scrollToTop from "../../../utils/scrollToTop.tsx";
@@ -124,6 +131,18 @@ const ArticleResource = ({id}: {id: string}) => {
     const [loadError, setLoadError] = useState(false)
     const [isLoading, setLoading] = useState(!invalidId && !cachedInitial)
     const [article, setArticle] = useState<NoteType|null>(cachedInitial)
+    const [immersive, setImmersive] = useState(false)
+    const [immersivePrefs, setImmersivePrefs] = useState<ImmersivePrefs>(loadImmersivePrefs)
+    useEffect(() => {
+        document.body?.classList.toggle('saudade-immersive-reading', immersive)
+        return () => {
+            document.body?.classList.remove('saudade-immersive-reading')
+        }
+    }, [immersive])
+    const updateImmersivePrefs = (next: ImmersivePrefs) => {
+        setImmersivePrefs(next)
+        saveImmersivePrefs(next)
+    }
     const themeKey = isDark ? 'dark' : 'light'
     const needsMermaid = MERMAID_FENCE_RE.test(article?.noteContent || '')
     const plugins = useMemo(
@@ -376,7 +395,21 @@ const ArticleResource = ({id}: {id: string}) => {
     }
 
     return (
-        <div className='readContainer'>
+        <div
+            className={`readContainer${immersive ? ' is-immersive' : ''}`}
+            data-immersive={immersive ? 'true' : undefined}
+            style={immersive ? ({
+                '--immersive-width': WIDTH_PX[immersivePrefs.width],
+                '--immersive-font-size': FONT_PX[immersivePrefs.fontSize],
+            } as CSSProperties) : undefined}
+        >
+            <ImmersiveBar
+                active={immersive}
+                isDark={isDark}
+                prefs={immersivePrefs}
+                onChangePrefs={updateImmersivePrefs}
+                onExit={() => setImmersive(false)}
+            />
             <SeoHelmet
                 title={article ? article.noteTitle : tr("文章加载中")}
                 description={article?.description || undefined}
@@ -432,42 +465,57 @@ const ArticleResource = ({id}: {id: string}) => {
                                             </div>
                                         </Flex>
                                     </div>
-                                    <div className="readStats">
+                                    <div className="readMetaRight">
+                                        <div className="readStats">
+                                            <button
+                                                type="button"
+                                                className={`readStat readFavBtn${faved ? ' isFaved' : ''}`}
+                                                disabled={favBusy}
+                                                title={faved ? tr("取消收藏") : tr("收藏")}
+                                                onClick={toggleFavorite}
+                                            >
+                                                {faved
+                                                    ? <StarIcon size={14} />
+                                                    : <StarOutlineIcon size={14} />}
+                                                <span className="readFavLabel">{faved ? tr("已收藏") : tr("收藏")}</span>
+                                            </button>
+                                            {views !== null && (
+                                                <span className="readStat readViews" title={tr("累计阅读量")}>
+                                                    <EyeIcon size={14} />
+                                                    <span className="readViewsNum">{views}</span>
+                                                </span>
+                                            )}
+                                            <button
+                                                type="button"
+                                                className={`readStat readLikeBtn${liked ? ' isLiked' : ''}`}
+                                                disabled={likeBusy}
+                                                aria-pressed={liked}
+                                                title={liked ? tr("取消点赞") : tr("点赞")}
+                                                onClick={toggleLike}
+                                            >
+                                                {liked ? <HeartIcon size={14} /> : <HeartOutlineIcon size={14} />}
+                                                {likes !== null && <span className="readLikeNum">{likes}</span>}
+                                            </button>
+                                            {comments !== null && (
+                                                <span className="readStat readComments" title={tr("讨论数")}>
+                                                    <CommentIcon size={14} />
+                                                    <span className="readCommentNum">{comments}</span>
+                                                </span>
+                                            )}
+                                        </div>
                                         <button
                                             type="button"
-                                            className={`readStat readFavBtn${faved ? ' isFaved' : ''}`}
-                                            disabled={favBusy}
-                                            title={faved ? tr("取消收藏") : tr("收藏")}
-                                            onClick={toggleFavorite}
+                                            className={`readImmersiveBtn${immersive ? ' isActive' : ''}`}
+                                            aria-pressed={immersive}
+                                            title={immersive ? tr("退出沉浸阅读") : tr("开启沉浸阅读（隐藏左右组件）")}
+                                            onClick={() => setImmersive(v => !v)}
                                         >
-                                            {faved
-                                                ? <StarIcon size={14} />
-                                                : <StarOutlineIcon size={14} />}
-                                            <span className="readFavLabel">{faved ? tr("已收藏") : tr("收藏")}</span>
+                                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                                <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/>
+                                                <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
+                                            </svg>
+                                            <span>{immersive ? tr("退出沉浸") : tr("沉浸阅读")}</span>
                                         </button>
-                                        {views !== null && (
-                                            <span className="readStat readViews" title={tr("累计阅读量")}>
-                                                <EyeIcon size={14} />
-                                                <span className="readViewsNum">{views}</span>
-                                            </span>
-                                        )}
-                                        <button
-                                            type="button"
-                                            className={`readStat readLikeBtn${liked ? ' isLiked' : ''}`}
-                                            disabled={likeBusy}
-                                            aria-pressed={liked}
-                                            title={liked ? tr("取消点赞") : tr("点赞")}
-                                            onClick={toggleLike}
-                                        >
-                                            {liked ? <HeartIcon size={14} /> : <HeartOutlineIcon size={14} />}
-                                            {likes !== null && <span className="readLikeNum">{likes}</span>}
-                                        </button>
-                                        {comments !== null && (
-                                            <span className="readStat readComments" title={tr("讨论数")}>
-                                                <CommentIcon size={14} />
-                                                <span className="readCommentNum">{comments}</span>
-                                            </span>
-                                        )}
                                     </div>
                                 </div>
                             </div>

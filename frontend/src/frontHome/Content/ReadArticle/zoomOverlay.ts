@@ -314,43 +314,15 @@ export const openZoomOverlay = (source: HTMLElement): void => {
 }
 
 /**
- * 在 root 容器上做点击委托:mermaid 图(整框)与正文图片单击放大。
- * 返回清理函数。委托方式兼容 mermaid 异步渲染完成后的节点。
+ * 在 root 容器上做点击委托:仅正文图片单击放大;
+ * Mermaid 图表由 VSCode 风格原生 SVG 交互画布自行提供缩放、平移与窗口调大,不再走图片灯箱。
  */
 export const initZoomDelegation = (root: HTMLElement): (() => void) => {
-  const prepareDiagrams = () => {
-    root.querySelectorAll<HTMLElement>('.bytemd-mermaid').forEach(diagram => {
-      diagram.tabIndex = 0
-      diagram.setAttribute('role', 'button')
-      diagram.setAttribute('aria-label', '放大图表')
-    })
-  }
-  prepareDiagrams()
-  const observer = new MutationObserver(prepareDiagrams)
-  observer.observe(root, { childList: true, subtree: true })
-  const onKey = (event: KeyboardEvent) => {
-    if (event.key !== 'Enter' && event.key !== ' ') return
-    const target = event.target as HTMLElement
-    if (target.closest('button,a')) return
-    const diagram = target.closest('.bytemd-mermaid')
-    if (!diagram || overlay) return
-    event.preventDefault()
-    openZoomOverlay(diagram as HTMLElement)
-  }
   const onClick = (e: MouseEvent): void => {
     if (overlay) return // 查看器已打开
     if (!root.contains(e.target as Node)) return
     const target = e.target as HTMLElement
-    if (target.closest("a")) return // 链接内元素不拦截,保留新标签页行为
-    const diagram = target.closest(".bytemd-mermaid") as HTMLElement | null
-    if (diagram) {
-      const toolbar = target.closest('.bytemd-mermaid-toolbar')
-      if (toolbar && !target.closest('[data-mermaid-action="zoom"]')) return
-      if (diagram.dataset.mermaidDragged === '1') return
-      e.preventDefault()
-      openZoomOverlay(diagram) // 整框克隆,mermaid 连同图框放大
-      return
-    }
+    if (target.closest("a") || target.closest(".bytemd-mermaid")) return
     const img = target.closest("img")
     if (img) {
       e.preventDefault()
@@ -358,10 +330,7 @@ export const initZoomDelegation = (root: HTMLElement): (() => void) => {
     }
   }
   root.addEventListener("click", onClick)
-  root.addEventListener('keydown', onKey)
   return () => {
-    observer.disconnect()
-    root.removeEventListener('keydown', onKey)
     root.removeEventListener("click", onClick)
     closeZoomOverlay() // 组件卸载时关闭浮层,防止残留
   }
