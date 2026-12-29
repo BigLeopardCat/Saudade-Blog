@@ -180,7 +180,10 @@ class ComposeInstall(unittest.TestCase):
         self.assertIn("return 308 https://example.com:8443$request_uri", nginx)
         self.assertNotIn("https://$host", nginx)
         self.assertIn("Sitemap: https://example.com:8443/sitemap.xml", nginx)
-        self.assertIn("location = /sitemap.xml { proxy_pass http://backend:3000/sitemap.xml; }", nginx)
+        self.assertIn("location = /sitemap.xml { proxy_pass http://backend:3000/sitemap.xml;", nginx)
+        self.assertIn("location = /rss.xml { proxy_pass http://backend:3000/rss.xml;", nginx)
+        self.assertIn("location = /llms.txt { proxy_pass http://backend:3000/llms.txt;", nginx)
+        self.assertIn("location ~ ^/article/[0-9]+\\.md$ { proxy_pass http://backend:3000;", nginx)
         self.assertEqual((self.state / "tls/site.key").stat().st_mode & 0o777, 0o600)
         self.assertIn(f"CONFIG_UID={os.geteuid()}", (self.state / "compose.env").read_text())
 
