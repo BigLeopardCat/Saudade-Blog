@@ -21,6 +21,9 @@ pub struct Model {
     pub carousel_focus_y: Option<f64>,
     pub carousel_zoom: Option<f64>,
     pub carousel_fit: Option<String>,
+    #[sea_orm(column_type = "Text", nullable)]
+    #[serde(default)]
+    pub cover_overlay: Option<String>,
     pub is_top: Option<i32>, // 0 or 1
     pub status: Option<String>,
     pub draft_of: Option<i32>,

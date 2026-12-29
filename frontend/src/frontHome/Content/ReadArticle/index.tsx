@@ -14,6 +14,8 @@ import articleLoading from "../../../assets/bongo-cat.svg";
 import scrollToTop from "../../../utils/scrollToTop.tsx";
 import { noteAuthor } from "../../../utils/noteAuthor";
 import { DETAIL_ASPECT, coverCropStyle, cropFromRow } from "../../../utils/coverCrop";
+import { coverOverlayFromRow } from "../../../utils/coverOverlay";
+import CoverTextOverlay from "../../../components/CoverTextOverlay";
 import { resolveApiAssetUrl } from "../../../utils/runtimeApi";
 import {getNoteById} from "../../../apis/NoteMethods.tsx";
 import {getNoteStats, likeNote, reportNoteView, unlikeNote} from "../../../apis/NoteStatsMethods.tsx";
@@ -37,7 +39,7 @@ import frontmatter from "@bytemd/plugin-frontmatter";
 import gemoji from "@bytemd/plugin-gemoji";
 import highlight from "@bytemd/plugin-highlight";
 import type { BytemdPlugin } from "bytemd";
-import { getMermaidConfig } from '../../../utils/mermaidTheme'
+import { createMermaidPlugin } from '../../../utils/bytemdMermaid'
 import { useIsDarkMode } from '../../../theme'
 import math from "@bytemd/plugin-math";
 import { initZoomDelegation } from "./zoomOverlay";
@@ -98,6 +100,13 @@ const cachedMermaidPlugins: { light: BytemdPlugin | null; dark: BytemdPlugin | n
     light: null,
     dark: null,
 }
+const getMermaidPlugin = (isDark: boolean): BytemdPlugin => {
+    const key = isDark ? 'dark' : 'light'
+    if (!cachedMermaidPlugins[key]) {
+        cachedMermaidPlugins[key] = createMermaidPlugin(isDark)
+    }
+    return cachedMermaidPlugins[key]!
+}
 const MERMAID_FENCE_RE = /```[\t ]*mermaid\b/i
 
 const VALID_ARTICLE_ID_RE = /^[1-9]\d*$/;
@@ -116,26 +125,10 @@ const ArticleResource = ({id}: {id: string}) => {
     const [isLoading, setLoading] = useState(!invalidId && !cachedInitial)
     const [article, setArticle] = useState<NoteType|null>(cachedInitial)
     const themeKey = isDark ? 'dark' : 'light'
-    const [mermaidPlugin, setMermaidPlugin] = useState<BytemdPlugin | null>(() => cachedMermaidPlugins[themeKey])
     const needsMermaid = MERMAID_FENCE_RE.test(article?.noteContent || '')
-    useEffect(() => {
-        if (!needsMermaid) return
-        const cached = cachedMermaidPlugins[themeKey]
-        if (cached) {
-            setMermaidPlugin(cached)
-            return
-        }
-        let cancelled = false
-        void import('@bytemd/plugin-mermaid').then((mod) => {
-            const loaded = mod.default(getMermaidConfig(isDark))
-            cachedMermaidPlugins[themeKey] = loaded
-            if (!cancelled) setMermaidPlugin(loaded)
-        }).catch(() => { /* Keep base markdown rendering if diagram engine fails to load. */ })
-        return () => { cancelled = true }
-    }, [needsMermaid, isDark, themeKey])
     const plugins = useMemo(
-        () => (needsMermaid && mermaidPlugin ? [...BASE_PLUGINS, mermaidPlugin] : BASE_PLUGINS),
-        [needsMermaid, mermaidPlugin],
+        () => (needsMermaid ? [...BASE_PLUGINS, getMermaidPlugin(isDark)] : BASE_PLUGINS),
+        [needsMermaid, isDark],
     )
     const [notFound, setNotFound] = useState(invalidId)
     const [favBusy, setFavBusy] = useState(false)
@@ -414,6 +407,7 @@ const ArticleResource = ({id}: {id: string}) => {
                             {coverSource && <AssetImage className="readCoverPoster" src={coverSource}
                                 alt={tr("文章封面")} loading="eager" pending={<img className="readCoverLoading" src="/loading.svg" alt="" aria-hidden="true" width={40} height={40}/>}
                                 style={coverCropStyle(cropFromRow(article))}/>}
+                            {coverSource && <CoverTextOverlay overlay={coverOverlayFromRow(article)} variant="detail" />}
                         </div>
                         <motion.div className="readInfoFrame"
                             initial={{ opacity: 0, y: 12 }}

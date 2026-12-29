@@ -31,6 +31,7 @@ import NoteTagSelect from '../../../../components/NoteTagSelect/index.tsx';
 import {adminNotesApi} from "../../../../apis/adminNotesApi";
 import {readListReturn} from '../AllNotes/listState';
 import { DEFAULT_CROP, carouselCropFromRow, cropFromRow, type CoverCrop } from '../../../../utils/coverCrop';
+import { coverOverlayFromRow, type CoverOverlay } from '../../../../utils/coverOverlay';
 
 type FileType = Parameters<GetProp<UploadProps, 'beforeUpload'>>[0];
 
@@ -43,9 +44,12 @@ const NewNotes = () => {
     const [previewMetadata, setPreviewMetadata] = useState<Partial<NoteType>>({})
     const [coverCrop, setCoverCrop] = useState<CoverCrop>({...DEFAULT_CROP})
     const [coverCropCarousel, setCoverCropCarousel] = useState<CoverCrop>({...DEFAULT_CROP})
-    const [cropDirty, setCropDirty] = useState({carousel: false, card: false})
+    const [coverOverlay, setCoverOverlay] = useState<CoverOverlay | null>(null)
+    const [cropDirty, setCropDirty] = useState({carousel: false, card: false, overlay: false})
     const [cropOpen, setCropOpen] = useState(false)
-    const cropSnap = useRef<{carousel: CoverCrop; card: CoverCrop}>({carousel: {...DEFAULT_CROP}, card: {...DEFAULT_CROP}})
+    const cropSnap = useRef<{carousel: CoverCrop; card: CoverCrop; overlay: CoverOverlay | null}>({
+        carousel: {...DEFAULT_CROP}, card: {...DEFAULT_CROP}, overlay: null,
+    })
     const [aiContent,setAiContent] = useState('')
     const [noteTag, setNoteTag] = useState<number[]>([]);
     const [confirmLoading, setConfirmLoading] = useState(false);
@@ -95,6 +99,7 @@ const NewNotes = () => {
             carouselFocusY: coverImg && cropDirty.carousel ? coverCropCarousel.y : null,
             carouselZoom: coverImg && cropDirty.carousel ? coverCropCarousel.z : null,
             carouselFit: coverImg && cropDirty.carousel ? (coverCropCarousel.fit ?? 'cover') : null,
+            coverOverlay: coverImg ? coverOverlay : null,
             description: aiContent,
             noteCategory: cat === undefined || cat === null ? null : Number(cat),
             noteTags: noteTag.join(','),
@@ -179,10 +184,10 @@ const NewNotes = () => {
         seededRef.current = true;
         lastSavedRef.current = JSON.stringify(buildPayload());
         hydratedRef.current = true;
-    }, [hydrated, noteTitle, noteContent, coverImg, aiContent, noteTag, coverCrop, coverCropCarousel, cropDirty]);
+    }, [hydrated, noteTitle, noteContent, coverImg, aiContent, noteTag, coverCrop, coverCropCarousel, coverOverlay, cropDirty]);
     useEffect(() => {
         scheduleAutosave();
-    }, [noteTitle, noteContent, coverImg, aiContent, noteTag, coverCrop, coverCropCarousel, cropDirty]);
+    }, [noteTitle, noteContent, coverImg, aiContent, noteTag, coverCrop, coverCropCarousel, coverOverlay, cropDirty]);
 
     useEffect(() => {
         mountedRef.current = true;
@@ -291,7 +296,8 @@ const NewNotes = () => {
                     setCoverImg(row.cover);
                     setCoverCrop(cropFromRow(row) ?? {...DEFAULT_CROP});
                     setCoverCropCarousel(carouselCropFromRow(row) ?? cropFromRow(row) ?? {...DEFAULT_CROP});
-                    setCropDirty({carousel: false, card: false});
+                    setCoverOverlay(coverOverlayFromRow(row));
+                    setCropDirty({carousel: false, card: false, overlay: false});
                     setFileList([{
                         uid: '-1',
                         name: 'Cover',
@@ -316,12 +322,12 @@ const NewNotes = () => {
 
     const openCropper = (fresh: boolean) => {
         cropSnap.current = fresh
-            ? {carousel: {...DEFAULT_CROP}, card: {...DEFAULT_CROP}}
-            : {carousel: coverCropCarousel, card: coverCrop};
+            ? {carousel: {...DEFAULT_CROP}, card: {...DEFAULT_CROP}, overlay: coverOverlay}
+            : {carousel: coverCropCarousel, card: coverCrop, overlay: coverOverlay};
         if (fresh) {
             setCoverCrop({...DEFAULT_CROP});
             setCoverCropCarousel({...DEFAULT_CROP});
-            setCropDirty({carousel: true, card: true});
+            setCropDirty(d => ({carousel: true, card: true, overlay: d.overlay}));
         }
         setCropOpen(true);
     };
@@ -382,7 +388,8 @@ const NewNotes = () => {
              setCoverImg('');
              setCoverCrop({...DEFAULT_CROP});
              setCoverCropCarousel({...DEFAULT_CROP});
-             setCropDirty({carousel: true, card: true});
+             setCoverOverlay(null);
+             setCropDirty({carousel: true, card: true, overlay: true});
         }
     };
 
@@ -444,6 +451,7 @@ const NewNotes = () => {
             carouselFocusY: coverImg && cropDirty.carousel ? coverCropCarousel.y : null,
             carouselZoom: coverImg && cropDirty.carousel ? coverCropCarousel.z : null,
             carouselFit: coverImg && cropDirty.carousel ? (coverCropCarousel.fit ?? 'cover') : null,
+            coverOverlay: coverImg ? coverOverlay : null,
             description: aiContent,
             noteCategory: formValues.noteCategory,
             noteTags: tagsString,
@@ -695,7 +703,7 @@ const NewNotes = () => {
                                     图库选择
                                 </Button>
                                 <Button icon={<EditOutlined />} disabled={!coverImg} onClick={() => openCropper(false)}>
-                                    调整裁剪
+                                    封面设置（裁剪 / 加字）
                                 </Button>
                             </div>
                          </div>
@@ -723,15 +731,22 @@ const NewNotes = () => {
                 cardContext={{categories, tags: previewTags}}
                 initialCarousel={coverCropCarousel}
                 initialCard={coverCrop}
+                initialOverlay={coverOverlay}
                 onCancel={() => {
                     setCoverCrop(cropSnap.current.card);
                     setCoverCropCarousel(cropSnap.current.carousel);
+                    setCoverOverlay(cropSnap.current.overlay);
                     setCropOpen(false);
                 }}
                 onConfirm={(r) => {
                     setCoverCrop(r.card);
                     setCoverCropCarousel(r.carousel);
-                    setCropDirty(d => ({carousel: d.carousel || r.dirty.carousel, card: d.card || r.dirty.card}));
+                    setCoverOverlay(r.overlay);
+                    setCropDirty(d => ({
+                        carousel: d.carousel || r.dirty.carousel,
+                        card: d.card || r.dirty.card,
+                        overlay: d.overlay || r.dirty.overlay,
+                    }));
                     setCropOpen(false);
                 }}
             />

@@ -20,7 +20,7 @@ import gfm from 'remark-gfm'
 import breaks from 'remark-breaks'
 import gemoji from 'remark-gemoji'
 import math from 'remark-math'
-import { MERMAID_CONFIG } from './mermaidTheme'
+import { renderMermaidBlocks } from './bytemdMermaid'
 import { remarkStickers } from './stickers'
 import { remarkMathElements } from './remarkMathElements'
 import { remarkAutolinkBoundary } from './remarkAutolinkBoundary'
@@ -66,23 +66,12 @@ const processor = unified()
   .use(rehypeStringify)
 
 type MermaidEffect = (ctx: { markdownBody: HTMLElement }) => void
-let cachedMermaidEffect: MermaidEffect | null = null
-let mermaidLoadPromise: Promise<MermaidEffect | null> | null = null
 
-const loadMermaidEffect = (): Promise<MermaidEffect | null> => {
-  if (cachedMermaidEffect) return Promise.resolve(cachedMermaidEffect)
-  if (!mermaidLoadPromise) {
-    mermaidLoadPromise = import('@bytemd/plugin-mermaid')
-      .then((mod) => {
-        const plugin = mod.default
-        const effect = plugin(MERMAID_CONFIG).viewerEffect as MermaidEffect | undefined
-        cachedMermaidEffect = effect ?? null
-        return cachedMermaidEffect
-      })
-      .catch(() => null)
-  }
-  return mermaidLoadPromise
-}
+const loadMermaidEffect = (): Promise<MermaidEffect | null> =>
+  Promise.resolve(({ markdownBody }) => {
+    const isDark = Boolean(document.querySelector('.frontDark'))
+    renderMermaidBlocks(markdownBody, isDark)
+  })
 
 /** HTML 转义（只给下面那条回退路径用）。
  *
@@ -289,6 +278,7 @@ export const enhanceChatContent = (root: HTMLElement): void => {
   if (root.querySelector('pre>code')) {
     import('highlight.js').then((m) => {
       root.querySelectorAll<HTMLElement>('pre>code').forEach((el) => {
+        if (/(?:^|\s)language-mermaid(?:\s|$)/.test(el.className)) return
         try {
           m.default.highlightElement(el)
         } catch {

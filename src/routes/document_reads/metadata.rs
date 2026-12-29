@@ -64,6 +64,7 @@ pub(super) async fn article<C: ConnectionTrait>(db: &C, row: &note::Model) -> Re
         "coverFit": fit(row.cover_fit.as_deref()),
         "carouselFocusX": position(row.carousel_focus_x, 1.0), "carouselFocusY": position(row.carousel_focus_y, 1.0),
         "carouselZoom": row.carousel_zoom.filter(|value| value.is_finite() && (1.0..=4.0).contains(value)),
-        "carouselFit": fit(row.carousel_fit.as_deref())
+        "carouselFit": fit(row.carousel_fit.as_deref()),
+        "coverOverlay": crate::routes::notes::parse_cover_overlay(row.cover_overlay.as_deref())
     }))
 }

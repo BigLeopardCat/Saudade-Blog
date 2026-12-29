@@ -53,6 +53,12 @@ pub struct AutosaveDraftRequest {
     pub carousel_zoom: Option<f64>,
     #[serde(rename = "carouselFit")]
     pub carousel_fit: Option<super::CoverFit>,
+    #[serde(
+        default,
+        rename = "coverOverlay",
+        deserialize_with = "super::deserialize_optional_nullable"
+    )]
+    pub cover_overlay: Option<Option<super::CoverOverlay>>,
     #[serde(rename = "noteTags")]
     pub tags: Option<String>,
 }
@@ -252,6 +258,9 @@ pub async fn autosave_note(
     }
     if let Some(v) = payload.carousel_zoom {
         am.carousel_zoom = Set(Some(clamp_zoom(v)));
+    }
+    if let Some(overlay) = payload.cover_overlay {
+        am.cover_overlay = Set(super::serialize_cover_overlay(overlay));
     }
     if let Some(v) = payload.is_top {
         am.is_top = Set(Some(v));

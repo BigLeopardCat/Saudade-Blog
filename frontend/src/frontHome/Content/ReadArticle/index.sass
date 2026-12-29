@@ -550,40 +550,116 @@ html
           overflow-x: auto !important
           font-size: 13px
 
-// Fit the full diagram in the reading column; the viewer provides detail zoom.
+// Readable Mermaid container: wide horizontal diagrams scroll cleanly instead of squashing into micro-text.
 .readContent .markdown-body .bytemd-mermaid
   position: relative
   max-width: 100%
   margin: 24px 0
-  padding: 22px 16px 16px
+  padding: 10px 14px 14px
   background: #fffdfa
   border: 1px solid var(--washi-line)
   border-radius: 14px
+  box-shadow: 0 2px 12px rgba(74, 53, 80, 0.04)
   cursor: zoom-in
+  overflow: hidden
   &:focus-visible
     outline: 2px solid var(--washi-pink-deep)
     outline-offset: 3px
+  &[data-mermaid-wide='1'][data-mermaid-mode='scroll']
+    cursor: grab
+  &::before, &::after
+    content: ''
+    position: absolute
+    top: 38px
+    bottom: 12px
+    width: 28px
+    pointer-events: none
+    z-index: 2
+    opacity: 0
+    transition: opacity 0.2s ease
+  &::before
+    left: 0
+    background: linear-gradient(90deg, #fffdfa 0%, rgba(255, 253, 250, 0) 100%)
+  &::after
+    right: 0
+    background: linear-gradient(270deg, #fffdfa 0%, rgba(255, 253, 250, 0) 100%)
+  &.can-scroll-left::before
+    opacity: 1
+  &.can-scroll-right::after
+    opacity: 1
+
+  .bytemd-mermaid-toolbar
+    display: flex
+    align-items: center
+    justify-content: space-between
+    gap: 8px
+    min-height: 24px
+    margin-bottom: 6px
+    font-size: 11px
+    line-height: 1
+    user-select: none
+
+  .bytemd-mermaid-hint
+    color: #8b7494
+    letter-spacing: 0.01em
+
+  .bytemd-mermaid-actions
+    margin-left: auto
+    display: inline-flex
+    align-items: center
+    gap: 6px
+
+  .bytemd-mermaid-btn
+    appearance: none
+    border: 1px solid rgba(155, 143, 166, 0.34)
+    background: rgba(255, 253, 250, 0.9)
+    color: #5b4363
+    border-radius: 999px
+    padding: 4px 10px
+    font-size: 11px
+    line-height: 1.2
+    cursor: pointer
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease
+    &:hover
+      background: #fdf1f7
+      border-color: #d94f9a
+      color: #a63274
+
+  .bytemd-mermaid-viewport
+    width: 100%
+    overflow-x: auto
+    overflow-y: hidden
+    padding: 4px 2px 8px
+    scrollbar-width: thin
+    scrollbar-color: rgba(155, 143, 166, 0.45) transparent
+    &.is-dragging
+      cursor: grabbing
+      user-select: none
+    &::-webkit-scrollbar
+      height: 6px
+    &::-webkit-scrollbar-track
+      background: transparent
+    &::-webkit-scrollbar-thumb
+      background: rgba(155, 143, 166, 0.42)
+      border-radius: 999px
+      &:hover
+        background: rgba(155, 143, 166, 0.68)
+
+  .bytemd-mermaid-canvas
+    min-width: 100%
+    display: flex
+    justify-content: center
+    align-items: center
+
+  &[data-mermaid-wide='1'][data-mermaid-mode='scroll'] .bytemd-mermaid-canvas
+    display: inline-flex
+    min-width: max-content
+    padding-right: 12px
+
   svg
     display: block
-    // Mermaid also writes an inline max-width in pixels.
-    max-width: 100% !important
     height: auto
-    max-height: 70vh
     margin: 0 auto
-  &::after
-    content: '点击放大'
-    position: absolute
-    top: 5px
-    left: 12px
-    color: #6c5275
-    font-size: 11px
-    pointer-events: none
-    opacity: 0
-  &:hover::after
-    opacity: 1
-  @media (hover: none)
-    &::after
-      opacity: 1
 
 .frontDark .readContainer .readContent .markdown-body
   pre, .code-block-head
@@ -596,8 +672,25 @@ html
   .bytemd-mermaid
     background: #162033
     border-color: rgba(148, 163, 184, 0.26)
+    box-shadow: 0 2px 14px rgba(0, 0, 0, 0.35)
+    &::before
+      background: linear-gradient(90deg, #162033 0%, rgba(22, 32, 51, 0) 100%)
     &::after
+      background: linear-gradient(270deg, #162033 0%, rgba(22, 32, 51, 0) 100%)
+    .bytemd-mermaid-hint
       color: #94a3b8
+    .bytemd-mermaid-btn
+      background: rgba(30, 43, 66, 0.9)
+      border-color: rgba(148, 163, 184, 0.32)
+      color: #cbd5e1
+      &:hover
+        background: rgba(51, 65, 85, 0.95)
+        border-color: #ec72b1
+        color: #f8fafc
+    .bytemd-mermaid-viewport
+      scrollbar-color: rgba(148, 163, 184, 0.4) transparent
+      &::-webkit-scrollbar-thumb
+        background: rgba(148, 163, 184, 0.36)
   // Soften bright white diagrams/screenshots in dark mode without distorting colors.
   img:not(.sticker):not([src^="/stickers/"])
     filter: brightness(0.86) contrast(1.04)

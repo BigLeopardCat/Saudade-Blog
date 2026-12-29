@@ -64,11 +64,20 @@ for (const viewport of [{width: 1440, height: 900}, {width: 375, height: 812}, {
                 for (const space of [inline.left, inline.top, inline.right, inline.bottom]) {
                     expect(space, 'the full viewBox stays inside the SVG').toBeGreaterThanOrEqual(-1)
                 }
-                if (index === 0) expect(inline.naturalWidth).toBeGreaterThan(viewport.width)
-                if (index === 1) expect(inline.naturalHeight).toBeGreaterThan(viewport.height)
-                if (viewport.width < 769) {
-                    expect(await diagram.evaluate(element => getComputedStyle(element, '::after').opacity)).toBe('1')
+                if (index === 0) {
+                    expect(inline.naturalWidth).toBeGreaterThan(viewport.width)
+                    // Wide horizontal flowchart stays readable in scroll mode with an interactive fit toggle.
+                    expect(await diagram.getAttribute('data-mermaid-wide')).toBe('1')
+                    expect(await diagram.getAttribute('data-mermaid-mode')).toBe('scroll')
+                    const toggleBtn = diagram.locator('[data-mermaid-action="toggle-fit"]')
+                    await expect(toggleBtn).toBeVisible()
+                    await toggleBtn.click()
+                    expect(await diagram.getAttribute('data-mermaid-mode')).toBe('fit')
+                    await toggleBtn.click()
+                    expect(await diagram.getAttribute('data-mermaid-mode')).toBe('scroll')
                 }
+                if (index === 1) expect(inline.naturalHeight).toBeGreaterThan(viewport.height)
+                await expect(diagram.locator('[data-mermaid-action="zoom"]')).toBeVisible()
                 await diagram.focus()
                 await page.keyboard.press('Enter')
                 const content = page.locator('.md-zoom-content')

@@ -57,6 +57,7 @@ LOAD = [
     "0050_fishing_ledger_and_bait.sql",
     "0051_fishing_bait_allow_overcap.sql",
     "0052_inbox_important_flags.sql",
+    "0053_note_cover_overlay.sql",
 ]
 
 EXCLUDED = {

@@ -1,4 +1,5 @@
 import type { NoteType } from "../interface/NoteType";
+import type { CoverOverlay } from "../utils/coverOverlay";
 import http from "./axios.tsx";
 import {v1Request} from "./v1Adapter";
 import React from "react";
@@ -22,6 +23,7 @@ interface updateNote{
     carouselFocusY?: number | null;
     carouselZoom?: number | null;
     carouselFit?: 'cover' | 'contain' | null;
+    coverOverlay?: CoverOverlay | null;
     description: string;
     noteCategory?: string | number;
     noteTags: string;
@@ -42,6 +44,7 @@ interface newNote{
     carouselFocusY?: number | null;
     carouselZoom?: number | null;
     carouselFit?: 'cover' | 'contain' | null;
+    coverOverlay?: CoverOverlay | null;
     description: string;
     noteCategory?: string | number;
     noteTags: string;
@@ -64,6 +67,7 @@ export interface AutosaveDraftPayload{
     carouselFocusY?: number | null;
     carouselZoom?: number | null;
     carouselFit?: 'cover' | 'contain' | null;
+    coverOverlay?: CoverOverlay | null;
     description?: string;
     noteCategory?: number | null;
     noteTags?: string;

@@ -73,6 +73,25 @@ export const openZoomOverlay = (source: HTMLElement): void => {
   const isFrame = source.classList.contains("bytemd-mermaid")
   const [w0, h0] = naturalSize(source)
   const clone = source.cloneNode(true) as HTMLElement
+  // Remove inline toolbar UI and scroll-mode attributes from lightbox clone.
+  clone.querySelectorAll('.bytemd-mermaid-toolbar').forEach((el) => el.remove())
+  clone.classList.remove('can-scroll-left', 'can-scroll-right')
+  clone.removeAttribute('data-mermaid-wide')
+  clone.removeAttribute('data-mermaid-mode')
+  const cloneViewport = clone.querySelector<HTMLElement>('.bytemd-mermaid-viewport')
+  if (cloneViewport) {
+    cloneViewport.style.overflow = 'visible'
+    cloneViewport.style.width = '100%'
+    cloneViewport.style.height = '100%'
+    cloneViewport.style.padding = '0'
+  }
+  const cloneCanvas = clone.querySelector<HTMLElement>('.bytemd-mermaid-canvas')
+  if (cloneCanvas) {
+    cloneCanvas.style.width = '100%'
+    cloneCanvas.style.height = '100%'
+    cloneCanvas.style.minWidth = '0'
+    cloneCanvas.style.padding = '0'
+  }
   // 去掉源上的行内尺寸约束(宽高/max-width),尺寸由浮层控制
   const svg = isSvgEl(clone) ? clone : clone.querySelector("svg")
   if (svg) {
@@ -311,7 +330,9 @@ export const initZoomDelegation = (root: HTMLElement): (() => void) => {
   observer.observe(root, { childList: true, subtree: true })
   const onKey = (event: KeyboardEvent) => {
     if (event.key !== 'Enter' && event.key !== ' ') return
-    const diagram = (event.target as HTMLElement).closest('.bytemd-mermaid')
+    const target = event.target as HTMLElement
+    if (target.closest('button,a')) return
+    const diagram = target.closest('.bytemd-mermaid')
     if (!diagram || overlay) return
     event.preventDefault()
     openZoomOverlay(diagram as HTMLElement)
@@ -321,10 +342,13 @@ export const initZoomDelegation = (root: HTMLElement): (() => void) => {
     if (!root.contains(e.target as Node)) return
     const target = e.target as HTMLElement
     if (target.closest("a")) return // 链接内元素不拦截,保留新标签页行为
-    const diagram = target.closest(".bytemd-mermaid")
+    const diagram = target.closest(".bytemd-mermaid") as HTMLElement | null
     if (diagram) {
+      const toolbar = target.closest('.bytemd-mermaid-toolbar')
+      if (toolbar && !target.closest('[data-mermaid-action="zoom"]')) return
+      if (diagram.dataset.mermaidDragged === '1') return
       e.preventDefault()
-      openZoomOverlay(diagram as HTMLElement) // 整框克隆,mermaid 连同图框放大
+      openZoomOverlay(diagram) // 整框克隆,mermaid 连同图框放大
       return
     }
     const img = target.closest("img")

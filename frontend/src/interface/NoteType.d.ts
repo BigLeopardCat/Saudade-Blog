@@ -1,3 +1,5 @@
+import type { CoverOverlay } from '../utils/coverOverlay';
+
 export interface NoteTagRef {
     id: number;
     level: 1 | 2;
@@ -20,6 +22,11 @@ export interface NoteType {
     coverFocusY?: number | null;
     coverZoom?: number | null;
     coverFit?: 'cover' | 'contain' | null;
+    carouselFocusX?: number | null;
+    carouselFocusY?: number | null;
+    carouselZoom?: number | null;
+    carouselFit?: 'cover' | 'contain' | null;
+    coverOverlay?: CoverOverlay | null;
     categories: string;
     isTop: boolean | number;
     createTime: Date;

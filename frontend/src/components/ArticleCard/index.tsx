@@ -11,6 +11,8 @@ import {CommentIcon, EyeIcon, HeartIcon, StarIcon} from '../NoteStatIcons'
 import {renderNoteTagsCollapsed} from '../../apis/TagMethods'
 import {statCells} from '../../utils/noteStats'
 import {CARD_ASPECT, CAROUSEL_ASPECT, cardCoverUrl, carouselCropOf, coverCropStyle, cropFromRow, type CoverCrop} from '../../utils/coverCrop'
+import {coverOverlayFromRow, type CoverOverlay} from '../../utils/coverOverlay'
+import CoverTextOverlay from '../CoverTextOverlay'
 
 /** Icons correspond to the normalized stat cell keys. */
 const STAT_ICON: Record<string, ReactNode> = {
@@ -46,17 +48,19 @@ export interface ArticleCardProps {
     newTab?: boolean
     imageVisible?: boolean
     crop?: CoverCrop | null
+    overlay?: CoverOverlay | null
     className?: string
     tabIndex?: number
     onOpen?: (url: string) => void
 }
 
 export default function ArticleCard({item, categories = [], avatar = '', name = '', tags = [], number,
-    featured = false, preview = false, newTab = false, imageVisible = true, crop, className = '', tabIndex, onOpen}: ArticleCardProps) {
+    featured = false, preview = false, newTab = false, imageVisible = true, crop, overlay, className = '', tabIndex, onOpen}: ArticleCardProps) {
     const category = categories.find(value => value.categoryKey === Number(item.noteCategory))?.categoryTitle || item.categoryTitle
     const Heading = 'h3'
     const hasTags = (item.noteTagRefs ?? item.noteTags)?.length > 0
     const imageCrop = crop === undefined ? (featured ? carouselCropOf(item) : cropFromRow(item)) : crop
+    const coverOverlay = overlay === undefined ? coverOverlayFromRow(item) : overlay
     const coverAspect = featured ? CAROUSEL_ASPECT : CARD_ASPECT
     const coverSrc = preview ? item.cover : cardCoverUrl(item.cover, featured ? 480 : 960)
     return <article className={`ArticleCard ${className}`} data-card-kind={featured ? 'featured' : 'article'}
@@ -73,6 +77,7 @@ export default function ArticleCard({item, categories = [], avatar = '', name = 
                 {imageVisible && (preview
                     ? <img src={resolveApiAssetUrl(coverSrc)} alt="" style={coverCropStyle(imageCrop)}/>
                     : <AssetImage pending={<SweepLoading/>} alt={item.noteTitle} src={coverSrc} style={coverCropStyle(imageCrop)}/>)}
+                {imageVisible && <CoverTextOverlay overlay={coverOverlay} variant={featured ? 'carousel' : 'card'} />}
             </div>
         </div>
         <div className="ArticleContent">

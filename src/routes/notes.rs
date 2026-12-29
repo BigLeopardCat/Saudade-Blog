@@ -98,6 +98,9 @@ pub struct NoteDto {
     pub carousel_zoom: Option<f64>,
     #[serde(rename = "carouselFit")]
     pub carousel_fit: Option<String>,
+    // 封面无损叠字配置（null = 未启用）
+    #[serde(rename = "coverOverlay")]
+    pub cover_overlay: Option<CoverOverlay>,
 
     #[serde(rename = "createTime")]
     pub created_at: String,
@@ -178,6 +181,7 @@ fn map_note(n: note::Model, cat: Option<(i32, String)>) -> NoteDto {
         carousel_focus_y: n.carousel_focus_y,
         carousel_zoom: n.carousel_zoom,
         carousel_fit: n.carousel_fit,
+        cover_overlay: parse_cover_overlay(n.cover_overlay.as_deref()),
         created_at: n.created_at.format("%Y-%m-%d %H:%M:%S").to_string(),
         updated_at: n.updated_at.format("%Y-%m-%d %H:%M:%S").to_string(),
         is_top: n.is_top.unwrap_or(0),
@@ -215,6 +219,7 @@ pub struct NoteSummary {
     pub carousel_focus_y: Option<f64>,
     pub carousel_zoom: Option<f64>,
     pub carousel_fit: Option<String>,
+    pub cover_overlay: Option<String>,
     pub is_top: Option<i32>,
     pub status: Option<String>,
     pub draft_of: Option<i32>,
@@ -242,6 +247,7 @@ impl NoteSummary {
             carousel_focus_y: self.carousel_focus_y,
             carousel_zoom: self.carousel_zoom,
             carousel_fit: self.carousel_fit,
+            cover_overlay: self.cover_overlay,
             is_top: self.is_top,
             status: self.status,
             draft_of: self.draft_of,
@@ -290,7 +296,10 @@ pub(super) async fn summarize(
     rows: Vec<NoteSummary>,
 ) -> Result<Vec<NoteDto>, sea_orm::DbErr> {
     let cats = category_names(db, rows.iter().filter_map(|row| row.category_id)).await?;
-    let mut items: Vec<_> = rows.into_iter().map(|row| summary_to_dto(row, &cats)).collect();
+    let mut items: Vec<_> = rows
+        .into_iter()
+        .map(|row| summary_to_dto(row, &cats))
+        .collect();
     attach_tags(db, &mut items).await;
     attach_stats(db, &mut items).await;
     attach_authors(db, &mut items).await;
@@ -539,6 +548,113 @@ impl CoverFit {
     }
 }
 
+fn default_overlay_position() -> String {
+    "bottom-left".to_string()
+}
+
+fn default_overlay_style() -> String {
+    "gradient".to_string()
+}
+
+fn default_overlay_tone() -> String {
+    "light".to_string()
+}
+
+fn default_overlay_size() -> String {
+    "md".to_string()
+}
+
+fn default_overlay_scrim() -> f64 {
+    0.42
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoverOverlay {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub subtitle: String,
+    #[serde(default = "default_overlay_position")]
+    pub position: String,
+    #[serde(default = "default_overlay_style")]
+    pub style: String,
+    #[serde(default = "default_overlay_tone")]
+    pub tone: String,
+    #[serde(default = "default_overlay_size")]
+    pub size: String,
+    #[serde(default = "default_overlay_scrim")]
+    pub scrim: f64,
+    #[serde(default)]
+    pub show_on_detail: bool,
+}
+
+impl CoverOverlay {
+    pub fn normalize(self) -> Option<Self> {
+        let title: String = self.title.trim().chars().take(60).collect();
+        let subtitle: String = self.subtitle.trim().chars().take(80).collect();
+        if title.is_empty() && subtitle.is_empty() {
+            return None;
+        }
+        let position = match self.position.as_str() {
+            "bottom-left" | "bottom-center" | "center" | "top-left" => self.position,
+            _ => default_overlay_position(),
+        };
+        let style = match self.style.as_str() {
+            "gradient" | "glass" | "editorial" | "badge" => self.style,
+            _ => default_overlay_style(),
+        };
+        let tone = match self.tone.as_str() {
+            "light" | "warm" | "dark" => self.tone,
+            _ => default_overlay_tone(),
+        };
+        let size = match self.size.as_str() {
+            "sm" | "md" | "lg" => self.size,
+            _ => default_overlay_size(),
+        };
+        let scrim = if self.scrim.is_finite() {
+            (self.scrim.clamp(0.0, 0.85) * 100.0).round() / 100.0
+        } else {
+            default_overlay_scrim()
+        };
+        Some(Self {
+            title,
+            subtitle,
+            position,
+            style,
+            tone,
+            size,
+            scrim,
+            show_on_detail: self.show_on_detail,
+        })
+    }
+}
+
+pub(crate) fn parse_cover_overlay(raw: Option<&str>) -> Option<CoverOverlay> {
+    let raw = raw?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    serde_json::from_str::<CoverOverlay>(raw)
+        .ok()
+        .and_then(CoverOverlay::normalize)
+}
+
+pub(crate) fn serialize_cover_overlay(overlay: Option<CoverOverlay>) -> Option<String> {
+    let normalized = overlay.and_then(CoverOverlay::normalize)?;
+    serde_json::to_string(&normalized).ok()
+}
+
+pub(crate) fn deserialize_optional_nullable<'de, T, D>(
+    deserializer: D,
+) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
 #[derive(Deserialize)]
 pub struct UpsertNoteRequest {
     #[serde(rename = "expectedVersion")]
@@ -575,6 +691,13 @@ pub struct UpsertNoteRequest {
     pub carousel_zoom: Option<f64>,
     #[serde(rename = "carouselFit")]
     pub carousel_fit: Option<CoverFit>,
+    // 封面无损叠字配置：缺省不改动；显式传 null 或空文案则清空
+    #[serde(
+        default,
+        rename = "coverOverlay",
+        deserialize_with = "deserialize_optional_nullable"
+    )]
+    pub cover_overlay: Option<Option<CoverOverlay>>,
 
     #[serde(rename = "noteTags")]
     pub tags: Option<String>,
@@ -651,6 +774,7 @@ pub async fn create_note(
         carousel_focus_y: Set(payload.carousel_focus_y.map(clamp01)),
         carousel_zoom: Set(payload.carousel_zoom.map(clamp_zoom)),
         carousel_fit: Set(payload.carousel_fit.map(|v| v.as_str().into())),
+        cover_overlay: Set(payload.cover_overlay.and_then(serialize_cover_overlay)),
         is_top: Set(payload.is_top),
         status: Set(Some(status_word.to_string())),
         user_id: Set(author),
@@ -810,6 +934,9 @@ pub async fn update_note(
         }
         if let Some(v) = payload.carousel_zoom {
             active_model.carousel_zoom = Set(Some(clamp_zoom(v)));
+        }
+        if let Some(overlay) = payload.cover_overlay {
+            active_model.cover_overlay = Set(serialize_cover_overlay(overlay));
         }
         if let Some(v) = payload.is_top {
             active_model.is_top = Set(Some(v));
@@ -1112,5 +1239,41 @@ mod tests {
             public_status_words(),
             vec!["public".to_string(), "published".to_string()]
         );
+    }
+
+    #[test]
+    fn cover_overlay_normalization_and_nullable_presence() {
+        // Omitted field leaves cover_overlay as None (preserve DB column).
+        let omitted: UpsertNoteRequest = serde_json::from_str(r#"{"noteTitle":"T"}"#).unwrap();
+        assert!(omitted.cover_overlay.is_none());
+
+        // Explicit null clears cover_overlay (Some(None)).
+        let cleared: UpsertNoteRequest = serde_json::from_str(r#"{"coverOverlay":null}"#).unwrap();
+        assert_eq!(cleared.cover_overlay, Some(None));
+
+        // Blank title + blank subtitle normalizes to None (cleared).
+        let empty = CoverOverlay {
+            title: "   ".into(),
+            subtitle: "".into(),
+            position: "center".into(),
+            style: "glass".into(),
+            tone: "light".into(),
+            size: "md".into(),
+            scrim: 0.4,
+            show_on_detail: true,
+        };
+        assert_eq!(serialize_cover_overlay(Some(empty)), None);
+
+        // Unknown enum values fall back to safe defaults; scrim clamps to [0.0, 0.85].
+        let raw = r#"{"title":"  Hello Cover  ","subtitle":"Sub","position":"bogus","style":"evil","tone":"neon","size":"xl","scrim":9.9,"showOnDetail":true}"#;
+        let parsed = parse_cover_overlay(Some(raw)).expect("valid overlay");
+        assert_eq!(parsed.title, "Hello Cover");
+        assert_eq!(parsed.subtitle, "Sub");
+        assert_eq!(parsed.position, "bottom-left");
+        assert_eq!(parsed.style, "gradient");
+        assert_eq!(parsed.tone, "light");
+        assert_eq!(parsed.size, "md");
+        assert_eq!(parsed.scrim, 0.85);
+        assert!(parsed.show_on_detail);
     }
 }

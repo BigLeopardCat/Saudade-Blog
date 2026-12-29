@@ -1,12 +1,20 @@
 /** Shared palette and native diagram sizing for article and chat rendering. */
 const SHARED_MERMAID_BASE = {
+  startOnLoad: false,
   securityLevel: 'strict',
   theme: 'base',
   fontFamily:
     '-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", "PingFang SC", "Microsoft YaHei", sans-serif',
-  // Keep intrinsic dimensions for detail zoom; the reading view fits the SVG with CSS.
+  // Keep intrinsic dimensions so wide diagrams can scroll readably inline and zoom crisply.
   fontSize: 16,
-  flowchart: { useMaxWidth: false, wrappingWidth: 220 },
+  flowchart: {
+    useMaxWidth: false,
+    wrappingWidth: 220,
+    padding: 16,
+    nodeSpacing: 44,
+    rankSpacing: 52,
+    curve: 'basis',
+  },
   sequence: { useMaxWidth: false, wrap: true },
 } as const
 
