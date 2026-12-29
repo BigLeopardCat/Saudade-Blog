@@ -69,3 +69,10 @@ measures header flow; the header and drawer implementations are never copied.
 checks tab edge clicks and panel switching, pointer behavior, long-content scroll
 spacing, keyboard scrolling, and the existing acknowledgment exit. All HTTP calls
 use explicit fixtures; no production credentials or backend are required.
+
+Retired legacy Python scripts (`mermaid-theme.test.py`, `read-stats-cluster.test.py`,
+`read-mobile.test.py`, `analytics-tabs.test.py`, and `tests/manual/test_api.py`) have
+been replaced by CI-executed Rust integration tests, Vitest unit suites
+(`bytemdMermaid.test.ts`, `analyticsPanel.test.tsx`, `coverCropModal.test.tsx`),
+`read-fav-sass.test.mjs`, and Playwright specs (`article-cover.spec.ts`,
+`reader-outline.spec.ts`, `reader-theme.spec.ts`).
