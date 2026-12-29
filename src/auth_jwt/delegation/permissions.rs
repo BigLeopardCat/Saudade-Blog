@@ -412,8 +412,8 @@ mod tests {
         for (method, path) in [
             (Method::GET, "/api/protected/accounts"),
             (Method::GET, "/api/protected/favorites/19"),
-            (Method::GET, "/api/protected/notifications/19"),
-            (Method::GET, "/api/protected/notifications/state"),
+            (Method::GET, "/api/v1/me/notifications/19"),
+            (Method::POST, "/api/v1/me/notifications/state"),
             (Method::GET, "/api/category"),
             (Method::GET, "/api/chat/history/text"),
             (Method::POST, "/api/protected/account-actions"),
