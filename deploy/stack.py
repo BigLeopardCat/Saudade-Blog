@@ -213,7 +213,10 @@ def nginx_text(tls, site):
     server = server.replace("    location /api/ {", (
         "    location = /robots.txt { default_type text/plain; return 200 'User-agent: *\\nAllow: /\\nSitemap: "
         + site + "/sitemap.xml\\n'; }\n"
-        "    location = /sitemap.xml { proxy_pass http://backend:3000/sitemap.xml; }\n"
+        "    location = /sitemap.xml { proxy_pass http://backend:3000/sitemap.xml; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; proxy_set_header X-Forwarded-Proto $scheme; }\n"
+        "    location = /rss.xml { proxy_pass http://backend:3000/rss.xml; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; proxy_set_header X-Forwarded-Proto $scheme; }\n"
+        "    location = /llms.txt { proxy_pass http://backend:3000/llms.txt; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; proxy_set_header X-Forwarded-Proto $scheme; }\n"
+        "    location ~ ^/article/[0-9]+\\.md$ { proxy_pass http://backend:3000; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; proxy_set_header X-Forwarded-Proto $scheme; }\n"
         "    location /api/ {"))
     if tls:
         server = server.replace("listen 8080;", "listen 8443 ssl;\n    ssl_certificate /etc/nginx/tls/site.crt;\n    ssl_certificate_key /etc/nginx/tls/site.key;")
@@ -270,6 +273,8 @@ def prepare(args, output):
     app_password, agent_password, pg_password = (secrets.token_hex(24) for _ in range(3))
     assertion = secrets.token_hex(32)
     run_settle = secrets.token_hex(32)
+    rag_webhook = secrets.token_hex(32)
+    internal_message = secrets.token_hex(32)
     credentials = {"username": args.admin_user, "nickname": args.admin_nickname,
                    "password": password}
     private_file(output / "administrator.json", json.dumps(credentials, ensure_ascii=False) + "\n")
@@ -282,6 +287,7 @@ def prepare(args, output):
         "BLOG_BIND_ADDRESS": "0.0.0.0", "BLOG_PORT": 3000, "SITE_URL": site,
         "JWT_SECRET": secrets.token_hex(32), "BLOG_DELEGATION_SECRET": secrets.token_hex(32),
         "AGENT_ASSERTION_SECRET": assertion, "RUN_SETTLE_SECRET": run_settle,
+        "RAG_WEBHOOK_SECRET": rag_webhook, "INTERNAL_MESSAGE_SECRET": internal_message,
         "AGENT_URL": "http://agent:8010/chat" if args.with_agent else "",
         "UPLOAD_DIR": "/var/lib/saudade/uploads", "IOT_ENABLED": "0",
     }))
@@ -290,10 +296,12 @@ def prepare(args, output):
         "OPENCODE_BASE_URL": "https://opencode.ai/zen/go/v1",
         "OPENCODE_MODEL": args.model, "SAUDADE_IGNORE_ENV_FILE": "1",
         "AGENT_ASSERTION_SECRET": assertion, "RUN_SETTLE_SECRET": run_settle,
-        "BLOG_API_BASE": site + "/api/public", "BLOG_INTERNAL_API_BASE": "http://backend:3000/api/public",
+        "RAG_WEBHOOK_SECRET": rag_webhook, "INTERNAL_MESSAGE_SECRET": internal_message,
+        "PUBLIC_BASE_URL": site,
+        "BLOG_INTERNAL_API_BASE": "http://backend:3000/api/v1/public",
         "AGENT_ADMIN_BASE": "http://backend:3000",
         "CHECKPOINT_DSN": f"postgresql://saudade_agent:{quote(agent_password)}@postgres:5432/saudade_agent",
-        "CHECKPOINT_FORBID_DB": "saudade_blog", "SCHEDULING_ENABLED": str(args.with_scheduler).lower(),
+        "SCHEDULING_ENABLED": str(args.with_scheduler).lower(),
         "RAG_HYBRID_ENABLED": "false", "IOT_ENABLED": "false",
         "TRACE_DIR": "/var/lib/saudade-agent/traces",
         "DELEGATION_DIR": "/var/lib/saudade-agent/delegations",

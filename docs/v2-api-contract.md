@@ -36,8 +36,8 @@
 | `/api/v1/me/profile` · `/password` · `/avatar` | `GET`/`PATCH`/`PUT`/`POST` | 个人资料读写、密码修改与头像上传 |
 | `/api/v1/me/inbox` · `/activity` · `/quota` · `/quota/apply` | `GET`/`POST` | 收件箱概览、个人活动、对话额度查询与申请 |
 | `/api/v1/me/favorites` · `/favorites/{article_id}` | `GET`/`POST`/`DELETE` | 收藏列表、单篇状态查询、收藏与取消收藏 |
-| `/api/v1/me/notifications` · `/announcement` · `/summary` · `/read` | `GET`/`POST`/`DELETE` | 通知分页、待弹公告、未读汇总、标记已读与删除本人通知副本 |
-| `/api/v1/me/messages` · `/read` · `/{id}` · `/drafts` · `/drafts/{id}` | `GET`/`POST`/`DELETE` | 站内信读写、草稿管理与删除 |
+| `/api/v1/me/notifications` · `/{id}` · `/announcement` · `/summary` · `/read` · `/state` | `GET`/`POST`/`DELETE` | 通知分页/详情、待弹公告、未读汇总、标记已读、批量状态与删除本人通知副本 |
+| `/api/v1/me/messages` · `/{id}` · `/read` · `/state` · `/drafts` · `/drafts/{id}` | `GET`/`POST`/`DELETE` | 站内信读写、批量状态、草稿管理与删除 |
 | `/api/v1/me/talks` · `/board` · `/board/{id}` | `GET`/`DELETE` | 个人说说与河灯留言查看/撤回 |
 | `/api/v1/me/support/{cases,cases/{id},cases/{id}/action,escalations,attachments*}` | `GET`/`POST` | 客服工单、附件上传读取与 ADR-0043 异步升级提交 |
 | `/api/v1/me/fishing` · `/fishing/cast` · `/fishing/reel` | `GET`/`POST` | 服务端权威钓鱼状态、抛竿签发与收杆结算（防作弊 + 追加账本） |
@@ -69,14 +69,14 @@
 
 > **委托令牌作用域边界**（真源实现见 [src/auth_jwt/delegation/permissions.rs](../src/auth_jwt/delegation/permissions.rs)）：
 > - `Scope::Tools`（5 分钟）：供交互式 Agent 工具使用，放行上述 `/api/v1/*` 聚合读与受控写，严禁访问 `/api/v1/chat/*` 与 `/api/v1/internal/*`。
-> - `Scope::Background`（30 天）：供独立 DBOS Worker 使用，仅放行只读 `GET`（排除 `/api/chat/*`）及 `POST /api/v1/admin/automation-results` 幂等投递。
+> - `Scope::Background`（14 天）：供独立 DBOS Worker 使用，仅放行 5 个显式只读端点（`BACKGROUND_READS`）及 `POST /api/v1/admin/automation-results` 等受控投递端点。
 > - `Scope::Steward`（ADR-0042/0043 硬边界）：仅允许只读 `GET`、`POST /api/v1/admin/automation-results` 及可逆待办写入（`POST /api/v1/admin/todos`、`PATCH /api/v1/admin/todos/{id}`），其余写操作一律在 Rust 边界硬拒绝 `403`。
 
 ---
 
 ## 5. Runs API 单轨聊天网关（`/api/v1/chat/*`，ADR-0041）
 
-- `POST /api/v1/chat/runs`：创建并启动一次 Agent Run（Rust 校验登录态、查配额、签发短期 `X-Agent-Assertion` 并透传至 Agent `/v1/runs`）
+- `POST /api/v1/chat/runs`：创建并启动一次 Agent Run（Rust 校验登录态、查配额、签发短期 `X-Agent-Assertion` 并透传至 Agent `/v1/threads/{thread_id}/runs`）
 - `GET /api/v1/chat/runs/{run_id}`：查询 Run 当前状态
 - `GET /api/v1/chat/runs/{run_id}/events`：代理 SSE 事件流（支持 `Last-Event-ID` 断线续流，按 `id:` → `event:` → `data:` 顺序输出）
 - `POST /api/v1/chat/runs/{run_id}/resume`：提交 HITL 审批决定（`approve` / `edit` / `reject`）恢复 LangGraph `interrupt()`
@@ -102,6 +102,7 @@
 
 ## 7. 动态 SEO / GEO 公开源（无需登录）
 
+- `GET /sitemap.xml`：动态 XML 站点地图
 - `GET /rss.xml`：标准 RSS 2.0 订阅源（最新 50 篇公开文章）
 - `GET /llms.txt`：面向大模型检索器的 `llmstxt.org` Markdown 导航索引
 - `GET /article/{id}.md`：单篇公开文章的 YAML Frontmatter + 原始 Markdown 正文（私密或草稿返回 `404`）

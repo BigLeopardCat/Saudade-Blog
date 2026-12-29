@@ -6,7 +6,7 @@
 
 - **统一 `/api/v1/` 资源接口**：网页前端与 Agent 已全量切换至 `/api/v1/*`（`/api/v1/public/*`、`/api/v1/me/*`、`/api/v1/admin/*`、`/api/v1/chat/*`、`/api/v1/internal/*`），严禁新增 `/api/protect*` 旧轨或平行读接口；路由真源见 [docs/route-inventory.txt](docs/route-inventory.txt) 与 [docs/v2-api-contract.md](docs/v2-api-contract.md)。
 - **聚合读减少 N+1 往返**：文章列表与搜索默认一次返回分类、标签、浏览/点赞/收藏统计与简短摘要。
-- **标准幂等与安全边界**：写操作统一通过通用 `Idempotency-Key` 中间件 + RBAC 鉴权 + 乐观锁保障安全；跨域内部签名密钥（`AGENT_ASSERTION_SECRET`、`RAG_WEBHOOK_SECRET`、`MCP_MINT_SECRET`、`INTERNAL_MESSAGE_SECRET`）按域隔离并附时间戳防重放。
+- **标准幂等与安全边界**：写操作统一通过通用 `Idempotency-Key` 中间件 + RBAC 鉴权 + 乐观锁保障安全；跨域内部签名密钥（`AGENT_ASSERTION_SECRET`、`RUN_SETTLE_SECRET`、`RAG_WEBHOOK_SECRET`、`MCP_MINT_SECRET`、`INTERNAL_MESSAGE_SECRET`）按域隔离并附时间戳防重放。
 - **事件驱动 RAG 同步**：文章变更后经 `domain_event` Outbox 与轻量 HMAC Webhook 通知 Agent 增量重建索引，不再全表跑 `sha256` 导出。
 - **状态单一真源**：Rust 仅保存业务数据、额度结算与展示用聊天记录，不复制 Agent 执行态与 HITL 挂起态（单一归属 LangGraph `PostgresSaver` 与 Runs API）。
 - 改代码、切分支或发布前，核对仓库根、当前分支、本地改动及相关工作树；优先从更新后的 `origin/main` 开展工作，只暂存本任务文件并核对远端更新。
