@@ -39,12 +39,12 @@ for (const viewport of [{width: 1440, height: 900}, {width: 375, height: 812}, {
             await article(page, '', {noteContent: '# 测试标题\n\n这是一段用于验证沉浸阅读字号与栏宽变化的正文段落。\n\n' + mermaidContent})
             await page.goto(sandboxURL)
             const diagrams = page.locator('#content .bytemd-mermaid')
-            await expect(diagrams.locator('svg')).toHaveCount(4)
+            await expect(diagrams.locator('.bytemd-mermaid-canvas > svg')).toHaveCount(4)
             for (let index = 0; index < 4; index++) {
                 const diagram = diagrams.nth(index)
                 await diagram.scrollIntoViewIfNeeded()
                 const inline = await diagram.evaluate(element => {
-                    const svg = element.querySelector('svg')!
+                    const svg = element.querySelector<SVGSVGElement>('.bytemd-mermaid-canvas > svg')!
                     const bounds = svg.getBoundingClientRect()
                     const view = svg.viewBox.baseVal
                     const vp = element.querySelector<HTMLElement>('.bytemd-mermaid-viewport')!
@@ -121,11 +121,11 @@ for (const viewport of [{width: 1440, height: 900}, {width: 375, height: 812}, {
             // Theme toggle re-renders all 4 Mermaid SVGs cleanly with readable dark-mode text contrast.
             await page.getByRole('button', {name: '切换主题'}).click()
             await expect(page.locator('.frontDark')).toBeVisible()
-            await expect(diagrams.locator('svg')).toHaveCount(4)
+            await expect(diagrams.locator('.bytemd-mermaid-canvas > svg')).toHaveCount(4)
             for (let index = 0; index < 4; index++) {
                 expect(await diagrams.nth(index).evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1)
             }
-            const darkSeqFill = await diagrams.nth(3).locator('svg text.messageText').first().evaluate(el => getComputedStyle(el).fill)
+            const darkSeqFill = await diagrams.nth(3).locator('.bytemd-mermaid-canvas > svg text.messageText').first().evaluate(el => getComputedStyle(el).fill)
             expect(darkSeqFill).toMatch(/rgb\((2[2-5]\d),\s*(2[3-5]\d),\s*(2[3-5]\d)\)/)
         })
     })
