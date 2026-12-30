@@ -1,8 +1,11 @@
-//! Dynamic SEO & GEO (Generative Engine Optimization) endpoints:
+//! Dynamic SEO & AEO/GEO (Answer/Generative Engine Optimization) endpoints:
 //! - `GET /_site/index.html` : SPA HTML shell with runtime DB-backed site metadata & bootstrap JSON
+//! - `GET /_site/home`       : Homepage HTML shell with `WebSite` JSON-LD & public article index snapshot
+//! - `GET /article/{id}`     : Article HTML shell with `BlogPosting` JSON-LD, `.md` alternate link & safe semantic snapshot (404 if missing/private)
+//! - `GET /category/{slug}`  : Category HTML shell with `CollectionPage` JSON-LD & article list snapshot (404 if missing)
 //! - `GET /rss.xml`          : RSS 2.0 feed of recent public articles
 //! - `GET /llms.txt`         : llmstxt.org Markdown index of the site and public articles
-//! - `GET /article/{slug}`   : clean YAML-frontmatter Markdown source for `/article/{id}.md`
+//! - `GET /article/{id}.md`  : clean YAML-frontmatter Markdown source for AEO/LLM crawlers
 
 use axum::{
     extract::{Path, State},
@@ -10,7 +13,7 @@ use axum::{
     response::Response,
 };
 use chrono::{FixedOffset, TimeZone};
-use sea_orm::{EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -31,6 +34,9 @@ use crate::{
 
 const RSS_ITEM_LIMIT: u64 = 30;
 const LLMS_ITEM_LIMIT: u64 = 200;
+const HOME_SNAPSHOT_LIMIT: u64 = 30;
+const CATEGORY_SNAPSHOT_LIMIT: u64 = 50;
+const ARTICLE_SNAPSHOT_MAX_CHARS: usize = 24_000;
 const SITE_META_TTL: Duration = Duration::from_secs(60);
 const DEFAULT_FRONTEND_DIST_DIR: &str = "/srv/saudade-blog/dist";
 
@@ -391,6 +397,716 @@ pub async fn serve_index_html(State(st): State<Arc<AppState>>) -> Result<Respons
         .unwrap())
 }
 
+fn resolve_safe_image_url(raw_cover: &str, base: Option<&str>) -> Option<String> {
+    let fallback = base.map(|b| format!("{}/logo.png", b.trim_end_matches('/')));
+    let trimmed = raw_cover.trim();
+    if trimmed.is_empty()
+        || trimmed.chars().any(|c| c.is_control() || c == '"' || c == '\'' || c == '<' || c == '>')
+    {
+        return fallback;
+    }
+    if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
+        return Some(trimmed.to_owned());
+    }
+    if trimmed.starts_with('/') && !trimmed.starts_with("//") {
+        if let Some(b) = base {
+            return Some(format!("{}{trimmed}", b.trim_end_matches('/')));
+        }
+        return Some(trimmed.to_owned());
+    }
+    fallback
+}
+
+/// Remove HTML tag syntax (`<tag ...>`, `</tag>`, `<!-- ... -->`) while preserving
+/// plain math comparisons like `a < b && c > d`; caller still runs `html_escape`.
+fn strip_inline_html_tags(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '<' {
+            if let Some(&next) = chars.peek() {
+                if next.is_ascii_alphabetic() || next == '/' || next == '!' {
+                    for inner in chars.by_ref() {
+                        if inner == '>' {
+                            break;
+                        }
+                    }
+                    continue;
+                }
+            }
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Convert Markdown into strictly HTML-escaped semantic blocks (`h2`..`h4`, `p`, `pre>code`)
+/// for search/AI crawlers. Never emits raw HTML from article content.
+fn markdown_to_safe_semantic_html(md: &str, max_chars: usize) -> String {
+    let mut out = String::new();
+    let mut consumed = 0usize;
+    let mut in_code_fence = false;
+    let mut code_buf = String::new();
+    let mut para_buf = String::new();
+
+    let flush_para = |out: &mut String, para_buf: &mut String, consumed: &mut usize| {
+        let cleaned = strip_inline_html_tags(para_buf).trim().to_owned();
+        para_buf.clear();
+        if cleaned.is_empty() || *consumed >= max_chars {
+            return;
+        }
+        let remain = max_chars.saturating_sub(*consumed);
+        let slice: String = cleaned.chars().take(remain).collect();
+        *consumed += slice.chars().count();
+        out.push_str("<p>");
+        out.push_str(&html_escape(&slice));
+        out.push_str("</p>\n");
+    };
+
+    let flush_code = |out: &mut String, code_buf: &mut String, consumed: &mut usize| {
+        let trimmed = code_buf.trim_end();
+        if !trimmed.is_empty() && *consumed < max_chars {
+            let remain = max_chars.saturating_sub(*consumed);
+            let slice: String = trimmed.chars().take(remain).collect();
+            *consumed += slice.chars().count();
+            out.push_str("<pre><code>");
+            out.push_str(&html_escape(&slice));
+            out.push_str("</code></pre>\n");
+        }
+        code_buf.clear();
+    };
+
+    for raw_line in md.lines() {
+        if consumed >= max_chars {
+            break;
+        }
+        let trimmed = raw_line.trim();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            if in_code_fence {
+                flush_code(&mut out, &mut code_buf, &mut consumed);
+                in_code_fence = false;
+            } else {
+                flush_para(&mut out, &mut para_buf, &mut consumed);
+                in_code_fence = true;
+            }
+            continue;
+        }
+        if in_code_fence {
+            if !code_buf.is_empty() {
+                code_buf.push('\n');
+            }
+            code_buf.push_str(raw_line);
+            continue;
+        }
+        if trimmed.is_empty() {
+            flush_para(&mut out, &mut para_buf, &mut consumed);
+            continue;
+        }
+        let hashes = trimmed.bytes().take_while(|&b| b == b'#').count();
+        if (1..=6).contains(&hashes) && trimmed.as_bytes().get(hashes) == Some(&b' ') {
+            flush_para(&mut out, &mut para_buf, &mut consumed);
+            let heading_text = strip_inline_html_tags(trimmed[hashes..].trim())
+                .trim()
+                .to_owned();
+            if !heading_text.is_empty() {
+                let tag = match hashes {
+                    1 | 2 => "h2",
+                    3 => "h3",
+                    _ => "h4",
+                };
+                let remain = max_chars.saturating_sub(consumed);
+                let slice: String = heading_text.chars().take(remain).collect();
+                consumed += slice.chars().count();
+                out.push('<');
+                out.push_str(tag);
+                out.push('>');
+                out.push_str(&html_escape(&slice));
+                out.push_str("</");
+                out.push_str(tag);
+                out.push_str(">\n");
+            }
+            continue;
+        }
+        if !para_buf.is_empty() {
+            para_buf.push(' ');
+        }
+        para_buf.push_str(trimmed);
+    }
+
+    if in_code_fence {
+        flush_code(&mut out, &mut code_buf, &mut consumed);
+    } else {
+        flush_para(&mut out, &mut para_buf, &mut consumed);
+    }
+    out
+}
+
+fn inject_root_snapshot(html: &str, snapshot: &str) -> String {
+    if snapshot.is_empty() {
+        return html.to_owned();
+    }
+    let needle = r#"<div id="root"></div>"#;
+    if let Some(pos) = html.find(needle) {
+        let mut out = String::with_capacity(html.len() + snapshot.len());
+        out.push_str(&html[..pos]);
+        out.push_str(r#"<div id="root">"#);
+        out.push_str(snapshot);
+        out.push_str("</div>");
+        out.push_str(&html[pos + needle.len()..]);
+        return out;
+    }
+    html.to_owned()
+}
+
+struct PageSeoOverrides<'a> {
+    title: String,
+    description: String,
+    canonical_url: Option<String>,
+    og_type: &'a str,
+    og_image: Option<String>,
+    robots: &'a str,
+    extra_head_tags: Vec<String>,
+    json_ld: Option<serde_json::Value>,
+    root_snapshot_html: String,
+}
+
+fn render_page_html(
+    template: &str,
+    meta: &SiteMeta,
+    site_url: Option<&str>,
+    overrides: PageSeoOverrides<'_>,
+) -> String {
+    let mut out = render_index_html(template, meta, site_url);
+    let esc_title = html_escape(&overrides.title);
+    let esc_desc = html_escape(&overrides.description);
+    let esc_robots = html_escape(overrides.robots);
+    let esc_og_type = html_escape(overrides.og_type);
+    let mut extra_head = String::new();
+
+    let (next, found) = replace_title_tag(&out, &esc_title);
+    out = next;
+    if !found {
+        extra_head.push_str(&format!("    <title>{esc_title}</title>\n"));
+    }
+
+    let replacements: Vec<(&str, String)> = vec![
+        (
+            r#"name="description""#,
+            format!(r#"<meta data-rh="true" name="description" content="{esc_desc}" />"#),
+        ),
+        (
+            r#"name="robots""#,
+            format!(r#"<meta data-rh="true" name="robots" content="{esc_robots}" />"#),
+        ),
+        (
+            r#"property="og:type""#,
+            format!(r#"<meta data-rh="true" property="og:type" content="{esc_og_type}" />"#),
+        ),
+        (
+            r#"property="og:title""#,
+            format!(r#"<meta data-rh="true" property="og:title" content="{esc_title}" />"#),
+        ),
+        (
+            r#"property="og:description""#,
+            format!(r#"<meta data-rh="true" property="og:description" content="{esc_desc}" />"#),
+        ),
+        (
+            r#"name="twitter:title""#,
+            format!(r#"<meta data-rh="true" name="twitter:title" content="{esc_title}" />"#),
+        ),
+        (
+            r#"name="twitter:description""#,
+            format!(r#"<meta data-rh="true" name="twitter:description" content="{esc_desc}" />"#),
+        ),
+    ];
+
+    for (needle, tag) in replacements {
+        let (next, found) = replace_html_tag(&out, "<meta", needle, &tag);
+        out = next;
+        if !found {
+            extra_head.push_str(&format!("    {tag}\n"));
+        }
+    }
+
+    if let Some(ref canonical) = overrides.canonical_url {
+        let esc_url = html_escape(canonical);
+        let og_url = format!(r#"<meta data-rh="true" property="og:url" content="{esc_url}" />"#);
+        let (next, found) = replace_html_tag(&out, "<meta", r#"property="og:url""#, &og_url);
+        out = next;
+        if !found {
+            extra_head.push_str(&format!("    {og_url}\n"));
+        }
+        let canonical_tag = format!(r#"<link data-rh="true" rel="canonical" href="{esc_url}" />"#);
+        let (next, found) = replace_html_tag(&out, "<link", r#"rel="canonical""#, &canonical_tag);
+        out = next;
+        if !found {
+            extra_head.push_str(&format!("    {canonical_tag}\n"));
+        }
+    }
+
+    if let Some(ref img) = overrides.og_image {
+        let esc_img = html_escape(img);
+        let og_img = format!(r#"<meta data-rh="true" property="og:image" content="{esc_img}" />"#);
+        let (next, found) = replace_html_tag(&out, "<meta", r#"property="og:image""#, &og_img);
+        out = next;
+        if !found {
+            extra_head.push_str(&format!("    {og_img}\n"));
+        }
+        extra_head.push_str(&format!(
+            "    <meta data-rh=\"true\" name=\"twitter:image\" content=\"{esc_img}\" />\n"
+        ));
+    }
+
+    for tag in &overrides.extra_head_tags {
+        extra_head.push_str("    ");
+        extra_head.push_str(tag);
+        extra_head.push('\n');
+    }
+
+    if let Some(ref ld) = overrides.json_ld {
+        extra_head.push_str(&format!(
+            "    <script data-rh=\"true\" type=\"application/ld+json\">{}</script>\n",
+            safe_inline_json(ld)
+        ));
+    }
+
+    if !extra_head.is_empty() {
+        if let Some(pos) = out.find("</head>") {
+            let mut injected = String::with_capacity(out.len() + extra_head.len());
+            injected.push_str(&out[..pos]);
+            injected.push_str(&extra_head);
+            injected.push_str(&out[pos..]);
+            out = injected;
+        } else {
+            out.push_str(&extra_head);
+        }
+    }
+
+    inject_root_snapshot(&out, &overrides.root_snapshot_html)
+}
+
+fn render_not_found_html(template: &str, meta: &SiteMeta, site_url: Option<&str>) -> Response {
+    let html = render_page_html(
+        template,
+        meta,
+        site_url,
+        PageSeoOverrides {
+            title: format!("页面未找到 - {}", meta.title),
+            description: meta.description.clone(),
+            canonical_url: None,
+            og_type: "website",
+            og_image: None,
+            robots: "noindex, nofollow",
+            extra_head_tags: vec![],
+            json_ld: None,
+            root_snapshot_html: "<main><h1>404 - 页面未找到</h1></main>".to_owned(),
+        },
+    );
+    Response::builder()
+        .status(StatusCode::NOT_FOUND)
+        .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+        .header(header::CACHE_CONTROL, "no-store, no-cache, must-revalidate")
+        .body(axum::body::Body::from(html))
+        .unwrap()
+}
+
+/// `GET /_site/home` — Homepage HTML shell with `WebSite` JSON-LD and semantic article links for crawlers.
+pub async fn serve_home_html(State(st): State<Arc<AppState>>) -> Result<Response, StatusCode> {
+    let template = load_index_template().await.map_err(|error| {
+        tracing::error!(event = "home_html_read_failed", %error);
+        StatusCode::SERVICE_UNAVAILABLE
+    })?;
+    let meta = load_site_meta(&st.db).await;
+    let site = site_base();
+    let base_str = site.as_ref().map(|u| u.as_str());
+
+    let notes = note::Entity::find()
+        .filter(public_condition())
+        .order_by_desc(note::Column::IsTop)
+        .order_by_desc(note::Column::CreatedAt)
+        .order_by_desc(note::Column::Id)
+        .limit(HOME_SNAPSHOT_LIMIT)
+        .all(&st.db)
+        .await
+        .unwrap_or_default();
+
+    let mut snapshot = format!(
+        "<main><h1>{}</h1><p>{}</p><section aria-label=\"最新文章\"><ul>",
+        html_escape(&meta.title),
+        html_escape(&meta.description),
+    );
+    for row in &notes {
+        let summary = article_summary(&row.description, &row.content);
+        snapshot.push_str(&format!(
+            "<li><a href=\"/article/{}\">{}</a> — {}</li>",
+            row.id,
+            html_escape(&row.title),
+            html_escape(&summary),
+        ));
+    }
+    snapshot.push_str("</ul></section></main>");
+
+    let mut extra_head_tags = Vec::new();
+    let canonical_url = site.as_ref().map(|s| page_url(s, &[]));
+    if let Some(ref s) = site {
+        let llms_url = html_escape(&page_url(s, &["llms.txt"]));
+        extra_head_tags.push(format!(
+            r#"<link rel="alternate" type="text/plain" title="LLMs Index" href="{llms_url}" />"#
+        ));
+    }
+
+    let json_ld = canonical_url.as_ref().map(|home| {
+        serde_json::json!({
+            "@context": "https://schema.org",
+            "@type": "WebSite",
+            "name": meta.title,
+            "description": meta.description,
+            "url": home,
+            "inLanguage": "zh-CN",
+        })
+    });
+
+    let rendered = render_page_html(
+        &template,
+        &meta,
+        base_str,
+        PageSeoOverrides {
+            title: meta.title.clone(),
+            description: meta.description.clone(),
+            canonical_url,
+            og_type: "website",
+            og_image: base_str.map(|b| format!("{}/logo.png", b.trim_end_matches('/'))),
+            robots: "index, follow",
+            extra_head_tags,
+            json_ld,
+            root_snapshot_html: snapshot,
+        },
+    );
+
+    Ok(Response::builder()
+        .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+        .header(header::CACHE_CONTROL, "no-store, no-cache, must-revalidate")
+        .body(axum::body::Body::from(rendered))
+        .unwrap())
+}
+
+/// `GET /article/{slug}` — serves `/article/{id}.md` as clean Markdown and `/article/{id}` as SSR SEO/AEO HTML.
+pub async fn article_route(
+    state: State<Arc<AppState>>,
+    Path(slug): Path<String>,
+) -> Result<Response, StatusCode> {
+    if slug.ends_with(".md") {
+        return article_markdown(state, Path(slug)).await;
+    }
+    article_html(state, Path(slug)).await
+}
+
+async fn article_html(
+    State(st): State<Arc<AppState>>,
+    Path(slug): Path<String>,
+) -> Result<Response, StatusCode> {
+    let template = load_index_template().await.map_err(|error| {
+        tracing::error!(event = "article_html_read_failed", %error);
+        StatusCode::SERVICE_UNAVAILABLE
+    })?;
+    let meta = load_site_meta(&st.db).await;
+    let site = site_base();
+    let base_str = site.as_ref().map(|u| u.as_str());
+
+    if slug.is_empty() || !slug.bytes().all(|b| b.is_ascii_digit()) {
+        return Ok(render_not_found_html(&template, &meta, base_str));
+    }
+    let Ok(id) = slug.parse::<i32>() else {
+        return Ok(render_not_found_html(&template, &meta, base_str));
+    };
+    if id <= 0 {
+        return Ok(render_not_found_html(&template, &meta, base_str));
+    }
+
+    let Some(row) = note::Entity::find_by_id(id)
+        .filter(public_condition())
+        .one(&st.db)
+        .await
+        .map_err(|error| {
+            tracing::error!(event = "article_html_query_failed", %error, article_id = id);
+            StatusCode::SERVICE_UNAVAILABLE
+        })?
+    else {
+        return Ok(render_not_found_html(&template, &meta, base_str));
+    };
+
+    let cat = match row.category_id {
+        Some(cid) => category::Entity::find_by_id(cid)
+            .one(&st.db)
+            .await
+            .ok()
+            .flatten(),
+        None => None,
+    };
+    let tags = load_article_tags(&st.db, &[row.id])
+        .await
+        .unwrap_or_default()
+        .remove(&row.id)
+        .unwrap_or_default();
+
+    let canonical = site
+        .as_ref()
+        .map(|s| page_url(s, &["article", &row.id.to_string()]));
+    let md_url = site
+        .as_ref()
+        .map(|s| page_url(s, &["article", &format!("{}.md", row.id)]));
+    let summary = {
+        let s = article_summary(&row.description, &row.content);
+        if s.is_empty() {
+            meta.description.clone()
+        } else {
+            s
+        }
+    };
+    let published_iso = row.created_at.format("%Y-%m-%dT%H:%M:%S+08:00").to_string();
+    let modified_iso = row.updated_at.format("%Y-%m-%dT%H:%M:%S+08:00").to_string();
+    let og_image = resolve_safe_image_url(row.cover.as_deref().unwrap_or(""), base_str);
+
+    let mut extra_head_tags = vec![
+        format!(
+            r#"<meta data-rh="true" property="article:published_time" content="{}" />"#,
+            html_escape(&published_iso)
+        ),
+        format!(
+            r#"<meta data-rh="true" property="article:modified_time" content="{}" />"#,
+            html_escape(&modified_iso)
+        ),
+    ];
+    if let Some(ref md) = md_url {
+        extra_head_tags.push(format!(
+            r#"<link rel="alternate" type="text/markdown" title="{} (Markdown)" href="{}" />"#,
+            html_escape(&row.title),
+            html_escape(md)
+        ));
+    }
+
+    let mut blog_posting = serde_json::json!({
+        "@type": "BlogPosting",
+        "headline": row.title,
+        "description": summary,
+        "datePublished": published_iso,
+        "dateModified": modified_iso,
+        "inLanguage": "zh-CN",
+    });
+    if let Some(ref c) = canonical {
+        blog_posting["mainEntityOfPage"] = serde_json::json!({ "@type": "WebPage", "@id": c });
+    }
+    if let Some(ref img) = og_image {
+        blog_posting["image"] = serde_json::json!(img);
+    }
+    if !meta.author.is_empty() {
+        blog_posting["author"] = serde_json::json!({ "@type": "Person", "name": meta.author });
+    }
+    if let Some(ref b) = base_str {
+        blog_posting["publisher"] = serde_json::json!({
+            "@type": "Organization",
+            "name": meta.title,
+            "logo": { "@type": "ImageObject", "url": format!("{}/logo.png", b.trim_end_matches('/')) }
+        });
+    }
+    if let Some(ref c) = cat {
+        blog_posting["articleSection"] = serde_json::json!(c.name);
+    }
+    if !tags.is_empty() {
+        blog_posting["keywords"] = serde_json::json!(tags.join(", "));
+    }
+
+    let json_ld = if let Some(ref s) = site {
+        let mut items = vec![serde_json::json!({
+            "@type": "ListItem",
+            "position": 1,
+            "name": meta.title,
+            "item": page_url(s, &[]),
+        })];
+        let mut pos = 2;
+        if let Some(ref c) = cat {
+            let cat_slug = c
+                .path_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .unwrap_or(c.name.as_str());
+            items.push(serde_json::json!({
+                "@type": "ListItem",
+                "position": pos,
+                "name": c.name,
+                "item": page_url(s, &["category", cat_slug]),
+            }));
+            pos += 1;
+        }
+        if let Some(ref canon) = canonical {
+            items.push(serde_json::json!({
+                "@type": "ListItem",
+                "position": pos,
+                "name": row.title,
+                "item": canon,
+            }));
+        }
+        Some(serde_json::json!({
+            "@context": "https://schema.org",
+            "@graph": [
+                blog_posting,
+                {
+                    "@type": "BreadcrumbList",
+                    "itemListElement": items,
+                }
+            ]
+        }))
+    } else {
+        Some(serde_json::json!({
+            "@context": "https://schema.org",
+            "@graph": [blog_posting]
+        }))
+    };
+
+    let body_html = markdown_to_safe_semantic_html(&row.content, ARTICLE_SNAPSHOT_MAX_CHARS);
+    let mut snapshot = format!(
+        "<main><article><header><h1>{}</h1><p><time datetime=\"{}\">{}</time>",
+        html_escape(&row.title),
+        html_escape(&published_iso),
+        html_escape(&row.created_at.format("%Y-%m-%d").to_string()),
+    );
+    if !meta.author.is_empty() {
+        snapshot.push_str(&format!(" · {}", html_escape(&meta.author)));
+    }
+    if let Some(ref c) = cat {
+        snapshot.push_str(&format!(" · {}", html_escape(&c.name)));
+    }
+    snapshot.push_str("</p>");
+    if !summary.is_empty() {
+        snapshot.push_str(&format!("<p>{}</p>", html_escape(&summary)));
+    }
+    snapshot.push_str("</header><section>");
+    snapshot.push_str(&body_html);
+    snapshot.push_str("</section></article></main>");
+
+    let rendered = render_page_html(
+        &template,
+        &meta,
+        base_str,
+        PageSeoOverrides {
+            title: format!("{} - {}", row.title, meta.title),
+            description: summary,
+            canonical_url: canonical,
+            og_type: "article",
+            og_image,
+            robots: "index, follow",
+            extra_head_tags,
+            json_ld,
+            root_snapshot_html: snapshot,
+        },
+    );
+
+    Ok(Response::builder()
+        .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+        .header(header::CACHE_CONTROL, "no-store, no-cache, must-revalidate")
+        .body(axum::body::Body::from(rendered))
+        .unwrap())
+}
+
+/// `GET /category/{slug}` — Category HTML shell with `CollectionPage` JSON-LD & public article list.
+pub async fn category_html(
+    State(st): State<Arc<AppState>>,
+    Path(slug): Path<String>,
+) -> Result<Response, StatusCode> {
+    let template = load_index_template().await.map_err(|error| {
+        tracing::error!(event = "category_html_read_failed", %error);
+        StatusCode::SERVICE_UNAVAILABLE
+    })?;
+    let meta = load_site_meta(&st.db).await;
+    let site = site_base();
+    let base_str = site.as_ref().map(|u| u.as_str());
+
+    let trimmed = slug.trim();
+    if trimmed.is_empty() {
+        return Ok(render_not_found_html(&template, &meta, base_str));
+    }
+    let Some(cat) = category::Entity::find()
+        .filter(category::Column::PathName.eq(trimmed))
+        .one(&st.db)
+        .await
+        .map_err(|error| {
+            tracing::error!(event = "category_html_query_failed", %error);
+            StatusCode::SERVICE_UNAVAILABLE
+        })?
+    else {
+        return Ok(render_not_found_html(&template, &meta, base_str));
+    };
+
+    let notes = note::Entity::find()
+        .filter(public_condition())
+        .filter(note::Column::CategoryId.eq(cat.id))
+        .order_by_desc(note::Column::IsTop)
+        .order_by_desc(note::Column::CreatedAt)
+        .order_by_desc(note::Column::Id)
+        .limit(CATEGORY_SNAPSHOT_LIMIT)
+        .all(&st.db)
+        .await
+        .unwrap_or_default();
+
+    let canonical = site.as_ref().map(|s| page_url(s, &["category", trimmed]));
+    let desc = cat
+        .introduce
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("{} 分类下的全部公开文章 - {}", cat.name, meta.title));
+
+    let mut snapshot = format!(
+        "<main><h1>{}</h1><p>{}</p><ul>",
+        html_escape(&cat.name),
+        html_escape(&desc),
+    );
+    for row in &notes {
+        snapshot.push_str(&format!(
+            "<li><a href=\"/article/{}\">{}</a></li>",
+            row.id,
+            html_escape(&row.title),
+        ));
+    }
+    snapshot.push_str("</ul></main>");
+
+    let json_ld = canonical.as_ref().map(|url| {
+        serde_json::json!({
+            "@context": "https://schema.org",
+            "@type": "CollectionPage",
+            "name": cat.name,
+            "description": desc,
+            "url": url,
+            "inLanguage": "zh-CN",
+        })
+    });
+
+    let rendered = render_page_html(
+        &template,
+        &meta,
+        base_str,
+        PageSeoOverrides {
+            title: format!("{} - {}", cat.name, meta.title),
+            description: desc,
+            canonical_url: canonical,
+            og_type: "website",
+            og_image: base_str.map(|b| format!("{}/logo.png", b.trim_end_matches('/'))),
+            robots: "index, follow",
+            extra_head_tags: vec![],
+            json_ld,
+            root_snapshot_html: snapshot,
+        },
+    );
+
+    Ok(Response::builder()
+        .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+        .header(header::CACHE_CONTROL, "no-store, no-cache, must-revalidate")
+        .body(axum::body::Body::from(rendered))
+        .unwrap())
+}
+
 fn format_rfc2822_shanghai(dt: chrono::NaiveDateTime) -> String {
     let tz = FixedOffset::east_opt(8 * 3600).expect("UTC+8 offset");
     tz.from_local_datetime(&dt)
@@ -740,5 +1456,90 @@ mod tests {
         assert!(html.contains(r#"<script id="saudade-site-meta" type="application/json">"#));
         assert!(!html.contains(r#"Line </script>"#));
         assert!(html.contains(r#"\u003c/script\u003e"#));
+    }
+
+    #[test]
+    fn markdown_semantic_snapshot_escapes_html_and_blocks_xss() {
+        let md = "# Intro\n\nHello <script>alert(1)</script> world <img src=x onerror=alert(2)>.\n\n## Details\n\n```rust\nfn main() { println!(\"<a>\"); }\n```";
+        let html = markdown_to_safe_semantic_html(md, 4096);
+        assert!(html.contains("<h2>Intro</h2>"));
+        assert!(html.contains("<h2>Details</h2>"));
+        assert!(html.contains("<pre><code>fn main() { println!(&quot;&lt;a&gt;&quot;); }</code></pre>"));
+        assert!(!html.contains("<script"));
+        assert!(!html.contains("onerror="));
+        assert!(!html.contains("<img"));
+    }
+
+    #[test]
+    fn safe_image_url_rejects_javascript_and_resolves_relative_paths() {
+        assert_eq!(
+            resolve_safe_image_url("javascript:alert(1)", Some("https://saudade.site")),
+            Some("https://saudade.site/logo.png".into())
+        );
+        assert_eq!(
+            resolve_safe_image_url("/uploads/cover.png", Some("https://saudade.site/")),
+            Some("https://saudade.site/uploads/cover.png".into())
+        );
+        assert_eq!(
+            resolve_safe_image_url("https://cdn.example.com/a.webp", Some("https://saudade.site")),
+            Some("https://cdn.example.com/a.webp".into())
+        );
+    }
+
+    #[test]
+    fn render_page_html_injects_article_meta_json_ld_and_root_snapshot() {
+        let tpl = r#"<!doctype html>
+<html>
+  <head>
+    <meta data-rh="true" name="description" content="old" />
+    <meta data-rh="true" name="robots" content="index, follow" />
+    <meta data-rh="true" property="og:site_name" content="old" />
+    <meta data-rh="true" property="og:title" content="old" />
+    <meta data-rh="true" property="og:description" content="old" />
+    <meta data-rh="true" property="og:url" content="old" />
+    <meta data-rh="true" property="og:type" content="website" />
+    <meta data-rh="true" property="og:image" content="old" />
+    <meta data-rh="true" name="twitter:title" content="old" />
+    <meta data-rh="true" name="twitter:description" content="old" />
+    <title>old</title>
+  </head>
+  <body><div id="root"></div></body>
+</html>"#;
+        let meta = SiteMeta {
+            title: "Saudade".into(),
+            description: "Site desc".into(),
+            author: "Sora".into(),
+            github: String::new(),
+            bilibili: String::new(),
+        };
+        let html = render_page_html(
+            tpl,
+            &meta,
+            Some("https://saudade.site"),
+            PageSeoOverrides {
+                title: "Rust SSR </script> - Saudade".into(),
+                description: "Summary & <tag>".into(),
+                canonical_url: Some("https://saudade.site/article/42".into()),
+                og_type: "article",
+                og_image: Some("https://saudade.site/uploads/c.png".into()),
+                robots: "index, follow",
+                extra_head_tags: vec![
+                    r#"<link rel="alternate" type="text/markdown" href="https://saudade.site/article/42.md" />"#.into(),
+                ],
+                json_ld: Some(serde_json::json!({
+                    "@context": "https://schema.org",
+                    "@type": "BlogPosting",
+                    "headline": "Rust SSR </script>",
+                })),
+                root_snapshot_html: "<main><article><h1>Rust SSR</h1></article></main>".into(),
+            },
+        );
+        assert!(html.contains("<title>Rust SSR &lt;/script&gt; - Saudade</title>"));
+        assert!(html.contains(r#"property="og:type" content="article""#));
+        assert!(html.contains(r#"rel="canonical" href="https://saudade.site/article/42""#));
+        assert!(html.contains(r#"type="text/markdown" href="https://saudade.site/article/42.md""#));
+        assert!(html.contains(r#"type="application/ld+json""#));
+        assert!(html.contains(r#"\u003c/script\u003e"#));
+        assert!(html.contains(r#"<div id="root"><main><article><h1>Rust SSR</h1></article></main></div>"#));
     }
 }

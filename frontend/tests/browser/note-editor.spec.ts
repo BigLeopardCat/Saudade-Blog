@@ -48,3 +48,28 @@ $\href{javascript:alert(1)}{unsafe}$`)
   await expect(preview.locator('a[href^="javascript:"]')).toHaveCount(0)
   await expect(preview).toContainText('unsafe')
 })
+
+test('long article scrolls inside both CodeMirror editor and preview panes', async ({page, sandboxURL}) => {
+  await page.goto(sandboxURL)
+  await page.getByRole('button', {name: '填充长文'}).click()
+  await expect(page.locator('.saudade-note-editor .markdown-body')).toContainText('第 80 节')
+  const metrics = await page.evaluate(() => {
+    const cm = document.querySelector<HTMLElement>('.saudade-note-editor .CodeMirror-scroll')!
+    const pv = document.querySelector<HTMLElement>('.saudade-note-editor .bytemd-preview')!
+    const bytemd = document.querySelector<HTMLElement>('.saudade-note-editor .bytemd')!
+    cm.scrollTop = 320
+    pv.scrollTop = 320
+    return {
+      bytemdHeight: bytemd.getBoundingClientRect().height,
+      cmScrollable: cm.scrollHeight - cm.clientHeight,
+      cmTop: cm.scrollTop,
+      pvScrollable: pv.scrollHeight - pv.clientHeight,
+      pvTop: pv.scrollTop,
+    }
+  })
+  expect(metrics.bytemdHeight).toBeLessThanOrEqual(520)
+  expect(metrics.cmScrollable).toBeGreaterThan(300)
+  expect(metrics.cmTop).toBeGreaterThan(200)
+  expect(metrics.pvScrollable).toBeGreaterThan(300)
+  expect(metrics.pvTop).toBeGreaterThan(200)
+})

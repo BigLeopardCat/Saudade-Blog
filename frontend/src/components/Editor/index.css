@@ -28,6 +28,11 @@
     height: calc(100vh - 200px);
 }
 
+.saudade-note-editor .bytemd-preview,
+.saudade-note-editor .CodeMirror-scroll {
+    overscroll-behavior: contain;
+}
+
 /* 图库弹窗通过 portal 挂到 body，保留独立类名。 */
 .editor-image-picker-scroll {
     max-height: 60vh;

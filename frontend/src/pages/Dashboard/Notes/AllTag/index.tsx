@@ -9,11 +9,12 @@ import { useCatalogRefresh } from '../../../../store/useCatalogRefresh';
 import { addTagOne, addTagTwo, delTag, updateTagOne, updateTagTwo } from '../../../../apis/TagMethods';
 import { ok, errMsg } from '../../../../apis/ProfileMethods';
 import type { TagLevelOne } from '../../../../interface/TagType';
+import { DEFAULT_TAG_COLOR, TAXONOMY_COLOR_PRESETS, resolveHexColor } from '../../../../utils/taxonomyColors';
 
 type Node = { key: string; id: number; level: 'one' | 'two'; title: string; color: string; parentId?: number; children?: Node[] };
 type Mode = { kind: 'create'; level: 'one' | 'two' } | { kind: 'edit'; node: Node };
 type Fields = { title: string; fatherTag?: number; color?: string | { toHexString(): string } };
-const DEFAULT_COLOR = '#a36b94';
+const DEFAULT_COLOR = DEFAULT_TAG_COLOR;
 const nodesFrom = (list: TagLevelOne[]): Node[] => list.map(one => ({
     key: `one-${one.key}`, id: Number(one.key), level: 'one', title: one.title, color: one.color,
     children: (one.children || []).map(two => ({ key: `two-${two.key}`, id: Number(two.key), level: 'two', title: two.title, color: two.color, parentId: Number(one.key) })),
@@ -68,8 +69,8 @@ export default function AllTag() {
         if (!title) { setError('请输入标签名称'); return; }
         const parent = data.find(node => node.id === values.fatherTag);
         if (mode.kind === 'create' && level === 'two' && !parent) { setError('请选择一个现有的所属主标签'); return; }
-        const color = typeof values.color === 'string' ? values.color : values.color?.toHexString();
-        const payload = { title, color: color || parent?.color || DEFAULT_COLOR };
+        const color = resolveHexColor(values.color, parent?.color || DEFAULT_COLOR);
+        const payload = { title, color };
         busyRef.current = true;
         setBusy(true);
         setError('');
@@ -160,7 +161,7 @@ export default function AllTag() {
                     {level === 'two' && <Form.Item name="fatherTag" label="所属主标签" rules={[{ required: mode.kind === 'create', message: '请选择所属主标签' }]} extra={mode.kind === 'edit' ? '这里仅修改名称与颜色，所属主标签保持不变。' : '新标签会放在所选主标签下方。'}>
                         <Select placeholder="选择一个主标签" showSearch optionFilterProp="label" disabled={mode.kind === 'edit' || busy} options={data.map(node => ({ value: node.id, label: node.title }))} onChange={value => form.setFieldValue('color', data.find(node => node.id === value)?.color || DEFAULT_COLOR)} />
                     </Form.Item>}
-                    <Form.Item name="color" label="显示颜色"><ColorPicker showText format="hex" /></Form.Item>
+                    <Form.Item name="color" label="显示颜色"><ColorPicker disabledAlpha showText format="hex" presets={TAXONOMY_COLOR_PRESETS} /></Form.Item>
                     <Space wrap><Button type="primary" htmlType="submit" loading={busy} disabled={missing}>{mode.kind === 'edit' ? '保存修改' : '创建标签'}</Button>
                         {mode.kind === 'edit' && <Button disabled={busy} onClick={() => create('one')}>结束编辑</Button>}
                     </Space>

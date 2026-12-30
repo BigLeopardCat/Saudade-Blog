@@ -10,8 +10,9 @@ import { useCatalogRefresh } from '../../../../store/useCatalogRefresh';
 import { useDispatch } from 'react-redux';
 import { addCategory, delAllCategory, updateCategory } from '../../../../apis/CategoryMethods';
 import { runAdminMutation } from '../../../../utils/adminMutation';
+import { DEFAULT_CATEGORY_COLOR, TAXONOMY_COLOR_PRESETS, resolveHexColor } from '../../../../utils/taxonomyColors';
 
-const DEFAULT_COLOR = '#d94f9a';
+const DEFAULT_COLOR = DEFAULT_CATEGORY_COLOR;
 const EMPTY_CATEGORIES: CategoriesType[] = [];
 const ICONS = [
     { value: 'fa-folder-open', name: '文件夹' }, { value: 'fa-book', name: '书籍' },
@@ -67,7 +68,7 @@ export default function AllCategorize() {
         const payload = {
             categoryTitle: values.categoryTitle.trim(), pathName: values.pathName.trim(),
             introduce: (values.introduce || '').trim(), icon: values.icon,
-            color: typeof values.color === 'string' ? values.color : values.color.toHexString(),
+            color: resolveHexColor(values.color, DEFAULT_COLOR),
         };
         return editing ? updateCategory(payload, editing.key) : addCategory(payload);
     }, () => {
@@ -134,7 +135,7 @@ export default function AllCategorize() {
                 <Form.Item label="分类介绍（选填）" name="introduce" extra={editing ? '简要说明收录内容；留空会保留已有介绍。' : '简要说明这个分类收录哪些内容。'} rules={[{ max: 255, message: '介绍最多 255 个字符' }]}>
                     <Input.TextArea placeholder="这个分类收录哪些内容？" rows={3} maxLength={255} showCount />
                 </Form.Item>
-                <div className="categoryAppearance"><Form.Item label="分类图标" name="icon" rules={[{ required: true, message: '请选择图标' }]}><Select options={iconChoices} /></Form.Item><Form.Item label="主题颜色" name="color"><ColorPicker disabledAlpha showText presets={[{ label: '常用配色', colors: [DEFAULT_COLOR, '#7b61a8', '#4b8f81', '#3975b8', '#c98135', '#c45858'] }]} /></Form.Item></div>
+                <div className="categoryAppearance"><Form.Item label="分类图标" name="icon" rules={[{ required: true, message: '请选择图标' }]}><Select options={iconChoices} /></Form.Item><Form.Item label="主题颜色" name="color"><ColorPicker disabledAlpha format="hex" showText presets={TAXONOMY_COLOR_PRESETS} /></Form.Item></div>
                 <div className="categoryPreview" aria-label="分类预览"><span>前台预览</span><Tag color={colorPreview || DEFAULT_COLOR}><i className={`fa ${watchedIcon || ICONS[0].value}`} aria-hidden="true" /> {watchedName || '分类名称'}</Tag></div>
             </Form>
         </Modal>

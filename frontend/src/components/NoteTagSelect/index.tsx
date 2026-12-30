@@ -1,11 +1,12 @@
 import React, {useMemo, useRef, useState} from "react";
-import {Button, Divider, Input, Select, Space, Tag, message} from "antd";
+import {Button, ColorPicker, Divider, Input, Select, Space, Tag, message} from "antd";
 import {useDispatch, useSelector} from "react-redux";
 import type {AppDispatch} from "../../store";
 import {addTagOne, flattenTagOptions} from "../../apis/TagMethods.tsx";
 import {fetchTags} from "../../store/components/tags.tsx";
 import {catalogApi} from "../../store/catalogApi";
 import {ok, errMsg} from "../../apis/ProfileMethods";
+import {DEFAULT_TAG_COLOR, TAXONOMY_COLOR_PRESETS, TAXONOMY_SWATCHES, resolveHexColor} from "../../utils/taxonomyColors";
 
 interface NoteTagSelectProps {
     value?: number[];
@@ -17,15 +18,12 @@ interface NoteTagSelectProps {
     disabled?: boolean;
 }
 
-// 新建标签的配色：按名字哈希取，同一个词永远同一个颜色（不是随机，免得每次刷新都在变）
-const NEW_TAG_COLORS = ['#1677ff', '#52c41a', '#fa8c16', '#eb2f96', '#722ed1', '#13c2c2', '#f5222d', '#a0d911'];
-
 function colorForName(name: string): string {
     let hash = 0;
     for (let i = 0; i < name.length; i++) {
         hash = (hash * 31 + name.charCodeAt(i)) % 100000;
     }
-    return NEW_TAG_COLORS[hash % NEW_TAG_COLORS.length];
+    return TAXONOMY_SWATCHES[hash % TAXONOMY_SWATCHES.length];
 }
 
 const NoteTagSelect: React.FC<NoteTagSelectProps> = ({
@@ -39,6 +37,7 @@ const NoteTagSelect: React.FC<NoteTagSelectProps> = ({
     const dispatch = useDispatch<AppDispatch>();
     const tagList = useSelector((state: {tags: {tag: unknown[]}}) => state.tags.tag);
     const [newTagName, setNewTagName] = useState('');
+    const [newTagColor, setNewTagColor] = useState<string>('');
     const [creating, setCreating] = useState(false);
 
     const options = useMemo(() => flattenTagOptions(tagList), [tagList]);
@@ -65,7 +64,8 @@ const NoteTagSelect: React.FC<NoteTagSelectProps> = ({
         createLock.current = true;
         setCreating(true);
         try {
-            const res = await addTagOne({title, color: colorForName(title)});
+            const chosenColor = newTagColor || colorForName(title);
+            const res = await addTagOne({title, color: resolveHexColor(chosenColor, DEFAULT_TAG_COLOR)});
             if (!ok(res)) { message.error(errMsg(res, '新建失败，请重试')); return; }
             const newId = Number(res?.data?.data);
             try {
@@ -87,6 +87,7 @@ const NoteTagSelect: React.FC<NoteTagSelectProps> = ({
                 message.warning(`标签「${title}」已创建，请在下拉里再次选择它`);
             }
             setNewTagName('');
+            setNewTagColor('');
             message.success(`已新建标签「${title}」`);
         } catch {
             message.error('新建失败（标签名可能已存在）');
@@ -130,7 +131,15 @@ const NoteTagSelect: React.FC<NoteTagSelectProps> = ({
                     {allowCreate && (
                         <>
                             <Divider style={{margin: '4px 0'}}/>
-                            <Space style={{padding: '0 8px 8px'}}>
+                            <Space style={{padding: '0 8px 8px'}} align="center">
+                                <ColorPicker
+                                    size="small"
+                                    disabledAlpha
+                                    format="hex"
+                                    presets={TAXONOMY_COLOR_PRESETS}
+                                    value={newTagColor || (newTagName.trim() ? colorForName(newTagName.trim()) : DEFAULT_TAG_COLOR)}
+                                    onChange={(c) => setNewTagColor(resolveHexColor(c, DEFAULT_TAG_COLOR))}
+                                />
                                 <Input
                                     size="small"
                                     value={newTagName}
@@ -138,7 +147,7 @@ const NoteTagSelect: React.FC<NoteTagSelectProps> = ({
                                     onChange={(e) => setNewTagName(e.target.value)}
                                     onPressEnter={handleCreate}
                                     onMouseDown={(e) => e.preventDefault()}
-                                    style={{width: 200}}
+                                    style={{width: 170}}
                                 />
                                 <Button size="small" type="primary" loading={creating} onClick={handleCreate}>
                                     新建

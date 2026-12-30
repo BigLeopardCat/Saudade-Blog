@@ -64,6 +64,31 @@ pub struct IdCreated {
     pub name: String,
 }
 
+fn normalize_hex_color(raw: Option<String>) -> Result<Option<String>, Response> {
+    let Some(s) = raw else {
+        return Ok(None);
+    };
+    let trimmed = s.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let bytes = trimmed.as_bytes();
+    if bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(u8::is_ascii_hexdigit) {
+        return Ok(Some(trimmed.to_ascii_lowercase()));
+    }
+    if bytes.len() == 4 && bytes[0] == b'#' && bytes[1..].iter().all(u8::is_ascii_hexdigit) {
+        let r = bytes[1] as char;
+        let g = bytes[2] as char;
+        let b = bytes[3] as char;
+        return Ok(Some(format!("#{r}{r}{g}{g}{b}{b}").to_ascii_lowercase()));
+    }
+    Err(envelope::err(
+        StatusCode::BAD_REQUEST,
+        "invalid_color",
+        "颜色需为 #RRGGBB 十六进制色值（如 #d94f9a）",
+    ))
+}
+
 fn taxonomy_db_err(context: &str, error: &sea_orm::DbErr) -> Response {
     let msg = error.to_string();
     if msg.contains("23505") || msg.contains("duplicate key") {
@@ -94,6 +119,10 @@ pub async fn create_taxonomy(
     if name.is_empty() {
         return envelope::err(StatusCode::BAD_REQUEST, "empty_name", "名称不能为空");
     }
+    let normalized_color = match normalize_hex_color(body.color.clone()) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
     let key = match parse_key(&headers) {
         Ok(k) => k,
         Err(resp) => return *resp,
@@ -113,7 +142,7 @@ pub async fn create_taxonomy(
             "category" => {
                 let model = category::ActiveModel {
                     name: Set(name.clone()),
-                    color: Set(body.color),
+                    color: Set(normalized_color),
                     path_name: Set(body.path_name),
                     introduce: Set(body.introduce),
                     icon: Set(body.icon),
@@ -132,7 +161,7 @@ pub async fn create_taxonomy(
                     let model = tag_two::ActiveModel {
                         name: Set(name.clone()),
                         tag_one_id: Set(Some(pid)),
-                        color: Set(body.color),
+                        color: Set(normalized_color),
                         level: Set(Some(2)),
                         ..Default::default()
                     }
@@ -147,7 +176,7 @@ pub async fn create_taxonomy(
                 None => {
                     let model = tag_one::ActiveModel {
                         name: Set(name.clone()),
-                        color: Set(body.color),
+                        color: Set(normalized_color),
                         level: Set(Some(1)),
                         ..Default::default()
                     }
@@ -259,6 +288,28 @@ pub async fn delete_taxonomy(
     .await
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_hex_color_accepts_6_and_3_digit_hex_and_rejects_invalid() {
+        assert_eq!(normalize_hex_color(None).unwrap(), None);
+        assert_eq!(normalize_hex_color(Some("   ".into())).unwrap(), None);
+        assert_eq!(
+            normalize_hex_color(Some("#D94F9A".into())).unwrap(),
+            Some("#d94f9a".into())
+        );
+        assert_eq!(
+            normalize_hex_color(Some("#abc".into())).unwrap(),
+            Some("#aabbcc".into())
+        );
+        assert!(normalize_hex_color(Some("red".into())).is_err());
+        assert!(normalize_hex_color(Some("#12345678".into())).is_err());
+        assert!(normalize_hex_color(Some("#zzzzzz".into())).is_err());
+    }
+}
+
 /// `PATCH /api/v1/admin/taxonomy/{resource}/{id}` (`category` | `tag`)
 pub async fn update_taxonomy(
     State(state): State<Arc<AppState>>,
@@ -273,6 +324,10 @@ pub async fn update_taxonomy(
     if id <= 0 {
         return envelope::err(StatusCode::BAD_REQUEST, "invalid_id", "编号无效");
     }
+    let normalized_color = match normalize_hex_color(body.color.clone()) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
     let key = match parse_key(&headers) {
         Ok(k) => k,
         Err(resp) => return *resp,
@@ -323,10 +378,8 @@ pub async fn update_taxonomy(
                         active.icon = Set(Some(v.clone()));
                     }
                 }
-                if let Some(ref v) = body.color {
-                    if !v.is_empty() {
-                        active.color = Set(Some(v.clone()));
-                    }
+                if let Some(ref v) = normalized_color {
+                    active.color = Set(Some(v.clone()));
                 }
                 let model = active
                     .update(db)
@@ -364,7 +417,7 @@ pub async fn update_taxonomy(
                             active.name = Set(trimmed.to_owned());
                         }
                     }
-                    if let Some(ref v) = body.color {
+                    if let Some(ref v) = normalized_color {
                         active.color = Set(Some(v.clone()));
                     }
                     let model = active
@@ -394,7 +447,7 @@ pub async fn update_taxonomy(
                             active.name = Set(trimmed.to_owned());
                         }
                     }
-                    if let Some(ref v) = body.color {
+                    if let Some(ref v) = normalized_color {
                         active.color = Set(Some(v.clone()));
                     }
                     let model = active
@@ -515,4 +568,26 @@ pub async fn delete_taxonomy_batch(
         Ok((StatusCode::OK, AffectedResult { affected }))
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_hex_color_accepts_6_and_3_digit_hex_and_rejects_invalid() {
+        assert_eq!(normalize_hex_color(None).unwrap(), None);
+        assert_eq!(normalize_hex_color(Some("   ".into())).unwrap(), None);
+        assert_eq!(
+            normalize_hex_color(Some("#D94F9A".into())).unwrap(),
+            Some("#d94f9a".into())
+        );
+        assert_eq!(
+            normalize_hex_color(Some("#abc".into())).unwrap(),
+            Some("#aabbcc".into())
+        );
+        assert!(normalize_hex_color(Some("red".into())).is_err());
+        assert!(normalize_hex_color(Some("#12345678".into())).is_err());
+        assert!(normalize_hex_color(Some("#zzzzzz".into())).is_err());
+    }
 }

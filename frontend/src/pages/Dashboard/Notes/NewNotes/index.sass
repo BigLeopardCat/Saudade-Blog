@@ -2,6 +2,7 @@
   display: flex
   flex-direction: column
   flex: 1
+  height: 100%
   min-height: 0
   min-width: 0
   box-sizing: border-box
@@ -25,10 +26,35 @@
     flex: 1
     min-height: 0
     min-width: 0
+    display: flex
+    flex-direction: column
 
-  .saudade-note-editor, .saudade-note-editor .bytemd
+  // @bytemd/react mounts an extra wrapper <div> between .saudade-note-editor and .bytemd;
+  // keeping height: 100% + min-height: 0 across the entire chain restores internal scrolling.
+  .saudade-note-editor
+    flex: 1
     height: 100%
+    min-height: 0
+    display: flex
+    flex-direction: column
 
-@media (max-width: 960px)
+    > div
+      flex: 1
+      height: 100%
+      min-height: 0
+
+    .bytemd
+      height: 100%
+      min-height: 0
+
+@media (max-width: 1024px)
   .dashboardPage:has(> .notes-container)
-    height: calc(100dvh - 96px)
+    height: auto
+    overflow: visible
+
+  .notes-container
+    .new_article
+      min-height: clamp(460px, 70dvh, 720px)
+
+    .saudade-note-editor .bytemd
+      height: clamp(460px, 70dvh, 720px)

@@ -205,10 +205,12 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/public/announcements", get(announcements::list_announcements))
         .route("/api/public/pinned-announcements", get(announcement_pins::list))
         .route("/_site/index.html", get(seo::serve_index_html))
+        .route("/_site/home", get(seo::serve_home_html))
         .route("/sitemap.xml", get(sitemap::sitemap_xml))
         .route("/rss.xml", get(seo::rss_xml))
         .route("/llms.txt", get(seo::llms_txt))
-        .route("/article/{slug}", get(seo::article_markdown))
+        .route("/article/{slug}", get(seo::article_route))
+        .route("/category/{slug}", get(seo::category_html))
         
         
         // Talks（说说）：前台说说页仅展示 src=talk；/api/talk 保留全量（统计口径）
