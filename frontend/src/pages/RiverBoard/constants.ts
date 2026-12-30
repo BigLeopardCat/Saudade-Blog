@@ -26,10 +26,10 @@ export const catOf = (s: string) => {
 };
 
 export const CAT_INFO: Record<string, { name: string; desc: string }> = {
-    愿: { name: "心灯祈愿", desc: "长愿灯花照此身，人间万事俱成真。" },
-    寄: { name: "尺素传情", desc: "欲寄彩笺兼尺素，灯影长流知我意。" },
-    忆: { name: "旧梦拾光", desc: "故人往事随波去，一盏河灯一梦回。" },
-    诉: { name: "临灯自语", desc: "此心幽处无人解，且付清波与灯听。" },
+    愿: { name: "祈愿", desc: "写下一个愿望，愿所求皆如愿。" },
+    寄: { name: "寄语", desc: "给博主或路过这里的人留一句问候。" },
+    忆: { name: "拾光", desc: "记录此刻的心情或一段值得记住的小事。" },
+    诉: { name: "随笔", desc: "随手说说最近在想什么、在做什么。" },
 };
 
 export const LAMP_NAMES = ["莲花灯", "八角灯", "圆笼灯"];

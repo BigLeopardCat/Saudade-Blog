@@ -40,11 +40,15 @@ try {
  const stats=()=>page.locator('.rz-canvas').evaluate(c=>({...c.riverStats}));
  const initial=await stats();assert.equal(initial.fpsLimit,45);assert.ok(initial.backingPixels>0 && initial.backingPixels<1440*900);assert.equal(initial.renderer,'river-refraction');
  assert.equal(await page.locator('.rz-quality').count(),0);assert.equal(await page.getByRole('button',{name:'返回博客',exact:true}).textContent(),'返回博客');
+ // Drift pause/resume control toggles cleanly.
+ const driftBtn = page.locator('.rz-drift-btn');
+ await driftBtn.click();assert.equal(await driftBtn.getAttribute('aria-pressed'),'true');
+ await driftBtn.click();assert.equal(await driftBtn.getAttribute('aria-pressed'),'false');
  await page.screenshot({path:out+'/desktop.png'});console.log('desktop captured');
  // A click on exposed water must not accidentally open a lantern dialog.
  const waterPoint=await page.evaluate(()=>{for(let y=540;y<730;y+=20)for(let x=450;x<1000;x+=20){const el=document.elementFromPoint(x,y);if(el&&!el.closest('.rz-lantern,button,[role=dialog]'))return{x,y}}throw Error('no exposed water in fixture')});
  await page.mouse.click(waterPoint.x,waterPoint.y);assert.equal(await page.getByRole('dialog').count(),0);await page.waitForTimeout(250);await page.screenshot({path:out+'/ripple.png'});
- // Public reading, focus trap, Escape, and paused background.
+ // Public reading, focus trap, Escape, inline search/filters, and paused background.
  await page.getByRole('button',{name:'灯影集',exact:true}).click();
  await page.getByRole('dialog',{name:'灯影集',exact:true}).waitFor();await page.waitForTimeout(120);
  const paused=await stats();assert.equal(paused.paused,true);await page.waitForTimeout(300);assert.equal((await stats()).frames,paused.frames);
@@ -55,21 +59,28 @@ try {
  assert.equal(await page.locator('.rz-root').evaluate(root=>root.scrollTop),0,'focus scroll must stay inside the album list');
  const albumBounds=await page.locator('.rz-album-box').boundingBox();assert.ok(albumBounds && albumBounds.y>=0 && albumBounds.y+albumBounds.height<=901,'album dialog stays in viewport after keyboard navigation');
  const stableAlbum=async()=>{const next=await page.locator('.rz-album-box').boundingBox();assert.ok(next&&Math.abs(next.width-albumBounds.width)<1&&Math.abs(next.height-albumBounds.height)<1,'album frame stays fixed across filter/search/empty states')};
- await page.getByRole('button',{name:'类型',exact:true}).click();await page.locator('.rz-album-catf').waitFor();await stableAlbum();
- await page.getByRole('button',{name:'我的河灯',exact:true}).click();await page.locator('.rz-album-empty').waitFor();await stableAlbum();
- await page.getByRole('button',{name:'寻灯',exact:true}).click();await page.getByRole('textbox',{name:'在灯影集中寻灯'}).waitFor();await stableAlbum();
- await page.getByRole('button',{name:'寻灯',exact:true}).click();await page.getByRole('button',{name:/^时序/}).click();await page.locator('.rz-album-item').first().waitFor();await stableAlbum();
+ await page.locator('.rz-album-catf .rz-chip').first().click();await stableAlbum();
+ await page.getByRole('tab',{name:'我的河灯',exact:true}).click();await page.locator('.rz-album-empty').waitFor();await stableAlbum();
+ const searchInput=page.getByRole('textbox',{name:'在灯影集中寻灯'});
+ await searchInput.fill('月色');await stableAlbum();
+ await searchInput.fill('');await page.getByRole('tab',{name:'全部留言',exact:true}).click();await page.locator('.rz-album-item').first().waitFor();await stableAlbum();
  assert.ok(await page.locator('.rz-album-msg').first().evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=16),'album body text stays readable');
  await page.screenshot({path:out+'/album.png'});console.log('album keyboard, viewport and stable dimensions checked');
+ // Clicking an album item opens WishDetailModal with prev/next browsing.
+ await page.locator('.rz-album-item').first().click();
+ await page.getByRole('dialog',{name:'心愿细读',exact:true}).waitFor();
+ await page.getByRole('button',{name:/下一条/}).click();
+ await page.keyboard.press('Escape');
+ await page.getByRole('dialog',{name:'灯影集',exact:true}).waitFor();
  await page.keyboard.press('Escape');await page.waitForTimeout(160);assert.equal(await page.getByRole('dialog').count(),0);assert.equal((await stats()).paused,false);
  // Logged-out gate is still enforced.
  await page.getByRole('button',{name:'点一盏河灯',exact:false}).click();await page.getByRole('dialog',{name:'请先登录'}).waitFor();assert.equal(await page.getByRole('button',{name:'去登录',exact:true}).count(),1);assert.ok((await page.getByRole('dialog',{name:'请先登录'}).innerText()).includes('请先登录后再发布留言'));await page.keyboard.press('Escape');assert.equal(posts.length,0);console.log('logged-out gate checked');
- // Full authenticated three-step flow; pending is visibly unlit, never presented as approved.
+ // Full authenticated single-screen composer flow; pending is visibly unlit, never presented as approved.
  await page.evaluate(()=>localStorage.setItem('tokenKey','isolated-fixture-token'));
  await page.getByRole('button',{name:'点一盏河灯',exact:false}).click();
- await page.locator('.rz-lamp-card').nth(1).click();await page.screenshot({path:out+'/choose-lamp.png'});await page.getByRole('button',{name:'下一程'}).click();
- await page.locator('.rz-cat-card').nth(1).click();await page.getByRole('button',{name:'下一程'}).click();
- console.log('wish writing step ready');await page.locator('.rz-wish-input').fill('愿山河无恙，故人安康。');
+ await page.locator('.rz-lamp-card').nth(1).click();
+ await page.locator('.rz-cat-card').nth(1).click();
+ await page.locator('.rz-wish-input').fill('愿山河无恙，故人安康。');
  await page.getByRole('button',{name:'放下河灯',exact:true}).click();
  await page.getByRole('alert').waitFor();await page.screenshot({path:out+'/wish-writing.png'});assert.equal(await page.locator('.rz-wish-input').inputValue(),'愿山河无恙，故人安康。');
  failPost=false;await page.getByRole('button',{name:'放下河灯',exact:true}).click();
@@ -91,9 +102,8 @@ try {
  failBoard=true;await page.reload({waitUntil:'networkidle'});await page.getByText(/留言加载失败/).waitFor();assert.ok(await page.getByRole('button',{name:'重试',exact:true}).isVisible());
  failBoard=false;emptyBoard=true;await page.getByRole('button',{name:'重试',exact:true}).click();await page.getByText('河上尚无人留灯，愿你是第一位',{exact:true}).waitFor();assert.equal(await page.locator('.rz-lantern').count(),0);
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({passed:['desktop/portrait/landscape','water click does not open dialogs','public reading','dialog pause/focus/Escape','logged-out gate','failed submit preserves input and retry returns pending','single atmosphere mode ignores old quality preferences; reduced-motion/hidden pause and resume','business failure/retry/empty state','assistant loads on entry with no wake button (boot boundary isolated)','no page errors'],initial},null,2));
+ console.log(JSON.stringify({passed:['desktop/portrait/landscape','water click does not open dialogs','drift pause/resume','public reading + prev/next detail browse','dialog pause/focus/Escape','logged-out gate','single-screen composer preserves input on failure and retry returns pending','reduced-motion/hidden pause and resume','business failure/retry/empty state','assistant loads on entry with no wake button','no page errors'],initial},null,2));
  }
- // A short real-browser recording documents the movement; it is not a GPU benchmark.
  if(process.env.RIVER_RECORD==='1') {
   await page.goto('about:blank');
   failBoard=false;emptyBoard=false;

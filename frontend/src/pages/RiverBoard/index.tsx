@@ -27,9 +27,6 @@ import {
 import { AlbumModal, LoginNoticeModal, WishDetailModal } from "./RiverModals";
 const Live2dAgent = lazy(() => import("../../components/Live2dAgent"));
 
-/* 业务状态、Canvas 场景与一次性灯体贴图分别维护。
-   场景预算和生命周期见 sceneBudget.ts / useRiverScene.ts。 */
-
 export default function RiverBoard() {
     useLocale();
     const navigate = useNavigate();
@@ -40,19 +37,22 @@ export default function RiverBoard() {
     const viewRef = useRef({ w: window.innerWidth, h: window.innerHeight, yH: window.innerHeight * WATER_TOP });
     const mouseRef = useRef({ x: 0.5, y: 0.5, tx: 0.5, ty: 0.5 });
     const sceneTime = useRef({ now: 0 });
+    const hoveredIdRef = useRef<number | null>(null);
+    const riverHeldRef = useRef(false);
 
     const [lanterns, setLanterns] = useState<Wish[]>([]);
+    const [totalPublicCount, setTotalPublicCount] = useState<number>(0);
     const [ready, setReady] = useState(false);
+    const [riverHeld, setRiverHeld] = useState(false);
     const [boardStatus, setBoardStatus] = useState<"loading" | "ready" | "error">("loading");
     const [boardReload, setBoardReload] = useState(0);
-    const [modal, setModal] = useState<Wish | null>(null); // 正中弹窗内的心愿
+    const [modal, setModal] = useState<Wish | null>(null);
     const [reclaimArm, setReclaimArm] = useState(false);
     const [reclaimBusy, setReclaimBusy] = useState(false);
     const [reclaimErr, setReclaimErr] = useState("");
 
-    /* 此心为灯 · 留言流程：0 选灯型 → 1 选印章 → 2 书写/放下 */
+    /* Single-screen streamlined composer state */
     const [wishOpen, setWishOpen] = useState(false);
-    const [wishStep, setWishStep] = useState<0 | 1 | 2>(0);
     const [wishV, setWishV] = useState(0);
     const [wishCat, setWishCat] = useState("愿");
     const [wishText, setWishText] = useState("");
@@ -60,58 +60,48 @@ export default function RiverBoard() {
     const [wishError, setWishError] = useState("");
     const [wishDone, setWishDone] = useState(false);
     const [wishPending, setWishPending] = useState(false);
-    const wishSeq = useRef(0); // 新河灯自增 id（避开现有 0..n）
-    /* 刚放下的灯快照："再看一眼"按同一盏灯重新点放（复用其留名/灯型/内容） */
+    const wishSeq = useRef(0);
     const lastDroppedWish = useRef<Wish | null>(null);
 
-    /* 公开留言按时间倒序轮播；灯体离开视野后换成下一条，到末尾循环。 */
     const allTalksRef = useRef<Wish[]>([]);
-    const batchPtr = useRef(0); // 已发放条数（含初始最新一批）
+    const batchPtr = useRef(0);
     const lanternCountRef = useRef(0);
 
-    /* 灯 id 重入时换上批次序列下一条留言。
-       useCallback 空依赖：实现里只读 ref、只调 setState 与模块级 catOf，
-       所以首次闭包永久有效；稳定身份让下面的 QA effect 与河灯 DOM 的 memo 不被逐 render 打破 */
     const advanceMsg = useCallback((id: number) => {
         const items = allTalksRef.current;
         if (items.length === 0) return;
-        // 池子被灯数全覆盖（留言数 ≤ 灯数）：不做轮换，重入保持原留言——
-        // 轮换语义是「更多留言分批涌来」，池内每条的归属已经唯一，轮换只会制造瞬时重复
         if (items.length <= lanternCountRef.current) return;
         const it = items[batchPtr.current % items.length];
         batchPtr.current++;
         setLanterns((prev) =>
             prev.map((p) =>
                 p.id === id
-                    ? { ...p, msg: it.msg, cat: it.cat || catOf(it.msg), v: it.v, author: it.author, time: it.time }
+                    ? { ...p, msg: it.msg, cat: it.cat || catOf(it.msg), v: it.v, author: it.author, time: it.time, talkKey: it.talkKey ?? it.id }
                     : p
             )
         );
-        // 灯型（v）同步进 meta：圆笼灯（v=2）的涟漪偏移以 meta.v 为准
         const meta = metaRef.current.find((m) => m.id === id);
         if (meta && it.v >= 0) meta.v = it.v;
     }, [setLanterns]);
 
-    /* 灯影集：收录全部留言的古籍卷册 */
+    /* Message wall / collection drawer state */
     const [albumOpen, setAlbumOpen] = useState(false);
     const [albumItems, setAlbumItems] = useState<AlbumItem[]>([]);
     const [albumMine, setAlbumMine] = useState<AlbumItem[]>([]);
-    const [albumTabs, setAlbumTabs] = useState<"time" | "mine" | "cat">("time");
-    const [albumTimeAsc, setAlbumTimeAsc] = useState(false); // 时序正序/倒序
-    const [albumCatFilter, setAlbumCatFilter] = useState<string[]>([]); // 类型筛选（空=全部）
-    const [albumSearch, setAlbumSearch] = useState(false);
+    const [albumTabs, setAlbumTabs] = useState<"all" | "mine">("all");
+    const [albumTimeAsc, setAlbumTimeAsc] = useState(false);
+    const [albumCatFilter, setAlbumCatFilter] = useState<string[]>([]);
     const [albumQuery, setAlbumQuery] = useState("");
-    /* 查看单条留言时隐藏灯影集，关闭详情后恢复浏览位置。 */
-    const albumListRef = useRef<HTMLDivElement | null>(null); // 列表滚动容器
-    const albumResumeRef = useRef<number | null>(null); // 暂存恢复时的 scrollTop
-    /* 留言留名（可选；预填当前账号昵称，可一键匿名；检索框按留名/用户名查找） */
+    const albumListRef = useRef<HTMLDivElement | null>(null);
+    const albumResumeRef = useRef<number | null>(null);
     const [wishAuthor, setWishAuthor] = useState("");
-    /* 当前账号真实昵称（预填来源）：留名与之不一致时视为"匿名·自定义留名" */
     const profileNickRef = useRef("");
-    /* 未登录留言门禁：登录提示 */
     const [noticeOpen, setNoticeOpen] = useState(false);
 
-    /* 布局：视口与投影常量 */
+    useEffect(() => {
+        riverHeldRef.current = riverHeld;
+    }, [riverHeld]);
+
     const layout = (w: number, h: number) => {
         const v = viewRef.current;
         v.w = w;
@@ -119,34 +109,30 @@ export default function RiverBoard() {
         v.yH = h * WATER_TOP;
     };
 
-    // Collision response and DOM/reflection rendering use exactly the same bounded projection.
     const lanternXY = (m: LanternMeta) => projectLantern(viewRef.current, m, sceneTime.current.now, mouseRef.current.x);
 
-    /* 灯笼逐帧驱动：与河水同向，向远方缓流。
-   速度按 d^1.35 递减：眼前出发快，中后段渐慢，最后一段接近远山时最慢，
-   与视觉"渐行渐远（河面在远处收窄）"一致。 */
     const driveLanterns = (dt: number) => {
         const ms = metaRef.current;
+        const heldAll = riverHeldRef.current;
+        const hoveredId = hoveredIdRef.current;
         const pos: { m: LanternMeta; r: number }[] = [];
         for (const m of ms) {
-            // 按景深调整灯体流速。
-            m.d -= dt * m.w * (0.15 + 0.44 * Math.pow(Math.max(0.03, m.d), 1.35));
+            const frozen = heldAll || hoveredId === m.id;
+            if (!frozen) {
+                m.d -= dt * m.w * (0.15 + 0.44 * Math.pow(Math.max(0.03, m.d), 1.35));
+            }
             if (m.d < -0.02) {
-                m.d = 0.94 + Math.random() * 0.05; // 眼前重入
-                m.u = 0.15 + Math.random() * 0.7; // 河面加宽后灯散布更开（0.15-0.85）
+                m.d = 0.94 + Math.random() * 0.05;
+                m.u = 0.15 + Math.random() * 0.7;
                 m.w = 0.03 + Math.random() * 0.045;
                 m.oX = 0;
                 m.oY = 0;
-
-                advanceMsg(m.id); // 批次轮播：重入时换上更早一批的留言
+                advanceMsg(m.id);
             }
             const d = Math.max(0, m.d);
-            const scl = Math.min(1, Math.pow(d, 1.15) * 1.25); // 整体等比放大（保原透视形状）
+            const scl = Math.min(1, Math.pow(d, 1.15) * 1.25);
             pos.push({ m, r: scl * 53 });
         }
-        /* PBD 式软排斥仅在真实重叠时生效，限制每帧位移以避免过冲。
-           瞬态偏移随流衰减；水平分量写入 u 以保持让行，近垂直接触写入 d 借流速差分离。
-           碰撞半径与灯体视觉尺寸保持一致。 */
         const vNow = viewRef.current;
         for (let i = 0; i < pos.length; i++) {
             for (let j = i + 1; j < pos.length; j++) {
@@ -158,22 +144,19 @@ export default function RiverBoard() {
                 const rr = A.r + B.r;
                 if (d2 >= rr * rr || d2 < 0.001) continue;
                 const dist = Math.sqrt(d2);
-                const pen = rr - dist;                      // >0 仅真实重叠
+                const pen = rr - dist;
                 const push = Math.min(pen * (1 - Math.pow(0.72, dt * 60)), 90 * dt);
                 const nx = dx / dist, ny = dy / dist;
-                // d 可能落在 (-0.02, 0) 的待重生区间：负底数小数次幂是 NaN，会把位移污染成 NaN
                 const da = Math.max(0, A.m.d), db = Math.max(0, B.m.d);
-                const wa = Math.pow(da, 0.9) + 0.25;        // 景深加权：浅灯让位更多
+                const wa = Math.pow(da, 0.9) + 0.25;
                 const wb = Math.pow(db, 0.9) + 0.25;
                 const sa = push * (wb / (wa + wb)), sb = push * (wa / (wa + wb));
                 A.m.oX = clampDriftOffset(A.m.oX - nx * sa); A.m.oY = clampDriftOffset(A.m.oY - ny * sa);
                 B.m.oX = clampDriftOffset(B.m.oX + nx * sb); B.m.oY = clampDriftOffset(B.m.oY + ny * sb);
-                // 横向让行：约一半推力转入 u 空间（u 不衰减，clamp 在河道内）
                 const hwA = riverChannel(vNow, da).halfWidth;
                 const hwB = riverChannel(vNow, db).halfWidth;
                 A.m.u = Math.max(0.13, Math.min(0.87, A.m.u - nx * ((sa * 0.5) / (2 * hwA))));
                 B.m.u = Math.max(0.13, Math.min(0.87, B.m.u + nx * ((sb * 0.5) / (2 * hwB))));
-                // 近垂直对（法线水平分量弱，u 让行无力）：纵向让行转入 d 空间
                 if (Math.abs(nx) < 0.25) {
                     const kA = riverChannel(vNow, da).depthDerivative;
                     const kB = riverChannel(vNow, db).depthDerivative;
@@ -194,33 +177,28 @@ export default function RiverBoard() {
             const li = lanternXY(m);
             node.style.transform =
                 `translate3d(${li.x}px, ${li.y}px, 0) translate(-50%, -50%) scale(${scl}) rotate(${rot}deg)`;
-            node.style.opacity = String(0.52 + 0.48 * Math.pow(d, 0.8));
+            node.style.opacity = String(0.56 + 0.44 * Math.pow(d, 0.8));
             const flamePhase = sceneTime.current.now;
             node.style.setProperty("--rz-flicker", String(flameIntensity(flamePhase, m.sway)));
             node.style.setProperty("--rz-flame-lean", `${Math.sin(flamePhase * 4.1 + m.sway) * 7 + Math.sin(flamePhase * 9.7 + m.sway) * 3}deg`);
-            // pointerEvents 只在真正换档时写（逐帧写一个几乎不变的属性会白白触发样式失效计算）
             const pe = d < 0.10 ? "none" : "auto";
             if (pe !== m._pe) {
                 m._pe = pe;
                 node.style.pointerEvents = pe;
             }
-            // Depth sorting is quantized; no per-lantern filter/rasterization.
             const dq = Math.round(d * 20) / 20;
             if (dq !== m._dq) {
                 m._dq = dq;
                 node.style.zIndex = String(200 + Math.round(dq * 1000));
-
             }
-
         }
     };
 
-    /* 留言获取 + 点灯 */
     const [lid] = useState(() => {
         const n = Number(new URLSearchParams(window.location.search).get("lid"));
         return Number.isFinite(n) && n > 0 ? n : 0;
     });
-    const locatedRef = useRef(false); // 一次会话只定位一次（重试无意义，且会反复抢弹窗）
+    const locatedRef = useRef(false);
     const locateFromLidRef = useRef<(() => void) | null>(null);
 
     useEffect(() => {
@@ -233,9 +211,7 @@ export default function RiverBoard() {
             const metas: LanternMeta[] = [];
             const views: Wish[] = [];
             for (let i = 0; i < count; i++) {
-                // 河灯散布整个河面宽度（河道两侧也适当有灯），不挤在河心
-                const u = 0.15 + Math.random() * 0.7; // 河面加宽后灯散布更开（0.15-0.85）
-                // 初始分布偏近景：开场即见大河灯，且近场始终有灯
+                const u = 0.15 + Math.random() * 0.7;
                 const d = 1 - Math.pow(Math.random(), 1.8);
                 const msg = msgs[i % msgs.length];
                 metas.push({
@@ -245,10 +221,8 @@ export default function RiverBoard() {
                     d,
                     w: 0.03 + Math.random() * 0.045,
                     sway: Math.random() * Math.PI * 2,
-
                     oX: 0,
                     oY: 0,
-
                 });
                 views.push({ id: i, v: metas[i].v, msg, cat: catOf(msg) });
             }
@@ -274,46 +248,39 @@ export default function RiverBoard() {
                     : Array.isArray(j)
                       ? (j as Array<{ talkKey?: unknown; content?: unknown; cat?: unknown; v?: unknown; author?: unknown; createTime?: unknown }>)
                       : [];
-                const items = arr
+                const items: Wish[] = arr
                     .map((x) => ({
                         id: Number(x?.talkKey ?? 0),
+                        talkKey: Number(x?.talkKey ?? 0),
                         msg: String(x?.content ?? "").trim(),
                         cat: CATS.includes(String(x?.cat ?? "")) ? String(x.cat) : "",
                         v: [0, 1, 2].includes(Number(x?.v)) ? Number(x.v) : -1,
                         author: String(x?.author ?? ""),
-                        time: String(x?.createTime ?? "").slice(5, 16), // MM-DD HH:mm
+                        time: String(x?.createTime ?? "").slice(5, 16),
                     }))
                     .filter((i) => i.msg);
                 setBoardStatus("ready");
+                setTotalPublicCount(items.length);
                 if (items.length === 0) {
                     allTalksRef.current = []; metaRef.current = []; lanternCountRef.current = 0; setLanterns([]);
                 }
                 if (items.length >= 1) {
-                    // 留言少于灯数时裁掉多余灯：否则 items[i % items.length] 取模回绕，
-                    // 同一条留言会被分配到多盏灯同时漂浮（"双胞胎"）——重复不是轮播造成的，
-                    // 是填满河面时取模的必然结果；裁到与留言数一致后每条留言只占一盏灯
-                    //（1-3 条留言同理：哪怕河面变疏也不该出现同一条留言重复占灯）
                     const over = lanternCountRef.current - items.length;
                     if (over > 0) {
-                        // 只裁 meta 与数量，DOM 由 React 在 views 收缩时自行卸载
-                        //（手动 remove 会与 React 卸载冲突）；nodesRef 残留条目无引用方，无害
                         metaRef.current = metaRef.current.slice(0, items.length);
                         lanternCountRef.current = items.length;
                     }
-                    // 全量数据入批次轮播池；初始灯承载全部留言（池 > 灯时才截最新一批）
                     allTalksRef.current = items;
                     batchPtr.current = lanternCountRef.current || items.length;
                     setLanterns((prev) =>
                         prev.slice(0, lanternCountRef.current).map((p, i) => {
                             const it = items[i % items.length];
-                            // 同步 meta 的 v：圆笼灯（v=2）的涟漪偏移以 meta.v 为准
                             const meta = metaRef.current[i];
                             if (meta && it.v >= 0) meta.v = it.v;
-                            return { ...p, msg: it.msg, cat: it.cat || catOf(it.msg), v: it.v >= 0 ? it.v : p.v, author: it.author, time: it.time };
+                            return { ...p, msg: it.msg, cat: it.cat || catOf(it.msg), v: it.v >= 0 ? it.v : p.v, author: it.author, time: it.time, talkKey: it.talkKey };
                         })
                     );
                 }
-                // 公开池就绪后再试一次 `?lid=` 定位（通知链接进来的场景）
                 locateFromLidRef.current?.();
             })
             .catch(() => { if (!cancelled) setBoardStatus("error"); })
@@ -326,43 +293,12 @@ export default function RiverBoard() {
         };
     }, [boardReload]);
 
-    /* 通过逐帧 transform 推进气泡长文滚动。 */
-    const scrollState = useRef<{ msg: HTMLElement; max: number; pos: number } | null>(null);
-    const restartScroll = (handle: HTMLElement) => {
-        const box = handle.querySelector(".rz-scroll") as HTMLElement | null;
-        const msg = handle.querySelector(".rz-msg") as HTMLElement | null;
-        if (!box || !msg) return;
-        const max = msg.offsetHeight - box.clientHeight + 12;
-        if (max <= 2) {
-            scrollState.current = null;
-            return;
-        }
-        msg.style.transform = "translateY(0px)";
-        scrollState.current = { msg, max, pos: 0 };
-    };
-    // 每帧推进滚动（在 rAF 主循环里调用）；reduced-motion 时不动作
-    const scrollTick = (dt: number) => {
-        const st = scrollState.current;
-        if (!st) return;
-        if (!st.msg.isConnected) {
-            scrollState.current = null;
-            return;
-        }
-        st.pos += dt * 24; // ≈24px/s，慢速可读
-        if (st.pos >= st.max) {
-            st.msg.style.transform = `translateY(${-st.max}px)`;
-            scrollState.current = null; // 停在末尾；再次打开从头滚
-        } else {
-            st.msg.style.transform = `translateY(${-st.pos}px)`;
-        }
-    };
-
     useRiverScene({
         canvas: canvasRef, quality: "cinematic",
         paused: !!modal || wishOpen || albumOpen || noticeOpen,
         revision: lanterns,
         resize: layout,
-        step: (dt) => { sceneTime.current.now += dt; driveLanterns(dt); if (dt > 0) scrollTick(dt); },
+        step: (dt) => { sceneTime.current.now += dt; driveLanterns(dt); },
         lights: () => metaRef.current.map((m) => {
             const position = lanternXY(m), depth = Math.max(0, m.d);
             const scale = Math.min(1, Math.pow(depth, 1.15) * 1.25);
@@ -373,14 +309,12 @@ export default function RiverBoard() {
         }),
     });
 
-    /* 开关气泡（pointerdown 直达触屏，click 仅兜底鼠标端） */
     const lastTouchToggle = useRef(0);
     const toggleMsg = (id: number, open?: boolean) => {
         const handle = document.querySelector(`[data-lid="${id}"]`) as HTMLElement | null;
         if (!handle) return;
         const willOpen = open ?? !handle.classList.contains("rz-open");
         handle.classList.toggle("rz-open", willOpen);
-        if (willOpen) restartScroll(handle);
         const openOthers = () => {
             document.querySelectorAll<HTMLElement>(".rz-open").forEach((el) => {
                 if (el !== handle) el.classList.remove("rz-open");
@@ -391,25 +325,23 @@ export default function RiverBoard() {
         if (willOpen) document.addEventListener("click", openOthers);
     };
 
-    /* 点按河灯：气泡常显 + 正中弹窗细读 */
     const lastWishTouch = useRef(0);
     const openWish = (ln: Wish, fromTouch = false) => {
         toggleMsg(ln.id, true);
         if (fromTouch) lastWishTouch.current = Date.now();
         setModal(ln);
-        setReclaimArm(false); // 换一盏灯，收回确认态复位
+        setReclaimArm(false);
         setReclaimErr("");
     };
     const closeModal = () => {
-        // 弹窗关闭后，悬浮于河灯上的文本气泡一并收起
         document.querySelectorAll<HTMLElement>(".rz-open").forEach((el) => {
             el.classList.remove("rz-open");
         });
+        hoveredIdRef.current = null;
         setModal(null);
         setReclaimArm(false);
         setReclaimBusy(false);
         setReclaimErr("");
-        // 从灯影集进入的详情弹窗：关闭后重新展开灯影集，并还原到原浏览位置
         if (albumResumeRef.current !== null) {
             const pos = albumResumeRef.current;
             albumResumeRef.current = null;
@@ -424,15 +356,53 @@ export default function RiverBoard() {
         closeModal();
     };
 
-    /* 此心为灯：把留言放下河——新灯在近景出现，随后随流漂远 */
+    /* Prev/Next navigation inside WishDetailModal */
+    const browsePool = useMemo(() => {
+        const pool = allTalksRef.current.length > 0 ? allTalksRef.current : lanterns;
+        return pool;
+    }, [lanterns]);
+
+    const stepDetail = useCallback((delta: -1 | 1) => {
+        setModal((cur) => {
+            if (!cur || browsePool.length <= 1) return cur;
+            const idx = browsePool.findIndex((item) =>
+                (cur.talkKey && (item.talkKey === cur.talkKey || item.id === cur.talkKey)) || item.msg === cur.msg
+            );
+            const nextIdx = idx < 0 ? 0 : (idx + delta + browsePool.length) % browsePool.length;
+            const next = browsePool[nextIdx];
+            setReclaimArm(false);
+            setReclaimErr("");
+            return {
+                id: next.id,
+                v: next.v >= 0 ? next.v : 0,
+                msg: next.msg,
+                cat: next.cat || catOf(next.msg),
+                author: next.author,
+                time: next.time,
+                talkKey: next.talkKey ?? next.id,
+                mine: next.mine,
+                approved: next.approved,
+                reason: next.reason ?? null,
+            };
+        });
+    }, [browsePool]);
+
+    useEffect(() => {
+        if (!modal || wishOpen || albumOpen || noticeOpen || browsePool.length <= 1) return;
+        const onArrow = (e: KeyboardEvent) => {
+            if (e.key === "ArrowLeft") { e.preventDefault(); stepDetail(-1); }
+            else if (e.key === "ArrowRight") { e.preventDefault(); stepDetail(1); }
+        };
+        window.addEventListener("keydown", onArrow);
+        return () => window.removeEventListener("keydown", onArrow);
+    }, [modal, wishOpen, albumOpen, noticeOpen, browsePool.length, stepDetail]);
+
     const dropLantern = async () => {
         const msg = wishText.trim();
         if (!msg || wishBusy) return;
         setWishBusy(true);
         setWishError("");
         try {
-            // 留名规则：留空→纯匿名（无名）；与真实账号昵称一致→正常留名；
-            // 其他自定义留名→视为"匿名·自定义留名"，归入匿名类（作者维度）
             const rawAuthor = wishAuthor.trim().slice(0, 20);
             const author =
                 rawAuthor === "" ? "" : rawAuthor === profileNickRef.current ? rawAuthor : `匿名·${rawAuthor}`;
@@ -453,35 +423,28 @@ export default function RiverBoard() {
                 id,
                 v: wishV,
                 u: 0.32 + Math.random() * 0.36,
-                d: 0.8, // 近景放下，开场即见
+                d: 0.8,
                 w: 0.03 + Math.random() * 0.04,
                 sway: Math.random() * Math.PI * 2,
-
                 oX: 0,
                 oY: 0,
-
             });
             metaRef.current = metas;
-            // 待审（approved=0）：河面按"未点亮"渲染（rz-unlit）；通过态不带
-            // approved → 默认亮灯（undefined 与 1 均视为已点亮）
             const wish: Wish = { id, v: wishV, msg, cat: wishCat, author, time: shortTime(new Date()), approved: pending ? 0 : undefined };
-            // 快照刚放的灯："再看一眼"时按同一盏灯重新点放（留名/灯型/内容一致）
             lastDroppedWish.current = wish;
             setLanterns((prev) => [...prev, wish]);
-            // 作废灯影集缓存 + 「我的河灯」懒加载标记：下次打开灯影集重拉一次即可看到
-            // 刚放的灯（后端 POST 只回 "Created"/"Pending"，不返回新 talkKey，
-            // 所以本地补不出池子条目——交给那一次重拉）
+            if (!pending) setTotalPublicCount((n) => n + 1);
             boardCacheRef.current = null;
             albumMineLoadedRef.current = false;
             setWishDone(true);
         } catch (err) {
             setWishError(err instanceof Error ? err.message : "放灯暂时未能完成，请重试");
-            // 登录失效时提示重新登录
             if (String(err).includes("登录")) setNoticeOpen(true);
         } finally {
             setWishBusy(false);
         }
     };
+
     const closeWishFlow = () => {
         if (wishBusy && !wishDone) return;
         setWishError("");
@@ -489,19 +452,17 @@ export default function RiverBoard() {
         setWishDone(false);
         setWishPending(false);
         setWishBusy(false);
-        setWishStep(0);
         setWishText("");
         setWishAuthor("");
     };
 
-    /* 此心为灯：未登录先提示登录；已登录进入留言流程并预填账号昵称 */
     const openWishFlow = async () => {
         if (!localStorage.getItem("tokenKey")) {
             setNoticeOpen(true);
             return;
         }
         setWishText("");
-        setWishStep(0);
+        setWishError("");
         setWishDone(false);
         setWishPending(false);
         setWishOpen(true);
@@ -517,7 +478,7 @@ export default function RiverBoard() {
                     setWishAuthor(j.data.nickname);
                 }
             } catch {
-                /* 拉取失败则留空，可手填或匿名 */
+                /* keep blank if profile fetch fails */
             }
         }
     };
@@ -547,7 +508,6 @@ export default function RiverBoard() {
             setAlbumMine(mine);
             return mine;
         } catch {
-            /* 拉取失败则保持旧数据（公开列表仍可用） */
             return null;
         }
     };
@@ -568,24 +528,21 @@ export default function RiverBoard() {
                     id: pub.id,
                     v: pub.v,
                     cat: pub.cat,
-                    // author/time 在 Wish 上是可选（老灯没有），AlbumItem 上必填 ⇒ 兜空串
                     author: pub.author ?? "",
                     msg: pub.msg,
                     time: pub.time ?? "",
                     mine: false,
-                    approved: 1, // 公开池里的灯必然是放行态
+                    approved: 1,
                     reason: null,
                 };
             }
         }
-        if (!hit) return; // 定不到：安静兜底
+        if (!hit) return;
         locatedRef.current = true;
-        // 这盏灯此刻正漂在河面上就连气泡一起展开：按留言原文找灯位（灯位与留言的绑定
-        // 会随批次轮播变化，只有 DOM 上的当前渲染是可信的）
         const node = Array.from(document.querySelectorAll<HTMLElement>("[data-lid]")).find(
             (el) => (el.querySelector(".rz-msg")?.textContent || "").trim() === hit!.msg
         );
-        const lanternId = node ? Number(node.dataset.lid) : -1; // -1 找不到节点时弹窗照开、只没气泡
+        const lanternId = node ? Number(node.dataset.lid) : -1;
         openWish({
             id: lanternId,
             v: hit.v,
@@ -598,23 +555,19 @@ export default function RiverBoard() {
             approved: hit.approved,
             reason: hit.reason ?? null,
         });
-        // openWish/fetchMyAlbum 只读写 ref 与 setState（见 lanternNodes 那段"安全前提"），
-        // **不能**把它们写进依赖：它们每次渲染都换身份，而下面那个 effect 以本回调为依赖
-        // ⇒ 会变成每渲染一次就重跑一遍定位（定不到时每次都多发一次 /board/mine 请求）
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [lid]);
 
     useEffect(() => {
         locateFromLidRef.current = () => void locateFromLid();
     });
-    // 挂载即试一次（我的河灯那支不依赖公开池）；公开池加载完会再试一次（见上方 fetch 的 then）
     useEffect(() => {
         void locateFromLid();
     }, [locateFromLid]);
 
     const BOARD_CACHE_TTL = 20000;
-    const albumSeqRef = useRef(0);           // 竞态守卫：只认最后一次请求的响应
-    const albumMineLoadedRef = useRef(false); // 「我的河灯」按需拉取的一次性标记
+    const albumSeqRef = useRef(0);
+    const albumMineLoadedRef = useRef(false);
     const boardCacheRef = useRef<{ at: number; items: AlbumItem[] } | null>(null);
 
     const reclaimLantern = async () => {
@@ -641,8 +594,8 @@ export default function RiverBoard() {
             setAlbumMine((prev) => prev.filter((x) => x.id !== tk));
             if (allTalksRef.current.length) {
                 allTalksRef.current = allTalksRef.current.filter((t) => t.talkKey !== tk && t.id !== tk);
+                setTotalPublicCount(allTalksRef.current.length);
             }
-            // 河面这盏灯（灯影集点起的实例）一并撤走
             setLanterns((prev) => prev.filter((p) => p.id !== gid));
             closeModal();
         } catch (err) {
@@ -654,7 +607,6 @@ export default function RiverBoard() {
 
     const openAlbum = async () => {
         setAlbumOpen(true);
-        setAlbumSearch(false);
         setAlbumQuery("");
         if (albumTabs === "mine") {
             albumMineLoadedRef.current = true;
@@ -663,11 +615,10 @@ export default function RiverBoard() {
         const cached = boardCacheRef.current;
         if (cached && Date.now() - cached.at < BOARD_CACHE_TTL) {
             setAlbumItems(cached.items);
-            return; // 复用缓存：不动轮播池指针（重置指针会让轮播从头开始）
+            return;
         }
         const seq = ++albumSeqRef.current;
         try {
-            // 带上 token：后端据此标记每条留言是否当前用户所放（"我的河灯"）
             const token = localStorage.getItem("tokenKey");
             const res = await fetch(`${runtimeBaseURL}/api/public/board`, {
                 headers: token ? { Authorization: `Bearer ${token}` } : undefined,
@@ -676,7 +627,7 @@ export default function RiverBoard() {
             const arr = Array.isArray(j?.data)
                 ? (j.data as Array<{ talkKey?: unknown; v?: unknown; cat?: unknown; author?: unknown; content?: unknown; createTime?: unknown; mine?: unknown; approved?: unknown }>)
                 : [];
-            if (seq !== albumSeqRef.current) return; // 过期响应：丢弃（下一次请求才是权威）
+            if (seq !== albumSeqRef.current) return;
             const items: AlbumItem[] = arr.map((x) => ({
                 id: Number(x?.talkKey ?? 0),
                 v: [0, 1, 2].includes(Number(x?.v)) ? Number(x.v) : 0,
@@ -685,10 +636,10 @@ export default function RiverBoard() {
                 msg: String(x?.content ?? ""),
                 time: String(x?.createTime ?? "").slice(0, 16),
                 mine: x?.mine === true,
-                approved: Number(x?.approved ?? 1), // 公开列表全为通过态
+                approved: Number(x?.approved ?? 1),
             }));
             setAlbumItems(items);
-            // 顺带刷新河流批次轮播池（新放灯的留言进入轮播序列，指针回到最新一批）
+            setTotalPublicCount(items.length);
             const talks: Wish[] = arr
                 .map((x) => ({
                     id: Number(x?.talkKey ?? 0),
@@ -697,7 +648,7 @@ export default function RiverBoard() {
                     author: String(x?.author ?? ""),
                     msg: String(x?.content ?? ""),
                     time: String(x?.createTime ?? "").slice(0, 16),
-                    talkKey: Number(x?.talkKey ?? 0), // 收回河灯时按留言 id 从轮播池剔除
+                    talkKey: Number(x?.talkKey ?? 0),
                 }))
                 .filter((t) => t.msg);
             boardCacheRef.current = { at: Date.now(), items };
@@ -706,7 +657,7 @@ export default function RiverBoard() {
                 batchPtr.current = lanternCountRef.current || talks.length;
             }
         } catch {
-            /* 拉取失败则保持空卷 */
+            /* keep existing list */
         }
     };
 
@@ -733,13 +684,11 @@ export default function RiverBoard() {
         if (items.length === 0) return;
         if (allTalksRef.current.length === 0) batchPtr.current = lanternCountRef.current;
         allTalksRef.current = items;
+        setTotalPublicCount(items.length);
         if (batchPtr.current > items.length) batchPtr.current = items.length;
         boardCacheRef.current = null;
         const live = new Set(items.map((t) => t.msg));
         setLanterns((prev) => {
-            // 绝大多数刷新是"一条都没被撤"：先判一次，没有要改的就**把原数组原样还回去**
-            // ——否则每 20 秒白造一个新数组、整组件重渲染一次（河灯的 DOM 虽被 memo 挡住，
-            // 但没理由每分钟三次做无用功）
             if (prev.every((p) => p.id >= USER_LANTERN_BASE || live.has(p.msg))) return prev;
             return prev.map((p, i) => {
                 if (p.id >= USER_LANTERN_BASE || live.has(p.msg)) return p;
@@ -753,21 +702,16 @@ export default function RiverBoard() {
                     v: it.v >= 0 ? it.v : p.v,
                     author: it.author,
                     time: it.time,
+                    talkKey: it.talkKey,
                 };
             });
         });
     };
 
-    /* 河面跟着服务端走（20 秒兜"别的地方改的"，看板娘收尾事件兜"我刚让它办的"）。
-       `skip` 判据是**主人手上有没有没落地的东西**：
-         · `wishOpen` —— 放灯流程开着（正在书写/正在放下），这时河面不该在它背后换；
-         · `reclaimBusy`/`reclaimArm` —— 收回河灯的两步确认进行中，本地已经按结果改过列表，
-           这时重拉会拿一份"还没删掉"的服务端数据把它盖回去。 */
     useLiveRefresh(syncPublicBoard, {
         skip: () => wishOpen || reclaimArm || reclaimBusy,
     });
 
-    /* 灯影集：选中一条留言 → 河灯排到近景列队起始位置 + 亮起气泡 + 打开弹窗详情 */
     const lightFromAlbum = (it: AlbumItem) => {
         const metas = metaRef.current;
         const id = USER_LANTERN_BASE + wishSeq.current++;
@@ -775,13 +719,11 @@ export default function RiverBoard() {
             id,
             v: it.v,
             u: 0.3 + Math.random() * 0.4,
-            d: 0.88, // 列队起始位置：眼前近景
+            d: 0.88,
             w: 0.03 + Math.random() * 0.04,
             sway: Math.random() * Math.PI * 2,
-
             oX: 0,
             oY: 0,
-
         });
         metaRef.current = metas;
         const wish: Wish = {
@@ -797,47 +739,43 @@ export default function RiverBoard() {
             reason: it.reason ?? null,
         };
         setLanterns((prev) => [...prev, wish]);
-        // 详情弹窗打开期间隐藏灯影集（避免两个浮层重叠），关闭后恢复到原浏览位置
-        // （记录列表 scrollTop，closeModal 时重新展开并还原；页签/筛选/检索状态
-        // 是独立 state 不受 albumOpen 影响，天然保留）
         albumResumeRef.current = albumListRef.current?.scrollTop ?? 0;
         setAlbumOpen(false);
-        requestAnimationFrame(() => openWish(wish)); // 气泡 + 弹窗详情
+        requestAnimationFrame(() => openWish(wish));
     };
 
-    /* QA 钩子：暴露批次推进，供自动化验证轮播（生产环境无害）。
-       advanceMsg 已 useCallback 稳定身份 → 这个 effect 只在挂载时跑一次。
-       依赖数组不能省，否则每次 render 都新建一个对象写 window。 */
     useEffect(() => {
         (window as unknown as { __qaBoard?: { advanceMsg: (id: number) => void } }).__qaBoard = { advanceMsg };
     }, [advanceMsg]);
 
     const albumSorted = useMemo(() => {
         if (!albumOpen) return [] as typeof albumItems;
-        const q = albumQuery.trim();
+        const q = albumQuery.trim().toLowerCase();
         const albumBase = albumTabs === "mine" ? albumMine : albumItems;
         return [...albumBase]
-            .filter((it) => albumTabs !== "mine" || it.mine) // mine 页签数据源已全为本人，此过滤保底
+            .filter((it) => albumTabs !== "mine" || it.mine)
             .filter((it) => albumCatFilter.length === 0 || albumCatFilter.includes(it.cat))
-            .filter((it) => q === "" || it.msg.includes(q) || it.author.includes(q) || it.cat === q)
+            .filter(
+                (it) =>
+                    q === "" ||
+                    it.msg.toLowerCase().includes(q) ||
+                    it.author.toLowerCase().includes(q) ||
+                    it.cat === q
+            )
             .sort((a, b) => {
-                if (albumTabs === "cat") return a.cat.localeCompare(b.cat, "zh") || b.id - a.id;
-                // 我的河灯：仅按时间（新近在前）
                 if (albumTabs === "mine") return a.time < b.time ? 1 : a.time > b.time ? -1 : b.id - a.id;
                 const cmp = a.time < b.time ? -1 : a.time > b.time ? 1 : 0;
                 return albumTimeAsc ? cmp || a.id - b.id : -cmp || b.id - a.id;
             });
     }, [albumOpen, albumItems, albumMine, albumTabs, albumCatFilter, albumQuery, albumTimeAsc]);
 
-    useDialogFocus(wishOpen ? `wish-${wishStep}` : noticeOpen ? 'notice' : albumOpen ? 'album' : modal ? 'detail' : '', () => {
+    useDialogFocus(wishOpen ? (wishDone ? 'wish-done' : 'wish') : noticeOpen ? 'notice' : albumOpen ? 'album' : modal ? 'detail' : '', () => {
         if (wishOpen) { if (!wishBusy) closeWishFlow(); }
         else if (noticeOpen) setNoticeOpen(false);
         else if (albumOpen) setAlbumOpen(false);
         else closeModal();
     });
 
-    /* 缓存河灯元素，避免输入和弹窗更新重绘整组灯；位置和透明度由 rAF 更新。
-       handler 仅访问 ref 和 setState；若开始读取 state，须加入依赖。 */
     const lanternNodes = useMemo(
         () =>
             lanterns.map((ln) => (
@@ -855,19 +793,19 @@ export default function RiverBoard() {
                     tabIndex={0}
                     aria-label={tr("阅读{0}的河灯：{1}", {"0": ln.author || "无名", "1": ln.msg.slice(0, 20)})}
                     onMouseEnter={() => {
+                        hoveredIdRef.current = ln.id;
                         nodesRef.current.get(ln.id)?.classList.add("rz-open");
-                        const h = nodesRef.current.get(ln.id);
-                        if (h) restartScroll(h);
                     }}
                     onMouseLeave={() => {
+                        if (hoveredIdRef.current === ln.id) hoveredIdRef.current = null;
                         if (!modal) nodesRef.current.get(ln.id)?.classList.remove("rz-open");
                     }}
                     onFocus={() => {
+                        hoveredIdRef.current = ln.id;
                         nodesRef.current.get(ln.id)?.classList.add("rz-open");
-                        const h = nodesRef.current.get(ln.id);
-                        if (h) restartScroll(h);
                     }}
                     onBlur={() => {
+                        if (hoveredIdRef.current === ln.id) hoveredIdRef.current = null;
                         if (!modal) nodesRef.current.get(ln.id)?.classList.remove("rz-open");
                     }}
                     onPointerDown={(e) => {
@@ -884,24 +822,18 @@ export default function RiverBoard() {
                         openWish(ln);
                     }}
                 >
-
                     <div
                         className={"rz-sprite" + (ln.v >= 1 ? " rz-oct" : "")}
                         style={ln.v >= 1 ? { width: 130, height: 130, margin: "-65px 0 0 -65px" } : undefined}
                     >
                         <LanternArt variant={ln.v} seed={ln.id} />
-
                     </div>
                     <div className="rz-bubble">
-                        <div className="rz-scroll">
-                            <div className="rz-msg">{ln.msg}</div>
-                            {(ln.author || ln.time) && (
-                                <div className="rz-who">
-                                    {ln.author || tr("无名")} · {ln.time || ""}
-                                </div>
-                            )}
+                        <div className="rz-bubble-top">
+                            <span className="rz-seal">{ln.cat}</span>
+                            <span className="rz-who">{ln.author || tr("无名")}{ln.time ? ` · ${ln.time}` : ""}</span>
                         </div>
-                        <span className="rz-seal">{ln.cat}</span>
+                        <div className="rz-msg">{ln.msg}</div>
                     </div>
                 </div>
             )),
@@ -910,234 +842,293 @@ export default function RiverBoard() {
 
     return (
         <>
-            <SeoHelmet title={tr("留言板")} description={tr("放一盏河灯，留下你的足迹、问候与想说的话。")} url="/guestbook" /><div className="rz-language-control"><LanguageSwitcher /></div>
+            <SeoHelmet title={tr("留言板")} description={tr("放一盏河灯，留下你的足迹、问候与想说的话。")} url="/guestbook" />
             <div className="rz-root rz-cinematic" data-scene-paused={!!modal || wishOpen || albumOpen || noticeOpen}>
-            <img className="rz-landscape" src={riverImage} alt="" aria-hidden loading="eager" decoding="async" />
-            <div className="rz-fog rz-fog-far" aria-hidden /><div className="rz-fog rz-fog-near" aria-hidden />
-            <div className="rz-scene-shade" aria-hidden />
-            <canvas ref={canvasRef} className="rz-canvas" aria-hidden />
-            <div ref={layerRef} className="rz-lanterns" role="group" aria-label={tr("河面上的留言，选择一盏灯阅读")}>
-                {lanternNodes}
-            </div>
-            <div className="rz-ui">
-                <div className="rz-masthead"><span className="rz-brand-seal">{tr("灯")}</span><span>{tr("河灯寄语")}<small>{tr("一水明灯 · 千里同心")}</small></span></div>
-                <button className="rz-home-btn" type="button" onClick={() => navigate("/")}>{tr("返回博客")}</button>
-                <header className="rz-title"><span className="rz-chapter">{tr("夜渡 · 一方留白")}</span><h1>{tr("此心为灯")}<span>{tr("照见远方")}</span></h1><p>{tr("把未说的话，托付给一盏灯。")}<br />{tr("山河会记得，星月会听见。")}</p><span className="rz-title-rule" /></header>
-                <div className="rz-bottom-bar">
-                    <div className="rz-invitation"><span className="rz-live-dot" />{tr("一盏灯，一段人间")}<small role="status">{boardStatus === "loading" ? tr("正在打捞留言 · 示意河灯") : boardStatus === "error" ? <>{tr("留言加载失败 · 当前为示意河灯")} <button type="button" onClick={() => setBoardReload(n => n + 1)}>{tr("重试")}</button></> : lanterns.length ? tr("轻触河灯，读一段心事") : tr("河上尚无人留灯，愿你是第一位")}</small></div>
-                    <div className="rz-actions"><button className="rz-album-btn" type="button" onClick={openAlbum}>{tr("灯影集")}</button><button className="rz-wish-btn" type="button" onClick={openWishFlow}>{tr("点一盏河灯")}</button></div>
+                <img className="rz-landscape" src={riverImage} alt="" aria-hidden loading="eager" decoding="async" />
+                <div className="rz-fog rz-fog-far" aria-hidden />
+                <div className="rz-fog rz-fog-near" aria-hidden />
+                <div className="rz-scene-shade" aria-hidden />
+                <canvas ref={canvasRef} className="rz-canvas" aria-hidden />
+                <div ref={layerRef} className="rz-lanterns" role="group" aria-label={tr("河面上的留言，选择一盏灯阅读")}>
+                    {lanternNodes}
                 </div>
-            </div>
-            {wishOpen && (
-                <div className="rz-modal rz-wish-modal" onClick={closeWishFlow} role="dialog" aria-modal="true" aria-label={tr("点一盏河灯")}>
-                    <div
-                        className="rz-modal-box rz-wish-box"
-                        onClick={(e) => e.stopPropagation()}
-                    >
-                        <button type="button" className="rz-fold" aria-label={tr("关闭放灯窗口")} disabled={wishBusy} onClick={closeWishFlow}>{tr("暂搁")}</button>
-                        {!wishDone && <p className="rz-journey" aria-label={tr("放灯进度：第{0}步，共三步", {"0": wishStep + 1})}>{[tr("一 · 择灯"), tr("二 · 钤印"), tr("三 · 寄语")].map((text, step) => <span key={text} aria-current={wishStep === step ? "step" : undefined}>{text}</span>)}</p>}
-                        {wishStep === 0 && (
-                            <div className="rz-wish-step">
-                                <h3 className="rz-wish-title">{tr("点一盏河灯")}</h3>
-                                <p className="rz-wish-sub">{tr("先挑一盏喜欢的灯")}</p>
-                                <div className="rz-lamp-grid">
-                                    {[0, 1, 2].map((lv) => (
-                                        <button
-                                            key={lv}
-                                            type="button"
-                                            className={"rz-lamp-card" + (wishV === lv ? " sel" : "")}
-                                            aria-pressed={wishV === lv}
-                                            onClick={() => setWishV(lv)}
-                                        >
-                                            <LanternArt variant={lv} />
-                                            <span>{tr(LAMP_NAMES[lv])}</span>
-                                        </button>
-                                    ))}
-                                </div>
-                                <div className="rz-wish-foot">
-                                    <button type="button" className="rz-wish-ghost" onClick={closeWishFlow}>
-                                        {tr("再想想")}</button>
-                                    <button type="button" className="rz-wish-primary" onClick={() => setWishStep(1)}>
-                                        {tr("下一程")}</button>
-                                </div>
-                            </div>
-                        )}
-                        {wishStep === 1 && (
-                            <div className="rz-wish-step">
-                                <h3 className="rz-wish-title">{tr("选一枚印章")}</h3>
-                                <p className="rz-wish-sub">{tr("为这盏灯盖一枚心印")}</p>
-                                <div className="rz-cat-grid">
-                                    {CATS.map((c) => (
-                                        <button
-                                            key={c}
-                                            type="button"
-                                            className={"rz-cat-card" + (wishCat === c ? " sel" : "")}
-                                            aria-pressed={wishCat === c}
-                                            onClick={() => setWishCat(c)}
-                                        >
-                                            <span className="rz-seal rz-cat-seal">{c}</span>
-                                            <span className="rz-cat-name">
-                                                <b>
-                                                    {c} · {tr(CAT_INFO[c].name)}
-                                                </b>
-                                                <i>{tr(CAT_INFO[c].desc).replace("，", "，\n")}</i>
-                                            </span>
-                                        </button>
-                                    ))}
-                                </div>
-                                <div className="rz-wish-foot">
-                                    <button type="button" className="rz-wish-ghost" onClick={() => setWishStep(0)}>
-                                        {tr("上一步")}</button>
-                                    <button type="button" className="rz-wish-primary" onClick={() => setWishStep(2)}>
-                                        {tr("下一程")}</button>
-                                </div>
-                            </div>
-                        )}
-                        {wishStep === 2 && !wishDone && (
-                            <div className="rz-wish-step">
-                                <h3 className="rz-wish-title">{tr("以言载灯")}</h3>
-                                <p className="rz-wish-sub">{tr("点亮的是灯，留下的是心")}</p>
-                                <textarea
-                                    className="rz-wish-input"
-                                    aria-label={tr("想寄出的心愿")}
-                                    value={wishText}
-                                    onChange={(e) => setWishText(e.target.value.slice(0, 200))}
-                                    placeholder={tr("此刻想说的话…")}
-                                    rows={4}
-                                    maxLength={200}
-                                />
-                                <div className="rz-wish-count">{wishText.length}/200</div>
-                                {wishError && <p className="rz-wish-error" role="alert">{wishError}</p>}
-                                <div className="rz-wish-author-row">
-                                    <input
-                                        className="rz-wish-author"
-                                        aria-label={tr("留名")}
-                                        value={wishAuthor}
-                                        onChange={(e) => setWishAuthor(e.target.value.slice(0, 20))}
-                                        placeholder={tr("留名（默认当前账号昵称）")}
-                                        maxLength={20}
-                                    />
-                                    <button
-                                        type="button"
-                                        className={"rz-wish-anon" + (wishAuthor.trim() === "" ? " on" : "")}
-                                        onClick={() => setWishAuthor("")}
-                                        title={tr("匿名放灯：清空留名，归入无名")}
-                                    >
-                                        {tr("匿名")}</button>
-                                </div>
-                                <div className="rz-wish-foot">
-                                    <button type="button" className="rz-wish-ghost" disabled={wishBusy} onClick={() => setWishStep(1)}>
-                                        {tr("上一步")}</button>
-                                    <button
-                                        type="button"
-                                        className="rz-wish-primary"
-                                        disabled={!wishText.trim() || wishBusy}
-                                        onClick={dropLantern}
-                                    >
-                                        {wishBusy ? tr("放下中…") : tr("放下河灯")}
-                                    </button>
-                                </div>
-                            </div>
-                        )}
-                        {wishDone && (
-                            <div className="rz-wish-step rz-wish-done">
-                                <div className="rz-wish-done-glow" />
-                                <h3 className="rz-wish-title">{tr("灯已入河")}</h3>
-                                {wishPending ? (
-                                    <p className="rz-wish-sub">
-                                        {tr("灯入待审，通过后即在河面公开点亮。 可到灯影集「我的河灯」查看状态或收回")}</p>
+
+                <div className="rz-ui">
+                    <header className="rz-topbar">
+                        <div className="rz-brand">
+                            <span className="rz-live-dot" aria-hidden="true" />
+                            <h1>{tr("河灯留言板")}</h1>
+                            {boardStatus === "ready" && totalPublicCount > 0 && (
+                                <span className="rz-count-pill">{totalPublicCount}</span>
+                            )}
+                        </div>
+                        <div className="rz-top-actions">
+                            <button
+                                type="button"
+                                className={"rz-pill-btn rz-drift-btn" + (riverHeld ? " is-active" : "")}
+                                aria-pressed={riverHeld}
+                                title={riverHeld ? tr("继续漂流") : tr("暂停漂流以便阅读")}
+                                onClick={() => setRiverHeld((v) => !v)}
+                            >
+                                {riverHeld ? (
+                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
                                 ) : (
-                                    <p className="rz-wish-sub">{tr(CAT_INFO[wishCat].desc)}</p>
+                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
                                 )}
-                                <div className="rz-wish-foot">
-                                    <button
-                                        type="button"
-                                        className="rz-wish-primary"
-                                        onClick={() => {
-                                            const w = lastDroppedWish.current;
-                                            closeWishFlow();
-                                            if (!w) return;
-                                            // 与灯影集选中同款：灯排到近景列队起始 + 亮起气泡 + 打开弹窗详情
-                                            const metas = metaRef.current;
-                                            const id = USER_LANTERN_BASE + wishSeq.current++;
-                                            metas.push({
-                                                id,
-                                                v: w.v,
-                                                u: 0.3 + Math.random() * 0.4,
-                                                d: 0.88, // 列队起始位置：眼前近景
-                                                w: 0.03 + Math.random() * 0.04,
-                                                sway: Math.random() * Math.PI * 2,
+                                <span>{riverHeld ? tr("继续") : tr("静泊")}</span>
+                            </button>
+                            <div className="rz-language-control"><LanguageSwitcher /></div>
+                            <button className="rz-pill-btn rz-home-btn" type="button" onClick={() => navigate("/")}>
+                                {tr("返回博客")}
+                            </button>
+                        </div>
+                    </header>
 
-                                                oX: 0,
-                                                oY: 0,
-
-                                            });
-                                            metaRef.current = metas;
-                                            const again: Wish = { ...w, id };
-                                            setLanterns((prev) => [...prev, again]);
-                                            requestAnimationFrame(() => openWish(again)); // 气泡 + 弹窗详情
-                                        }}
-                                    >
-                                        {tr("再看一眼")}</button>
-                                </div>
+                    <div className="rz-bottom-bar">
+                        <div className="rz-dock">
+                            <div className="rz-status" role="status">
+                                {boardStatus === "loading" ? (
+                                    tr("正在加载河灯…")
+                                ) : boardStatus === "error" ? (
+                                    <>
+                                        {tr("留言加载失败 · 当前为示意河灯")}{" "}
+                                        <button type="button" onClick={() => setBoardReload((n) => n + 1)}>{tr("重试")}</button>
+                                    </>
+                                ) : lanterns.length ? (
+                                    tr("悬停定灯 · 点击河灯阅读")
+                                ) : (
+                                    tr("河上尚无人留灯，愿你是第一位")
+                                )}
                             </div>
-                        )}
+                            <div className="rz-actions">
+                                <button className="rz-album-btn" type="button" onClick={openAlbum}>
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                        <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+                                    </svg>
+                                    <span>{tr("灯影集")}</span>
+                                </button>
+                                <button className="rz-wish-btn" type="button" onClick={openWishFlow}>
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                        <path d="M12 20h9" />
+                                        <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                                    </svg>
+                                    <span>{tr("点一盏河灯")}</span>
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </div>
-            )}
-            <LoginNoticeModal
-                open={noticeOpen}
-                onClose={() => setNoticeOpen(false)}
-                onLogin={() => navigate("/login")}
-            />
-            <AlbumModal
-                open={albumOpen}
-                onClose={() => setAlbumOpen(false)}
-                albumSearch={albumSearch}
-                onToggleSearch={() => setAlbumSearch((s) => !s)}
-                albumQuery={albumQuery}
-                onQueryChange={setAlbumQuery}
-                albumTabs={albumTabs}
-                albumTimeAsc={albumTimeAsc}
-                onSelectTimeTab={() => {
-                    if (albumTabs === "time") setAlbumTimeAsc((a) => !a);
-                    else {
-                        setAlbumTabs("time");
-                        setAlbumTimeAsc(false);
+
+                {wishOpen && (
+                    <div className="rz-modal rz-wish-modal" onClick={closeWishFlow} role="dialog" aria-modal="true" aria-label={tr("点一盏河灯")}>
+                        <div className="rz-modal-box rz-wish-box" onClick={(e) => e.stopPropagation()}>
+                            <div className="rz-wish-head">
+                                <h3 className="rz-wish-title">{wishDone ? tr("灯已入河") : tr("点一盏河灯")}</h3>
+                                <button type="button" className="rz-close-icon" aria-label={tr("关闭放灯窗口")} disabled={wishBusy} onClick={closeWishFlow}>
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                                        <path d="M18 6 6 18M6 6l12 12" />
+                                    </svg>
+                                </button>
+                            </div>
+
+                            {!wishDone ? (
+                                <div className="rz-wish-form">
+                                    <div className="rz-wish-field">
+                                        <textarea
+                                            className="rz-wish-input"
+                                            aria-label={tr("想寄出的心愿")}
+                                            value={wishText}
+                                            onChange={(e) => setWishText(e.target.value.slice(0, 200))}
+                                            onKeyDown={(e) => {
+                                                if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && wishText.trim() && !wishBusy) {
+                                                    e.preventDefault();
+                                                    void dropLantern();
+                                                }
+                                            }}
+                                            placeholder={tr("写下你想说的话… (Ctrl + Enter 发送)")}
+                                            rows={4}
+                                            maxLength={200}
+                                            autoFocus
+                                        />
+                                        <div className="rz-wish-meta-row">
+                                            <span className="rz-wish-tip">{tr(CAT_INFO[wishCat]?.desc || "")}</span>
+                                            <span className="rz-wish-count">{wishText.length}/200</span>
+                                        </div>
+                                    </div>
+
+                                    {wishError && <p className="rz-wish-error" role="alert">{wishError}</p>}
+
+                                    <div className="rz-wish-section">
+                                        <span className="rz-wish-label">{tr("选灯型")}</span>
+                                        <div className="rz-lamp-grid" role="group" aria-label={tr("选择河灯样式")}>
+                                            {[0, 1, 2].map((lv) => (
+                                                <button
+                                                    key={lv}
+                                                    type="button"
+                                                    className={"rz-lamp-card" + (wishV === lv ? " sel" : "")}
+                                                    aria-pressed={wishV === lv}
+                                                    onClick={() => setWishV(lv)}
+                                                >
+                                                    <LanternArt variant={lv} />
+                                                    <span>{tr(LAMP_NAMES[lv])}</span>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    <div className="rz-wish-section">
+                                        <span className="rz-wish-label">{tr("选印章")}</span>
+                                        <div className="rz-cat-grid" role="group" aria-label={tr("选择印章")}>
+                                            {CATS.map((c) => (
+                                                <button
+                                                    key={c}
+                                                    type="button"
+                                                    className={"rz-cat-card" + (wishCat === c ? " sel" : "")}
+                                                    aria-pressed={wishCat === c}
+                                                    onClick={() => setWishCat(c)}
+                                                >
+                                                    <span className="rz-seal rz-cat-seal">{c}</span>
+                                                    <span className="rz-cat-label">{tr(CAT_INFO[c].name)}</span>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    <div className="rz-wish-author-row">
+                                        <input
+                                            className="rz-wish-author"
+                                            aria-label={tr("留名")}
+                                            value={wishAuthor}
+                                            onChange={(e) => setWishAuthor(e.target.value.slice(0, 20))}
+                                            placeholder={tr("留名（留空即匿名）")}
+                                            maxLength={20}
+                                        />
+                                        <button
+                                            type="button"
+                                            className={"rz-wish-anon" + (wishAuthor.trim() === "" ? " on" : "")}
+                                            onClick={() => setWishAuthor("")}
+                                            title={tr("匿名放灯：清空留名，归入无名")}
+                                        >
+                                            {tr("匿名")}
+                                        </button>
+                                    </div>
+
+                                    <div className="rz-wish-foot">
+                                        <button type="button" className="rz-btn-ghost" disabled={wishBusy} onClick={closeWishFlow}>
+                                            {tr("取消")}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="rz-btn-primary"
+                                            disabled={!wishText.trim() || wishBusy}
+                                            onClick={dropLantern}
+                                        >
+                                            {wishBusy ? tr("放下中…") : tr("放下河灯")}
+                                        </button>
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="rz-wish-done">
+                                    <div className="rz-wish-done-lamp">
+                                        <LanternArt variant={wishV} seed={99} />
+                                    </div>
+                                    {wishPending ? (
+                                        <p className="rz-wish-sub">
+                                            {tr("留言已提交审核，通过后将在河面公开点亮。可在灯影集「我的河灯」查看状态或收回。")}
+                                        </p>
+                                    ) : (
+                                        <p className="rz-wish-sub">{tr("你的河灯已经顺流漂向河心了。")}</p>
+                                    )}
+                                    <div className="rz-wish-foot">
+                                        <button type="button" className="rz-btn-ghost" onClick={closeWishFlow}>
+                                            {tr("完成")}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="rz-btn-primary"
+                                            onClick={() => {
+                                                const w = lastDroppedWish.current;
+                                                closeWishFlow();
+                                                if (!w) return;
+                                                const metas = metaRef.current;
+                                                const id = USER_LANTERN_BASE + wishSeq.current++;
+                                                metas.push({
+                                                    id,
+                                                    v: w.v,
+                                                    u: 0.3 + Math.random() * 0.4,
+                                                    d: 0.88,
+                                                    w: 0.03 + Math.random() * 0.04,
+                                                    sway: Math.random() * Math.PI * 2,
+                                                    oX: 0,
+                                                    oY: 0,
+                                                });
+                                                metaRef.current = metas;
+                                                const again: Wish = { ...w, id };
+                                                setLanterns((prev) => [...prev, again]);
+                                                requestAnimationFrame(() => openWish(again));
+                                            }}
+                                        >
+                                            {tr("再看一眼")}
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                )}
+
+                <LoginNoticeModal
+                    open={noticeOpen}
+                    onClose={() => setNoticeOpen(false)}
+                    onLogin={() => navigate("/login")}
+                />
+                <AlbumModal
+                    open={albumOpen}
+                    onClose={() => setAlbumOpen(false)}
+                    albumQuery={albumQuery}
+                    onQueryChange={setAlbumQuery}
+                    albumTabs={albumTabs}
+                    albumTimeAsc={albumTimeAsc}
+                    onSelectAllTab={() => setAlbumTabs("all")}
+                    onSelectMineTab={() => {
+                        setAlbumTabs("mine");
+                        if (!albumMineLoadedRef.current) {
+                            albumMineLoadedRef.current = true;
+                            fetchMyAlbum();
+                        }
+                    }}
+                    onToggleSort={() => setAlbumTimeAsc((a) => !a)}
+                    albumCatFilter={albumCatFilter}
+                    onToggleCat={(c) =>
+                        setAlbumCatFilter((prev) =>
+                            prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c]
+                        )
                     }
-                }}
-                onSelectMineTab={() => {
-                    setAlbumTabs("mine");
-                    if (!albumMineLoadedRef.current) {
-                        albumMineLoadedRef.current = true;
-                        fetchMyAlbum();
-                    }
-                }}
-                onSelectCatTab={() => setAlbumTabs("cat")}
-                albumCatFilter={albumCatFilter}
-                onToggleCat={(c) =>
-                    setAlbumCatFilter((prev) =>
-                        prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c]
-                    )
-                }
-                albumListRef={albumListRef}
-                albumSorted={albumSorted}
-                onLightFromAlbum={lightFromAlbum}
-            />
-            <div className="rz-veg" />
-            <WishDetailModal
-                modal={modal}
-                reclaimArm={reclaimArm}
-                reclaimBusy={reclaimBusy}
-                reclaimErr={reclaimErr}
-                onDismiss={dismissModal}
-                onClose={closeModal}
-                onReclaim={reclaimLantern}
-            />
-            {!ready && <div className="rz-boot">
-                <div className="rz-boot-glow" />
-                <p>{tr("河灯将明 · 稍候")}</p>
-            </div>}
+                    onClearCats={() => setAlbumCatFilter([])}
+                    albumListRef={albumListRef}
+                    albumSorted={albumSorted}
+                    totalCount={albumTabs === "mine" ? albumMine.length : albumItems.length || totalPublicCount}
+                    onLightFromAlbum={lightFromAlbum}
+                />
+                <div className="rz-veg" />
+                <WishDetailModal
+                    modal={modal}
+                    reclaimArm={reclaimArm}
+                    reclaimBusy={reclaimBusy}
+                    reclaimErr={reclaimErr}
+                    canNavigate={browsePool.length > 1}
+                    onPrev={() => stepDetail(-1)}
+                    onNext={() => stepDetail(1)}
+                    onDismiss={dismissModal}
+                    onClose={closeModal}
+                    onReclaim={reclaimLantern}
+                />
+                {!ready && (
+                    <div className="rz-boot">
+                        <div className="rz-boot-glow" />
+                        <p>{tr("河灯将明 · 稍候")}</p>
+                    </div>
+                )}
             </div>
             <Suspense fallback={null}><Live2dAgent /></Suspense>
         </>
