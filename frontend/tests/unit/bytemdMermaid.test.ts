@@ -5,20 +5,35 @@ import {
   parseSvgIntrinsicSize,
 } from '../../src/utils/bytemdMermaid'
 
-describe('bytemdMermaid VSCode-style viewport planning', () => {
-  it('keeps wide horizontal flowcharts at crisp 100% scale in a comfortable resizable window', () => {
-    const plan = computeMermaidViewportPlan(1826, 100, 760, 900)
+describe('bytemdMermaid adaptive viewport planning', () => {
+  it('auto-fits typical wide sequence diagrams cleanly to container width with hugging height', () => {
+    const plan = computeMermaidViewportPlan(1120, 620, 820, 900)
     expect(plan.wide).toBe(true)
-    expect(plan.initialZoom).toBe(1)
-    expect(plan.defaultHeight).toBeGreaterThanOrEqual(180)
-    expect(plan.defaultHeight).toBeLessThanOrEqual(480)
+    expect(plan.initialZoom).toBeCloseTo(788 / 1120, 1)
+    expect(plan.defaultHeight).toBeGreaterThanOrEqual(420)
+    expect(plan.defaultHeight).toBeLessThanOrEqual(720)
   })
 
-  it('bounds tall vertical diagrams to a readable initial zoom and bounded default window height', () => {
+  it('clamps ultra-wide chains to a legible floor while keeping compact height', () => {
+    const plan = computeMermaidViewportPlan(2200, 110, 760, 900)
+    expect(plan.wide).toBe(true)
+    expect(plan.initialZoom).toBeGreaterThanOrEqual(0.42)
+    expect(plan.defaultHeight).toBeGreaterThanOrEqual(120)
+    expect(plan.defaultHeight).toBeLessThanOrEqual(220)
+  })
+
+  it('bounds tall vertical diagrams gently without exceeding viewport budget', () => {
     const plan = computeMermaidViewportPlan(251, 1603, 760, 900)
     expect(plan.wide).toBe(false)
-    expect(plan.initialZoom).toBeGreaterThanOrEqual(0.72)
-    expect(plan.defaultHeight).toBeLessThanOrEqual(480)
+    expect(plan.initialZoom).toBeGreaterThanOrEqual(0.55)
+    expect(plan.defaultHeight).toBeLessThanOrEqual(720)
+  })
+
+  it('keeps small diagrams at crisp 1:1 scale', () => {
+    const plan = computeMermaidViewportPlan(360, 180, 820, 900)
+    expect(plan.wide).toBe(false)
+    expect(plan.initialZoom).toBe(1)
+    expect(plan.defaultHeight).toBe(212)
   })
 
   it('detects common Mermaid diagram types from source headers', () => {

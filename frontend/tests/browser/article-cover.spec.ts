@@ -35,8 +35,8 @@ const mermaidContent = [
 for (const viewport of [{width: 1440, height: 900}, {width: 375, height: 812}, {width: 812, height: 375}]) {
     test.describe(`Mermaid ${viewport.width}×${viewport.height}`, () => {
         test.use({viewport, hasTouch: viewport.width < 769})
-        test('VSCode 风格交互式 SVG 渲染、窗口调高、缩放与主题切换正常', async ({page, sandboxURL}) => {
-            await article(page, '', {noteContent: mermaidContent})
+        test('自适应 SVG 渲染、悬浮图标缩放/全屏、夜间对比度与沉浸阅读缩放/加宽正常', async ({page, sandboxURL}) => {
+            await article(page, '', {noteContent: '# 测试标题\n\n这是一段用于验证沉浸阅读字号与栏宽变化的正文段落。\n\n' + mermaidContent})
             await page.goto(sandboxURL)
             const diagrams = page.locator('#content .bytemd-mermaid')
             await expect(diagrams.locator('svg')).toHaveCount(4)
@@ -60,57 +60,73 @@ for (const viewport of [{width: 1440, height: 900}, {width: 375, height: 812}, {
                 expect(inline.width).toBeGreaterThan(0)
                 expect(inline.height).toBeGreaterThan(0)
                 expect(inline.outerOverflow).toBeLessThanOrEqual(1)
-                expect(inline.vpHeight).toBeGreaterThanOrEqual(140)
+                expect(inline.vpHeight).toBeGreaterThanOrEqual(120)
                 if (index === 0) {
                     expect(inline.naturalWidth).toBeGreaterThan(viewport.width)
-                    expect(await diagram.getAttribute('data-mermaid-renderer')).toBe('vscode-svg')
-                    expect(await diagram.getAttribute('data-mermaid-zoom')).toBe('100')
-                    // Interactive inline zoom controls work without opening the image lightbox.
+                    expect(await diagram.getAttribute('data-mermaid-renderer')).toBe('adaptive-svg')
+                    const initialZoom = Number(await diagram.getAttribute('data-mermaid-zoom'))
+                    expect(initialZoom).toBeGreaterThanOrEqual(42)
+                    expect(initialZoom).toBeLessThanOrEqual(100)
+                    // Minimalist floating icon pill has 4 icon-only controls without noisy header chrome.
+                    await expect(diagram.locator('.bytemd-mermaid-controls .bytemd-mermaid-icon-btn')).toHaveCount(4)
+                    // Zoom in / zoom out / reset fit controls work cleanly.
                     await diagram.locator('[data-mermaid-action="zoom-in"]').click()
-                    expect(Number(await diagram.getAttribute('data-mermaid-zoom'))).toBeGreaterThan(100)
+                    expect(Number(await diagram.getAttribute('data-mermaid-zoom'))).toBeGreaterThan(initialZoom)
                     await diagram.locator('[data-mermaid-action="fit"]').click()
-                    expect(Number(await diagram.getAttribute('data-mermaid-zoom'))).toBeLessThan(100)
-                    await diagram.locator('[data-mermaid-action="reset"]').click()
-                    expect(await diagram.getAttribute('data-mermaid-zoom')).toBe('100')
+                    expect(Number(await diagram.getAttribute('data-mermaid-zoom'))).toBe(initialZoom)
                     // Clicking the SVG diagram itself does not hijack into the image lightbox.
                     await diagram.locator('.bytemd-mermaid-viewport').click()
                     await expect(page.locator('.md-zoom-overlay')).toHaveCount(0)
-                    // Dragging the bottom resizer handle adjusts the Mermaid window height.
-                    const resizer = diagram.locator('.bytemd-mermaid-resizer')
-                    const handleBox = (await resizer.boundingBox())!
-                    const vp = diagram.locator('.bytemd-mermaid-viewport')
-                    const beforeH = (await vp.boundingBox())!.height
-                    await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2)
-                    await page.mouse.down()
-                    await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2 + 80)
-                    await page.mouse.up()
-                    const afterH = (await vp.boundingBox())!.height
-                    expect(afterH).toBeGreaterThan(beforeH + 40)
-                    // Source toggle exposes raw Mermaid markup cleanly.
-                    await diagram.locator('[data-mermaid-action="source"]').click()
-                    await expect(diagram.locator('.bytemd-mermaid-source')).toBeVisible()
-                    await diagram.locator('[data-mermaid-action="source"]').click()
-                    await expect(diagram.locator('.bytemd-mermaid-viewport')).toBeVisible()
+                    // Fullscreen opens in a dedicated overlay and exits cleanly via Escape.
+                    await diagram.locator('[data-mermaid-action="fullscreen"]').click()
+                    await expect(page.locator('.bytemd-mermaid-backdrop .bytemd-mermaid.is-fullscreen')).toBeVisible()
+                    await page.keyboard.press('Escape')
+                    await expect(page.locator('.bytemd-mermaid-backdrop')).toHaveCount(0)
                 }
                 if (index === 1) expect(inline.naturalHeight).toBeGreaterThan(viewport.height)
             }
             const readingBounds = (await page.locator('.readBody').boundingBox())!
             expect(readingBounds.x).toBeGreaterThanOrEqual(0)
             expect(readingBounds.x + readingBounds.width).toBeLessThanOrEqual(viewport.width + 1)
-            // Immersive reading mode hides TOC and activates body focus class, then exits via Esc.
-            await page.locator('.readImmersiveBtn').click()
+            const normalContentW = (await page.locator('.readContent').boundingBox())!.width
+
+            // Desktop places independent floating immersive entry directly above TOC; mobile uses FAB.
+            if (viewport.width > 1200) {
+                const entryBox = (await page.locator('.readImmersiveRailBtn').boundingBox())!
+                const tocBox = (await page.locator('.navigation#toc .markdown-navigation').boundingBox())!
+                expect(entryBox.y + entryBox.height).toBeLessThanOrEqual(tocBox.y + 1)
+                await page.locator('.readImmersiveRailBtn').click()
+            } else {
+                await page.locator('.readImmersiveFab').click()
+            }
             await expect(page.locator('.readContainer')).toHaveAttribute('data-immersive', 'true')
             await expect(page.locator('.immersiveToolbar')).toBeVisible()
             await expect(page.locator('.navigation#toc')).toBeHidden()
+            // Desktop immersive mode genuinely widens the reading canvas beyond normal mode.
+            if (viewport.width >= 1440) {
+                const immersiveContentW = (await page.locator('.readContent').boundingBox())!.width
+                expect(immersiveContentW).toBeGreaterThan(normalContentW + 120)
+                await page.locator('.immersiveToolbar').getByRole('button', {name: '宽幅'}).click()
+                const wideContentW = (await page.locator('.readContent').boundingBox())!.width
+                expect(wideContentW).toBeGreaterThan(immersiveContentW + 80)
+            }
+            // Font size buttons actually scale rendered paragraph font size visibly.
+            const pBefore = await page.locator('#content p').first().evaluate(el => parseFloat(getComputedStyle(el).fontSize))
+            await page.locator('.immersiveToolbar').getByRole('button', {name: 'A+'}).click()
+            const pAfter = await page.locator('#content p').first().evaluate(el => parseFloat(getComputedStyle(el).fontSize))
+            expect(pAfter).toBeGreaterThanOrEqual(pBefore + 2.5)
             await page.keyboard.press('Escape')
             await expect(page.locator('.immersiveToolbar')).toHaveCount(0)
-            // Theme toggle re-renders all 4 Mermaid SVGs cleanly without outer overflow.
+
+            // Theme toggle re-renders all 4 Mermaid SVGs cleanly with readable dark-mode text contrast.
             await page.getByRole('button', {name: '切换主题'}).click()
             await expect(page.locator('.frontDark')).toBeVisible()
             await expect(diagrams.locator('svg')).toHaveCount(4)
             for (let index = 0; index < 4; index++) {
                 expect(await diagrams.nth(index).evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1)
             }
+            const darkSeqFill = await diagrams.nth(3).locator('svg text.messageText').first().evaluate(el => getComputedStyle(el).fill)
+            expect(darkSeqFill).toMatch(/rgb\((2[2-5]\d),\s*(2[3-5]\d),\s*(2[3-5]\d)\)/)
         })
     })
 }

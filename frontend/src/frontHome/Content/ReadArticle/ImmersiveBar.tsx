@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { recordUserChoice } from '../../../theme'
 import { t as tr } from '../../../i18n'
 
-export type ImmersiveFontSize = 'sm' | 'md' | 'lg'
-export type ImmersiveWidth = 'narrow' | 'wide'
+export type ImmersiveFontSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
+export type ImmersiveWidth = 'compact' | 'comfortable' | 'wide'
 
 export interface ImmersivePrefs {
   fontSize: ImmersiveFontSize
@@ -11,11 +11,16 @@ export interface ImmersivePrefs {
 }
 
 const PREFS_KEY = 'saudadeImmersivePrefs'
-const FONT_SIZES: readonly ImmersiveFontSize[] = ['sm', 'md', 'lg']
+const FONT_SIZES: readonly ImmersiveFontSize[] = ['xs', 'sm', 'md', 'lg', 'xl']
+const WIDTH_OPTIONS: ReadonlyArray<{ key: ImmersiveWidth; label: string }> = [
+  { key: 'compact', label: '紧凑' },
+  { key: 'comfortable', label: '舒适' },
+  { key: 'wide', label: '宽幅' },
+]
 
 export const DEFAULT_IMMERSIVE_PREFS: ImmersivePrefs = {
   fontSize: 'md',
-  width: 'narrow',
+  width: 'comfortable',
 }
 
 export const loadImmersivePrefs = (): ImmersivePrefs => {
@@ -23,7 +28,11 @@ export const loadImmersivePrefs = (): ImmersivePrefs => {
     const raw = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null')
     if (!raw || typeof raw !== 'object') return { ...DEFAULT_IMMERSIVE_PREFS }
     const fontSize = FONT_SIZES.includes(raw.fontSize) ? raw.fontSize : DEFAULT_IMMERSIVE_PREFS.fontSize
-    const width = raw.width === 'wide' ? 'wide' : 'narrow'
+    // Migrate legacy narrow preference to the improved comfortable width.
+    const width: ImmersiveWidth =
+      raw.width === 'compact' || raw.width === 'comfortable' || raw.width === 'wide'
+        ? raw.width
+        : 'comfortable'
     return { fontSize, width }
   } catch {
     return { ...DEFAULT_IMMERSIVE_PREFS }
@@ -39,14 +48,17 @@ export const saveImmersivePrefs = (prefs: ImmersivePrefs): void => {
 }
 
 export const FONT_PX: Record<ImmersiveFontSize, string> = {
-  sm: '16px',
-  md: '18px',
-  lg: '20px',
+  xs: '15px',
+  sm: '17px',
+  md: '19px',
+  lg: '22px',
+  xl: '25px',
 }
 
 export const WIDTH_PX: Record<ImmersiveWidth, string> = {
-  narrow: '760px',
-  wide: '980px',
+  compact: '880px',
+  comfortable: 'min(1060px, 84vw)',
+  wide: 'min(1280px, 92vw)',
 }
 
 interface ImmersiveBarProps {
@@ -81,7 +93,13 @@ export default function ImmersiveBar({ active, isDark, prefs, onChangePrefs, onE
     if (!active) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
-      if (document.querySelector('.md-zoom-overlay, .ant-modal-wrap:not([style*="display: none"])')) return
+      if (
+        document.querySelector(
+          '.bytemd-mermaid.is-fullscreen, .md-zoom-overlay, .ant-modal-wrap:not([style*="display: none"])',
+        )
+      ) {
+        return
+      }
       const tag = (e.target as HTMLElement | null)?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA') return
       e.preventDefault()
@@ -126,6 +144,9 @@ export default function ImmersiveBar({ active, isDark, prefs, onChangePrefs, onE
           >
             A-
           </button>
+          <span className="immersiveFontValue" aria-live="polite">
+            {FONT_PX[prefs.fontSize]}
+          </span>
           <button
             type="button"
             className="immersiveBtn"
@@ -137,14 +158,21 @@ export default function ImmersiveBar({ active, isDark, prefs, onChangePrefs, onE
           </button>
         </div>
         <span className="immersiveSep" aria-hidden="true" />
-        <button
-          type="button"
-          className={`immersiveBtn${prefs.width === 'wide' ? ' is-active' : ''}`}
-          title={prefs.width === 'wide' ? tr('切换标准阅读栏宽') : tr('切换宽栏阅读')}
-          onClick={() => onChangePrefs({ ...prefs, width: prefs.width === 'wide' ? 'narrow' : 'wide' })}
-        >
-          {prefs.width === 'wide' ? tr('标准栏') : tr('宽栏')}
-        </button>
+        <div className="immersiveGroup" role="group" aria-label={tr('阅读栏宽')}>
+          {WIDTH_OPTIONS.map((opt) => (
+            <button
+              key={opt.key}
+              type="button"
+              className={`immersiveBtn${prefs.width === opt.key ? ' is-active' : ''}`}
+              aria-pressed={prefs.width === opt.key}
+              title={tr(`切换${opt.label}阅读宽度`)}
+              onClick={() => onChangePrefs({ ...prefs, width: opt.key })}
+            >
+              {tr(opt.label)}
+            </button>
+          ))}
+        </div>
+        <span className="immersiveSep" aria-hidden="true" />
         <button
           type="button"
           className="immersiveBtn"

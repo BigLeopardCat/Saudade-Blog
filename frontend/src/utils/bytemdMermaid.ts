@@ -6,11 +6,12 @@ let mermaidModulePromise: Promise<typeof import('mermaid')> | null = null
 const instances: { light: Mermaid | null; dark: Mermaid | null } = { light: null, dark: null }
 let renderSeq = 0
 
-export const MIN_ZOOM = 0.3
-export const MAX_ZOOM = 3
-export const MIN_WINDOW_HEIGHT = 140
+export const MIN_ZOOM = 0.25
+export const MAX_ZOOM = 3.5
+export const MIN_WINDOW_HEIGHT = 120
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v))
+const roundZoom = (z: number): number => Math.round(clamp(z, MIN_ZOOM, MAX_ZOOM) * 100) / 100
 
 const loadMermaidInstance = async (isDark: boolean): Promise<Mermaid> => {
   const key = isDark ? 'dark' : 'light'
@@ -26,7 +27,7 @@ const loadMermaidInstance = async (isDark: boolean): Promise<Mermaid> => {
   return instance
 }
 
-/** Detect human-readable diagram kind from Mermaid source for the VSCode-style header badge. */
+/** Detect human-readable diagram kind from Mermaid source. */
 export const detectMermaidKind = (source: string): string => {
   const first = source
     .split('\n')
@@ -79,10 +80,11 @@ export interface MermaidViewportPlan {
 }
 
 /**
- * Compute VSCode-style initial zoom & viewport window height:
- * - Wide horizontal diagrams stay crisp at 100% readable scale inside a generous scrollable canvas
- *   instead of being crushed into an unreadable ribbon.
- * - Tall/complex diagrams get a comfortable bounded window height that users can freely resize.
+ * Compute adaptive inline zoom & natural container height:
+ * - Diagrams narrower than the container keep crisp 1:1 scale and hug their natural height.
+ * - Standard wide diagrams (e.g. sequence diagrams, mid-width flowcharts) automatically fit
+ *   edge-to-edge inside the container width so the full diagram is visible at a glance.
+ * - Ultra-wide ribbons (> ~2.4x container width) stop shrinking at a readable floor and allow pan/scroll.
  */
 export const computeMermaidViewportPlan = (
   vbWidth: number,
@@ -92,18 +94,26 @@ export const computeMermaidViewportPlan = (
 ): MermaidViewportPlan => {
   const safeAvail = availableWidth > 160 ? availableWidth : 740
   const safeVh = viewportHeight > 280 ? viewportHeight : 900
-  const maxDefaultHeight = Math.max(220, Math.min(480, Math.floor(safeVh * 0.56)))
+  const innerWidth = Math.max(140, safeAvail - 32)
+  const maxDefaultHeight = Math.max(240, Math.min(720, Math.floor(safeVh * 0.78)))
   if (vbWidth <= 0 || vbHeight <= 0) {
-    return { initialZoom: 1, defaultHeight: 260, wide: false }
+    return { initialZoom: 1, defaultHeight: 240, wide: false }
   }
-  const wide = vbWidth > safeAvail * 1.05
-  // Keep readable scale: horizontal diagrams stay at 1:1; tall diagrams stay >= 72% readable.
+  const wide = vbWidth > innerWidth * 1.02
   let initialZoom = 1
-  if (!wide && vbHeight > maxDefaultHeight - 36) {
-    initialZoom = clamp(Math.round(((maxDefaultHeight - 36) / vbHeight) * 100) / 100, 0.72, 1)
+  if (wide) {
+    const widthFit = innerWidth / vbWidth
+    // Fit cleanly inside the card width; clamp extreme ultra-wide chains so labels stay legible.
+    initialZoom = roundZoom(Math.max(widthFit, 0.42))
   }
-  const renderedHeight = Math.round(vbHeight * initialZoom)
-  const defaultHeight = clamp(renderedHeight + 56, 180, maxDefaultHeight)
+  // If a non-wide diagram is taller than the screen budget, fit within maxDefaultHeight gently.
+  const scaledHeight = vbHeight * initialZoom
+  if (!wide && scaledHeight > maxDefaultHeight - 28) {
+    const heightFit = (maxDefaultHeight - 28) / vbHeight
+    initialZoom = roundZoom(clamp(heightFit, 0.55, initialZoom))
+  }
+  const renderedHeight = Math.ceil(vbHeight * initialZoom)
+  const defaultHeight = clamp(renderedHeight + 32, MIN_WINDOW_HEIGHT, maxDefaultHeight)
   return { initialZoom, defaultHeight, wide }
 }
 
@@ -116,34 +126,59 @@ const parseSvgFragment = (svgMarkup: string): SVGSVGElement | null => {
   return document.importNode(root, true) as unknown as SVGSVGElement
 }
 
-const copyPlainText = async (text: string): Promise<boolean> => {
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text)
-      return true
-    }
-  } catch {
-    /* fallback below */
+const SVG_NS = 'http://www.w3.org/2000/svg'
+
+const createIcon = (paths: string[]): SVGSVGElement => {
+  const svg = document.createElementNS(SVG_NS, 'svg')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('width', '16')
+  svg.setAttribute('height', '16')
+  svg.setAttribute('fill', 'none')
+  svg.setAttribute('stroke', 'currentColor')
+  svg.setAttribute('stroke-width', '1.9')
+  svg.setAttribute('stroke-linecap', 'round')
+  svg.setAttribute('stroke-linejoin', 'round')
+  svg.setAttribute('aria-hidden', 'true')
+  for (const d of paths) {
+    const path = document.createElementNS(SVG_NS, 'path')
+    path.setAttribute('d', d)
+    svg.appendChild(path)
   }
-  try {
-    const ta = document.createElement('textarea')
-    ta.value = text
-    ta.style.position = 'fixed'
-    ta.style.opacity = '0'
-    document.body.appendChild(ta)
-    ta.select()
-    const ok = document.execCommand('copy')
-    ta.remove()
-    return ok
-  } catch {
-    return false
-  }
+  return svg
 }
+
+const ICON_PATHS = {
+  fit: [
+    'M12 3v18',
+    'M3 12h18',
+    'M9 6l3-3 3 3',
+    'M9 18l3 3 3-3',
+    'M6 9l-3 3 3 3',
+    'M18 9l3 3-3 3',
+  ],
+  zoomOut: ['M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z', 'M21 21l-4.35-4.35', 'M8 11h6'],
+  zoomIn: ['M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z', 'M21 21l-4.35-4.35', 'M11 8v6', 'M8 11h6'],
+  fullscreen: [
+    'M4 9V5a1 1 0 0 1 1-1h4',
+    'M20 9V5a1 1 0 0 0-1-1h-4',
+    'M4 15v4a1 1 0 0 0 1 1h4',
+    'M20 15v4a1 1 0 0 1-1 1h-4',
+    'M9 9h6v6H9z',
+  ],
+  exitFullscreen: [
+    'M9 4v4a1 1 0 0 1-1 1H4',
+    'M15 4v4a1 1 0 0 0 1 1h4',
+    'M9 20v-4a1 1 0 0 0-1-1H4',
+    'M15 20v-4a1 1 0 0 1 1-1h4',
+  ],
+} as const
 
 const updateScrollCues = (wrapper: HTMLElement, viewport: HTMLElement) => {
   const maxX = viewport.scrollWidth - viewport.clientWidth
+  const maxY = viewport.scrollHeight - viewport.clientHeight
   wrapper.classList.toggle('can-scroll-left', maxX > 4 && viewport.scrollLeft > 4)
   wrapper.classList.toggle('can-scroll-right', maxX > 4 && viewport.scrollLeft < maxX - 4)
+  viewport.classList.toggle('is-pannable', maxX > 4 || maxY > 4)
 }
 
 const attachCanvasPan = (wrapper: HTMLElement, viewport: HTMLElement) => {
@@ -157,8 +192,7 @@ const attachCanvasPan = (wrapper: HTMLElement, viewport: HTMLElement) => {
   viewport.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return
     const target = e.target as HTMLElement
-    // Preserve native SVG text selection when clicking directly on labels.
-    if (target.closest('a,button,text,tspan,foreignObject,.nodeLabel,.edgeLabel')) return
+    if (target.closest('a,button')) return
     const canScrollX = viewport.scrollWidth > viewport.clientWidth + 4
     const canScrollY = viewport.scrollHeight > viewport.clientHeight + 4
     if (!canScrollX && !canScrollY) return
@@ -205,19 +239,22 @@ const attachWindowResizer = (
   resizer: HTMLElement,
   viewport: HTMLElement,
   wrapper: HTMLElement,
-  defaultHeight: number,
+  getDefaultHeight: () => number,
+  onManualResize: () => void,
+  onResetResize: () => void,
 ) => {
   let pointerId: number | null = null
   let startY = 0
-  let startHeight = defaultHeight
+  let startHeight = 240
 
   resizer.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return
+    if (e.button !== 0 || wrapper.classList.contains('is-fullscreen')) return
     e.preventDefault()
     pointerId = e.pointerId
     startY = e.clientY
-    startHeight = viewport.getBoundingClientRect().height || defaultHeight
+    startHeight = viewport.getBoundingClientRect().height || getDefaultHeight()
     wrapper.classList.add('is-resizing')
+    onManualResize()
     try {
       resizer.setPointerCapture(e.pointerId)
     } catch {
@@ -227,7 +264,7 @@ const attachWindowResizer = (
 
   resizer.addEventListener('pointermove', (e) => {
     if (pointerId !== e.pointerId) return
-    const maxHeight = Math.max(320, Math.floor((window.innerHeight || 900) * 0.85))
+    const maxHeight = Math.max(360, Math.floor((window.innerHeight || 900) * 0.88))
     const nextHeight = Math.round(clamp(startHeight + (e.clientY - startY), MIN_WINDOW_HEIGHT, maxHeight))
     viewport.style.height = `${nextHeight}px`
     updateScrollCues(wrapper, viewport)
@@ -242,14 +279,17 @@ const attachWindowResizer = (
   resizer.addEventListener('pointerup', finish)
   resizer.addEventListener('pointercancel', finish)
   resizer.addEventListener('dblclick', () => {
-    viewport.style.height = `${defaultHeight}px`
+    if (wrapper.classList.contains('is-fullscreen')) return
+    onResetResize()
+    viewport.style.height = `${getDefaultHeight()}px`
     updateScrollCues(wrapper, viewport)
   })
 }
 
-/** Render all `code.language-mermaid` blocks inside `root` as VSCode-style interactive resizable SVG canvases. */
+/** Render all `code.language-mermaid` blocks inside `root` as adaptive, minimalist interactive SVG diagrams. */
 export const renderMermaidBlocks = (root: HTMLElement, isDark: boolean): (() => void) => {
   let cancelled = false
+  const cleanups: Array<() => void> = []
   const codes = Array.from(root.querySelectorAll<HTMLElement>('pre > code.language-mermaid'))
   if (codes.length === 0) return () => {}
 
@@ -273,7 +313,6 @@ export const renderMermaidBlocks = (root: HTMLElement, isDark: boolean): (() => 
             delete pre.dataset.mermaidRendering
             continue
           }
-          // Drop any stale code-block-head inserted prior to async Mermaid render.
           const prevHead = pre.previousElementSibling
           if (prevHead?.classList.contains('code-block-head')) {
             prevHead.remove()
@@ -281,54 +320,29 @@ export const renderMermaidBlocks = (root: HTMLElement, isDark: boolean): (() => 
 
           const wrapper = document.createElement('div')
           wrapper.className = 'bytemd-mermaid'
-          wrapper.dataset.mermaidRenderer = 'vscode-svg'
+          wrapper.dataset.mermaidRenderer = 'adaptive-svg'
 
-          const toolbar = document.createElement('div')
-          toolbar.className = 'bytemd-mermaid-toolbar'
-          toolbar.dataset.mermaidUi = '1'
+          const controls = document.createElement('div')
+          controls.className = 'bytemd-mermaid-controls'
+          controls.dataset.mermaidUi = '1'
 
-          const meta = document.createElement('div')
-          meta.className = 'bytemd-mermaid-meta'
-
-          const kindBadge = document.createElement('span')
-          kindBadge.className = 'bytemd-mermaid-badge'
-          kindBadge.textContent = detectMermaidKind(source)
-
-          const zoomReadout = document.createElement('span')
-          zoomReadout.className = 'bytemd-mermaid-zoom-readout'
-          zoomReadout.textContent = '100%'
-
-          const hint = document.createElement('span')
-          hint.className = 'bytemd-mermaid-hint'
-          hint.textContent = 'Ctrl+滚轮缩放 · 拖动底部调高'
-
-          meta.appendChild(kindBadge)
-          meta.appendChild(zoomReadout)
-          meta.appendChild(hint)
-
-          const actions = document.createElement('div')
-          actions.className = 'bytemd-mermaid-actions'
-
-          const makeBtn = (label: string, action: string, title: string) => {
+          const makeIconBtn = (icon: readonly string[], action: string, title: string) => {
             const btn = document.createElement('button')
             btn.type = 'button'
-            btn.className = 'bytemd-mermaid-btn'
+            btn.className = 'bytemd-mermaid-icon-btn'
             btn.dataset.mermaidAction = action
-            btn.textContent = label
             btn.title = title
             btn.setAttribute('aria-label', title)
+            btn.appendChild(createIcon([...icon]))
             return btn
           }
 
-          const zoomOutBtn = makeBtn('−', 'zoom-out', '缩小图表')
-          const zoomInBtn = makeBtn('+', 'zoom-in', '放大图表')
-          const fitBtn = makeBtn('适应', 'fit', '适应窗口宽度')
-          const resetBtn = makeBtn('1:1', 'reset', '恢复 100% 原比例')
-          const expandBtn = makeBtn('加宽', 'expand', '切换宽屏画布')
-          const sourceBtn = makeBtn('源码', 'source', '查看 Mermaid 源码')
+          const fitBtn = makeIconBtn(ICON_PATHS.fit, 'fit', '自适应复位')
+          const zoomOutBtn = makeIconBtn(ICON_PATHS.zoomOut, 'zoom-out', '缩小')
+          const zoomInBtn = makeIconBtn(ICON_PATHS.zoomIn, 'zoom-in', '放大')
+          const fullscreenBtn = makeIconBtn(ICON_PATHS.fullscreen, 'fullscreen', '全屏查看')
 
-          actions.append(zoomOutBtn, zoomInBtn, fitBtn, resetBtn, expandBtn, sourceBtn)
-          toolbar.append(meta, actions)
+          controls.append(fitBtn, zoomOutBtn, zoomInBtn, fullscreenBtn)
 
           const viewport = document.createElement('div')
           viewport.className = 'bytemd-mermaid-viewport'
@@ -338,50 +352,37 @@ export const renderMermaidBlocks = (root: HTMLElement, isDark: boolean): (() => 
           canvas.appendChild(svg)
           viewport.appendChild(canvas)
 
-          const sourcePanel = document.createElement('div')
-          sourcePanel.className = 'bytemd-mermaid-source'
-          sourcePanel.hidden = true
-          const sourcePre = document.createElement('pre')
-          const sourceCode = document.createElement('code')
-          sourceCode.textContent = source
-          sourcePre.appendChild(sourceCode)
-          const copyBtn = makeBtn('复制源码', 'copy-source', '复制 Mermaid 源码')
-          copyBtn.classList.add('bytemd-mermaid-copy')
-          copyBtn.addEventListener('click', () => {
-            void copyPlainText(source).then((ok) => {
-              copyBtn.textContent = ok ? '已复制' : '复制失败'
-              window.setTimeout(() => {
-                copyBtn.textContent = '复制源码'
-              }, 1400)
-            })
-          })
-          sourcePanel.append(copyBtn, sourcePre)
-
           const resizer = document.createElement('div')
           resizer.className = 'bytemd-mermaid-resizer'
           resizer.setAttribute('role', 'separator')
           resizer.setAttribute('aria-orientation', 'horizontal')
-          resizer.setAttribute('aria-label', '拖拽调节图表窗口高度（双击恢复默认）')
-          resizer.title = '上下拖拽调节窗口高度（双击恢复默认）'
+          resizer.setAttribute('aria-label', '拖拽调节图表高度（双击自适应）')
+          resizer.title = '拖拽底边调高（双击恢复自适应）'
           const grip = document.createElement('span')
           grip.className = 'bytemd-mermaid-grip'
           resizer.appendChild(grip)
 
-          wrapper.append(toolbar, viewport, sourcePanel, resizer)
+          wrapper.append(controls, viewport, resizer)
           pre.replaceWith(wrapper)
 
           const [vbW, vbH] = parseSvgIntrinsicSize(svg)
-          const availW = viewport.clientWidth || root.clientWidth || 740
-          const plan = computeMermaidViewportPlan(vbW, vbH, availW, window.innerHeight || 900)
-          wrapper.dataset.mermaidWide = plan.wide ? '1' : '0'
-          viewport.style.height = `${plan.defaultHeight}px`
-
-          let zoom = plan.initialZoom
+          let manualZoom = false
+          let manualHeight = false
+          let isFullscreen = false
+          let zoom = 1
+          let currentPlan = computeMermaidViewportPlan(
+            vbW,
+            vbH,
+            viewport.clientWidth || root.clientWidth || 740,
+            window.innerHeight || 900,
+          )
+          let placeholder: Comment | null = null
+          let fsBackdrop: HTMLDivElement | null = null
+          let prevOverflow = ''
 
           const applyZoom = (nextZoom: number) => {
-            zoom = Math.round(clamp(nextZoom, MIN_ZOOM, MAX_ZOOM) * 100) / 100
+            zoom = roundZoom(nextZoom)
             wrapper.dataset.mermaidZoom = String(Math.round(zoom * 100))
-            zoomReadout.textContent = `${Math.round(zoom * 100)}%`
             if (vbW > 0 && vbH > 0) {
               svg.style.width = `${Math.max(80, Math.round(vbW * zoom))}px`
               svg.style.height = `${Math.max(40, Math.round(vbH * zoom))}px`
@@ -391,53 +392,161 @@ export const renderMermaidBlocks = (root: HTMLElement, isDark: boolean): (() => 
             updateScrollCues(wrapper, viewport)
           }
 
-          zoomOutBtn.addEventListener('click', () => applyZoom(zoom / 1.2))
-          zoomInBtn.addEventListener('click', () => applyZoom(zoom * 1.2))
-          resetBtn.addEventListener('click', () => {
-            applyZoom(1)
-            viewport.style.height = `${plan.defaultHeight}px`
-            updateScrollCues(wrapper, viewport)
-          })
-          fitBtn.addEventListener('click', () => {
+          const fitToFullscreen = () => {
             if (vbW <= 0 || vbH <= 0) return
-            const padW = Math.max(120, viewport.clientWidth - 28)
-            const padH = Math.max(100, viewport.clientHeight - 24)
-            const scale = Math.min(padW / vbW, padH / vbH, 1.5)
+            const padW = Math.max(240, (viewport.clientWidth || window.innerWidth - 48) - 56)
+            const padH = Math.max(180, (viewport.clientHeight || window.innerHeight - 48) - 56)
+            const scale = Math.min(padW / vbW, padH / vbH, 2)
             applyZoom(scale)
             viewport.scrollTo({ left: 0, top: 0 })
+          }
+
+          const applyAdaptiveLayout = (force = false) => {
+            if (isFullscreen) {
+              if (force || !manualZoom) fitToFullscreen()
+              return
+            }
+            const availW = wrapper.clientWidth || root.clientWidth || 740
+            currentPlan = computeMermaidViewportPlan(vbW, vbH, availW, window.innerHeight || 900)
+            wrapper.dataset.mermaidWide = currentPlan.wide ? '1' : '0'
+            if (force || !manualHeight) {
+              viewport.style.height = `${currentPlan.defaultHeight}px`
+            }
+            if (force || !manualZoom) {
+              applyZoom(currentPlan.initialZoom)
+            } else {
+              updateScrollCues(wrapper, viewport)
+            }
+          }
+
+          const setFullscreenIcon = (active: boolean) => {
+            fullscreenBtn.replaceChildren(
+              createIcon([...(active ? ICON_PATHS.exitFullscreen : ICON_PATHS.fullscreen)]),
+            )
+            const label = active ? '退出全屏 (Esc)' : '全屏查看'
+            fullscreenBtn.title = label
+            fullscreenBtn.setAttribute('aria-label', label)
+            fullscreenBtn.classList.toggle('is-active', active)
+          }
+
+          const exitFullscreen = () => {
+            if (!isFullscreen) return
+            isFullscreen = false
+            wrapper.classList.remove('is-fullscreen', 'is-dark-overlay')
+            if (placeholder && placeholder.parentNode) {
+              placeholder.parentNode.replaceChild(wrapper, placeholder)
+            }
+            placeholder = null
+            fsBackdrop?.remove()
+            fsBackdrop = null
+            document.body.style.overflow = prevOverflow
+            viewport.style.height = ''
+            setFullscreenIcon(false)
+            manualZoom = false
+            manualHeight = false
+            window.requestAnimationFrame(() => applyAdaptiveLayout(true))
+          }
+
+          const enterFullscreen = () => {
+            if (isFullscreen) return
+            isFullscreen = true
+            const darkNow = Boolean(wrapper.closest('.frontDark'))
+            placeholder = document.createComment('mermaid-fullscreen-anchor')
+            wrapper.parentNode?.insertBefore(placeholder, wrapper)
+
+            fsBackdrop = document.createElement('div')
+            fsBackdrop.className = `bytemd-mermaid-backdrop${darkNow ? ' is-dark' : ''}`
+            fsBackdrop.addEventListener('click', (e) => {
+              if (e.target === fsBackdrop) exitFullscreen()
+            })
+
+            prevOverflow = document.body.style.overflow
+            document.body.style.overflow = 'hidden'
+            wrapper.classList.add('is-fullscreen')
+            if (darkNow) wrapper.classList.add('is-dark-overlay')
+            viewport.style.height = '100%'
+            fsBackdrop.appendChild(wrapper)
+            document.body.appendChild(fsBackdrop)
+            setFullscreenIcon(true)
+            manualZoom = false
+            window.requestAnimationFrame(() => fitToFullscreen())
+          }
+
+          const onKeyDown = (e: KeyboardEvent) => {
+            if (!isFullscreen || e.key !== 'Escape') return
+            e.preventDefault()
+            e.stopPropagation()
+            exitFullscreen()
+          }
+          window.addEventListener('keydown', onKeyDown, true)
+
+          fitBtn.addEventListener('click', () => {
+            manualZoom = false
+            manualHeight = false
+            applyAdaptiveLayout(true)
+            viewport.scrollTo({ left: 0, top: 0 })
           })
-          expandBtn.addEventListener('click', () => {
-            const expanded = wrapper.classList.toggle('is-expanded')
-            expandBtn.textContent = expanded ? '还原宽' : '加宽'
-            expandBtn.classList.toggle('is-active', expanded)
-            window.requestAnimationFrame(() => updateScrollCues(wrapper, viewport))
+          zoomOutBtn.addEventListener('click', () => {
+            manualZoom = true
+            applyZoom(zoom / 1.2)
           })
-          sourceBtn.addEventListener('click', () => {
-            const showing = sourcePanel.hidden
-            sourcePanel.hidden = !showing
-            viewport.hidden = showing
-            resizer.hidden = showing
-            sourceBtn.classList.toggle('is-active', showing)
-            sourceBtn.textContent = showing ? '图表' : '源码'
+          zoomInBtn.addEventListener('click', () => {
+            manualZoom = true
+            applyZoom(zoom * 1.2)
+          })
+          fullscreenBtn.addEventListener('click', () => {
+            if (isFullscreen) exitFullscreen()
+            else enterFullscreen()
           })
 
-          // Ctrl/Cmd + wheel zooms SVG crisply like VSCode without hijacking normal page scrolling.
+          // Wheel zoom: Ctrl/Cmd+wheel inline, plain wheel inside fullscreen.
           viewport.addEventListener(
             'wheel',
             (e) => {
-              if (!e.ctrlKey && !e.metaKey) return
+              if (!isFullscreen && !e.ctrlKey && !e.metaKey) return
               e.preventDefault()
+              manualZoom = true
               const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12
               applyZoom(zoom * factor)
             },
             { passive: false },
           )
 
-          applyZoom(plan.initialZoom)
+          applyAdaptiveLayout(true)
           attachCanvasPan(wrapper, viewport)
-          attachWindowResizer(resizer, viewport, wrapper, plan.defaultHeight)
+          attachWindowResizer(
+            resizer,
+            viewport,
+            wrapper,
+            () => currentPlan.defaultHeight,
+            () => {
+              manualHeight = true
+            },
+            () => {
+              manualHeight = false
+            },
+          )
+
+          let ro: ResizeObserver | null = null
+          if (typeof ResizeObserver !== 'undefined') {
+            let lastWidth = wrapper.clientWidth
+            ro = new ResizeObserver(() => {
+              if (isFullscreen) return
+              const nextWidth = wrapper.clientWidth
+              if (nextWidth > 0 && Math.abs(nextWidth - lastWidth) > 8) {
+                lastWidth = nextWidth
+                applyAdaptiveLayout(false)
+              }
+            })
+            ro.observe(wrapper)
+          }
+
+          cleanups.push(() => {
+            window.removeEventListener('keydown', onKeyDown, true)
+            ro?.disconnect()
+            if (isFullscreen) exitFullscreen()
+          })
         } catch {
-          // Preserve raw source code block cleanly if a diagram fails to parse.
           delete pre.dataset.mermaidRendering
         }
       }
@@ -448,6 +557,7 @@ export const renderMermaidBlocks = (root: HTMLElement, isDark: boolean): (() => 
 
   return () => {
     cancelled = true
+    for (const fn of cleanups) fn()
   }
 }
 
