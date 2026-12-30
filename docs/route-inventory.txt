@@ -254,6 +254,7 @@
 /api/v1/admin/quota-requests  [src/routes/v1/mod.rs]
 /api/v1/admin/quota-requests/{id}/review  [src/routes/v1/mod.rs]
 /api/v1/admin/reports  [src/routes/v1/mod.rs]
+/api/v1/admin/search  [src/routes/v1/mod.rs]
 /api/v1/admin/settings  [src/routes/v1/mod.rs]
 /api/v1/admin/stats/notes  [src/routes/v1/mod.rs]
 /api/v1/admin/stats/notes/periods  [src/routes/v1/mod.rs]

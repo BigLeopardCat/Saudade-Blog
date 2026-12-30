@@ -1,5 +1,5 @@
 import SeoHelmet from '../../components/SeoHelmet';
-import {startTransition, useEffect, useRef, useState, type MouseEvent, type ReactNode} from 'react';
+import {startTransition, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode} from 'react';
 import './index.css';
 import {Outlet, useLocation, useNavigate} from "react-router-dom";
 import {Card, Avatar, ConfigProvider, message, theme as antdTheme} from "antd";
@@ -163,9 +163,10 @@ const Dashboard = () => {
 
     useEffect(() => clearLeaveTimer, []);
 
-    const handleSidebarEnter = () => {
+    const handleSidebarPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+        if (e.pointerType !== 'mouse') return;
         clearLeaveTimer();
-        if (typeof window !== 'undefined' && window.matchMedia('(min-width: 1025px) and (hover: hover)').matches) {
+        if (!hovered && typeof window !== 'undefined' && window.matchMedia('(min-width: 1025px) and (hover: hover)').matches) {
             setHovered(true);
         }
     };
@@ -235,7 +236,7 @@ const Dashboard = () => {
 
                         <div
                             className={`shell ${!isExpanded ? 'close' : ''} ${hovered && !pinnedExpanded ? 'hover-expanded' : ''} ${isDarkMode ? 'dark' : ''} slider${navOpen ? ' nav-open' : ''}`}
-                            onMouseEnter={handleSidebarEnter}
+                            onPointerMove={handleSidebarPointerMove}
                             onMouseLeave={handleSidebarLeave}
                         >
                             <nav data-tour="dashboard-sidebar" data-tour-reveal="dashboard-sidebar" className={`shell ${!isExpanded ? 'close' : ''} ${hovered && !pinnedExpanded ? 'hover-expanded' : ''} ${isDarkMode ? 'dark' : '' } shell-nav`}>

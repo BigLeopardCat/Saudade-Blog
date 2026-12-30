@@ -275,12 +275,11 @@ const ArticleResource = ({id}: {id: string}) => {
         setComments(null)
         setLiked(false)
         statsLoadedRef.current = false
-        if (id && !invalidId) {
-            // Fire stats/view reporting immediately in parallel with article body instead of waiting in a waterfall.
+        // On a fresh LRU cache hit (<2m), skip redundant body refetch and immediately load stats.
+        // On cold load, confirm the article exists first so 404/error states never fire /view or /comments.
+        if (cachedInitial && id && !invalidId) {
             reportReadOnce(id);
-        }
-        // On a fresh LRU cache hit (<2m), skip redundant immediate refetch; live refresh still invalidates cleanly.
-        if (!cachedInitial) {
+        } else {
             loadArticle({ silent: false });
         }
         scrollToTop();
@@ -570,9 +569,9 @@ const ArticleResource = ({id}: {id: string}) => {
                             <span>{tr("沉浸阅读")}</span>
                         </button>
                     )}
+                    <CommentSection noteId={id} />
                 </>
             )}
-            {!notFound && !invalidId && <CommentSection noteId={id} />}
         </div>
     )
 }
