@@ -35,8 +35,8 @@ const mermaidContent = [
 for (const viewport of [{width: 1440, height: 900}, {width: 375, height: 812}, {width: 812, height: 375}]) {
     test.describe(`Mermaid ${viewport.width}×${viewport.height}`, () => {
         test.use({viewport, hasTouch: viewport.width < 769})
-        test('自适应 SVG 渲染、悬浮图标缩放/全屏、夜间对比度与沉浸阅读缩放/加宽正常', async ({page, sandboxURL}) => {
-            await article(page, '', {noteContent: '# 测试标题\n\n这是一段用于验证沉浸阅读字号与栏宽变化的正文段落。\n\n' + mermaidContent})
+        test('自适应 SVG 渲染、自由拖拽平移/防遮挡边距、夜间对比度与沉浸阅读缩放/加宽正常', async ({page, sandboxURL}) => {
+            await article(page, '', {noteContent: '# 测试标题\n\n这是一段包含 `inlineCode()` 的正文段落。\n\n```ts\n// 高对比注释示例\nconst answer = 42\n```\n\n' + mermaidContent})
             await page.goto(sandboxURL)
             const diagrams = page.locator('#content .bytemd-mermaid')
             await expect(diagrams.locator('.bytemd-mermaid-canvas > svg')).toHaveCount(4)
@@ -60,7 +60,7 @@ for (const viewport of [{width: 1440, height: 900}, {width: 375, height: 812}, {
                 expect(inline.width).toBeGreaterThan(0)
                 expect(inline.height).toBeGreaterThan(0)
                 expect(inline.outerOverflow).toBeLessThanOrEqual(1)
-                expect(inline.vpHeight).toBeGreaterThanOrEqual(120)
+                expect(inline.vpHeight).toBeGreaterThanOrEqual(180)
                 if (index === 0) {
                     expect(inline.naturalWidth).toBeGreaterThan(viewport.width)
                     expect(await diagram.getAttribute('data-mermaid-renderer')).toBe('adaptive-svg')
@@ -69,11 +69,19 @@ for (const viewport of [{width: 1440, height: 900}, {width: 375, height: 812}, {
                     expect(initialZoom).toBeLessThanOrEqual(100)
                     // Minimalist floating icon pill has 4 icon-only controls without noisy header chrome.
                     await expect(diagram.locator('.bytemd-mermaid-controls .bytemd-mermaid-icon-btn')).toHaveCount(4)
-                    // Zoom in / zoom out / reset fit controls work cleanly.
+                    // Dragging inside the viewport pans the diagram freely, and fit resets pan + zoom.
+                    const vpBox = (await diagram.locator('.bytemd-mermaid-viewport').boundingBox())!
+                    await page.mouse.move(vpBox.x + 28, vpBox.y + vpBox.height / 2)
+                    await page.mouse.down()
+                    await page.mouse.move(vpBox.x + 92, vpBox.y + vpBox.height / 2 + 24)
+                    await page.mouse.up()
+                    expect(await diagram.getAttribute('data-mermaid-pan')).not.toBe('0,0')
+                    // Zoom in / reset fit controls work cleanly.
                     await diagram.locator('[data-mermaid-action="zoom-in"]').click()
                     expect(Number(await diagram.getAttribute('data-mermaid-zoom'))).toBeGreaterThan(initialZoom)
                     await diagram.locator('[data-mermaid-action="fit"]').click()
                     expect(Number(await diagram.getAttribute('data-mermaid-zoom'))).toBe(initialZoom)
+                    expect(await diagram.getAttribute('data-mermaid-pan')).toBe('0,0')
                     // Clicking the SVG diagram itself does not hijack into the image lightbox.
                     await diagram.locator('.bytemd-mermaid-viewport').click()
                     await expect(page.locator('.md-zoom-overlay')).toHaveCount(0)
@@ -82,6 +90,15 @@ for (const viewport of [{width: 1440, height: 900}, {width: 375, height: 812}, {
                     await expect(page.locator('.bytemd-mermaid-backdrop .bytemd-mermaid.is-fullscreen')).toBeVisible()
                     await page.keyboard.press('Escape')
                     await expect(page.locator('.bytemd-mermaid-backdrop')).toHaveCount(0)
+                }
+                if (index === 2) {
+                    // Compact diagram has top margin clearance below the top-right floating controls bar.
+                    const clearance = await diagram.evaluate(element => {
+                        const ctrl = element.querySelector('.bytemd-mermaid-controls')!.getBoundingClientRect()
+                        const svg = element.querySelector('.bytemd-mermaid-canvas > svg')!.getBoundingClientRect()
+                        return svg.top - ctrl.bottom
+                    })
+                    expect(clearance).toBeGreaterThanOrEqual(4)
                 }
                 if (index === 1) expect(inline.naturalHeight).toBeGreaterThan(viewport.height)
             }

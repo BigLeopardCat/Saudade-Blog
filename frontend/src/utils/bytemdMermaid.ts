@@ -8,7 +8,10 @@ let renderSeq = 0
 
 export const MIN_ZOOM = 0.25
 export const MAX_ZOOM = 3.5
-export const MIN_WINDOW_HEIGHT = 120
+export const MIN_WINDOW_HEIGHT = 180
+const TOP_MARGIN_PX = 54
+const BOTTOM_MARGIN_PX = 36
+const VERTICAL_PADDING_PX = TOP_MARGIN_PX + BOTTOM_MARGIN_PX
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v))
 const roundZoom = (z: number): number => Math.round(clamp(z, MIN_ZOOM, MAX_ZOOM) * 100) / 100
@@ -80,11 +83,10 @@ export interface MermaidViewportPlan {
 }
 
 /**
- * Compute adaptive inline zoom & natural container height:
- * - Diagrams narrower than the container keep crisp 1:1 scale and hug their natural height.
- * - Standard wide diagrams (e.g. sequence diagrams, mid-width flowcharts) automatically fit
- *   edge-to-edge inside the container width so the full diagram is visible at a glance.
- * - Ultra-wide ribbons (> ~2.4x container width) stop shrinking at a readable floor and allow pan/scroll.
+ * Compute adaptive inline zoom & natural container height with generous vertical margins:
+ * - Top/bottom padding keeps the floating top-right control pill clear of diagram content.
+ * - Diagrams narrower than the container keep crisp 1:1 scale; standard wide diagrams
+ *   auto-fit edge-to-edge; ultra-wide ribbons clamp to a readable floor and pan smoothly.
  */
 export const computeMermaidViewportPlan = (
   vbWidth: number,
@@ -94,26 +96,25 @@ export const computeMermaidViewportPlan = (
 ): MermaidViewportPlan => {
   const safeAvail = availableWidth > 160 ? availableWidth : 740
   const safeVh = viewportHeight > 280 ? viewportHeight : 900
-  const innerWidth = Math.max(140, safeAvail - 32)
-  const maxDefaultHeight = Math.max(240, Math.min(720, Math.floor(safeVh * 0.78)))
+  const innerWidth = Math.max(140, safeAvail - 48)
+  const maxDefaultHeight = Math.max(300, Math.min(760, Math.floor(safeVh * 0.8)))
   if (vbWidth <= 0 || vbHeight <= 0) {
-    return { initialZoom: 1, defaultHeight: 240, wide: false }
+    return { initialZoom: 1, defaultHeight: 280, wide: false }
   }
   const wide = vbWidth > innerWidth * 1.02
   let initialZoom = 1
   if (wide) {
     const widthFit = innerWidth / vbWidth
-    // Fit cleanly inside the card width; clamp extreme ultra-wide chains so labels stay legible.
     initialZoom = roundZoom(Math.max(widthFit, 0.42))
   }
-  // If a non-wide diagram is taller than the screen budget, fit within maxDefaultHeight gently.
   const scaledHeight = vbHeight * initialZoom
-  if (!wide && scaledHeight > maxDefaultHeight - 28) {
-    const heightFit = (maxDefaultHeight - 28) / vbHeight
+  const innerHeightBudget = maxDefaultHeight - VERTICAL_PADDING_PX
+  if (!wide && scaledHeight > innerHeightBudget) {
+    const heightFit = innerHeightBudget / vbHeight
     initialZoom = roundZoom(clamp(heightFit, 0.55, initialZoom))
   }
   const renderedHeight = Math.ceil(vbHeight * initialZoom)
-  const defaultHeight = clamp(renderedHeight + 32, MIN_WINDOW_HEIGHT, maxDefaultHeight)
+  const defaultHeight = clamp(renderedHeight + VERTICAL_PADDING_PX + 8, MIN_WINDOW_HEIGHT, maxDefaultHeight)
   return { initialZoom, defaultHeight, wide }
 }
 
@@ -173,42 +174,68 @@ const ICON_PATHS = {
   ],
 } as const
 
-const updateScrollCues = (wrapper: HTMLElement, viewport: HTMLElement) => {
-  const maxX = viewport.scrollWidth - viewport.clientWidth
-  const maxY = viewport.scrollHeight - viewport.clientHeight
-  wrapper.classList.toggle('can-scroll-left', maxX > 4 && viewport.scrollLeft > 4)
-  wrapper.classList.toggle('can-scroll-right', maxX > 4 && viewport.scrollLeft < maxX - 4)
-  viewport.classList.toggle('is-pannable', maxX > 4 || maxY > 4)
+interface PanController {
+  getPan: () => { x: number; y: number }
+  setPan: (x: number, y: number) => void
+  resetPan: () => void
 }
 
-const attachCanvasPan = (wrapper: HTMLElement, viewport: HTMLElement) => {
+/**
+ * Free 2D canvas panning anywhere inside the Mermaid viewport (both over diagram nodes and
+ * over the surrounding margin), using GPU-accelerated translate3d so dragging works even when
+ * the diagram fits inside the frame.
+ */
+const attachCanvasPan = (
+  wrapper: HTMLElement,
+  viewport: HTMLElement,
+  canvas: HTMLElement,
+  onResetDoubleClick: () => void,
+): PanController => {
+  let panX = 0
+  let panY = 0
   let pointerId: number | null = null
   let startX = 0
   let startY = 0
-  let startLeft = 0
-  let startTop = 0
+  let originX = 0
+  let originY = 0
   let moved = false
+
+  const clampPan = (x: number, y: number): [number, number] => {
+    const vpW = viewport.clientWidth || 640
+    const vpH = viewport.clientHeight || 360
+    const contentW = canvas.scrollWidth || vpW
+    const contentH = canvas.scrollHeight || vpH
+    const maxX = Math.max(vpW * 0.65, contentW * 0.75)
+    const maxY = Math.max(vpH * 0.65, contentH * 0.75)
+    return [Math.round(clamp(x, -maxX, maxX)), Math.round(clamp(y, -maxY, maxY))]
+  }
+
+  const applyPan = (x: number, y: number) => {
+    const [cx, cy] = clampPan(x, y)
+    panX = cx
+    panY = cy
+    canvas.style.transform = `translate3d(${panX}px, ${panY}px, 0)`
+    wrapper.dataset.mermaidPan = `${panX},${panY}`
+  }
 
   viewport.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return
     const target = e.target as HTMLElement
-    if (target.closest('a,button')) return
-    const canScrollX = viewport.scrollWidth > viewport.clientWidth + 4
-    const canScrollY = viewport.scrollHeight > viewport.clientHeight + 4
-    if (!canScrollX && !canScrollY) return
+    if (target.closest('a,button,.bytemd-mermaid-controls,.bytemd-mermaid-resizer')) return
     pointerId = e.pointerId
     startX = e.clientX
     startY = e.clientY
-    startLeft = viewport.scrollLeft
-    startTop = viewport.scrollTop
+    originX = panX
+    originY = panY
     moved = false
+    e.preventDefault()
   })
 
   viewport.addEventListener('pointermove', (e) => {
     if (pointerId !== e.pointerId) return
     const dx = e.clientX - startX
     const dy = e.clientY - startY
-    if (!moved && (Math.abs(dx) > 4 || Math.abs(dy) > 4)) {
+    if (!moved && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) {
       moved = true
       viewport.classList.add('is-panning')
       try {
@@ -218,9 +245,7 @@ const attachCanvasPan = (wrapper: HTMLElement, viewport: HTMLElement) => {
       }
     }
     if (moved) {
-      viewport.scrollLeft = startLeft - dx
-      viewport.scrollTop = startTop - dy
-      updateScrollCues(wrapper, viewport)
+      applyPan(originX + dx, originY + dy)
     }
   })
 
@@ -232,7 +257,19 @@ const attachCanvasPan = (wrapper: HTMLElement, viewport: HTMLElement) => {
 
   viewport.addEventListener('pointerup', finish)
   viewport.addEventListener('pointercancel', finish)
-  viewport.addEventListener('scroll', () => updateScrollCues(wrapper, viewport), { passive: true })
+  viewport.addEventListener('dblclick', (e) => {
+    const target = e.target as HTMLElement
+    if (target.closest('a,button,.bytemd-mermaid-controls,.bytemd-mermaid-resizer')) return
+    onResetDoubleClick()
+  })
+
+  applyPan(0, 0)
+
+  return {
+    getPan: () => ({ x: panX, y: panY }),
+    setPan: (x, y) => applyPan(x, y),
+    resetPan: () => applyPan(0, 0),
+  }
 }
 
 const attachWindowResizer = (
@@ -245,7 +282,7 @@ const attachWindowResizer = (
 ) => {
   let pointerId: number | null = null
   let startY = 0
-  let startHeight = 240
+  let startHeight = 280
 
   resizer.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || wrapper.classList.contains('is-fullscreen')) return
@@ -267,7 +304,6 @@ const attachWindowResizer = (
     const maxHeight = Math.max(360, Math.floor((window.innerHeight || 900) * 0.88))
     const nextHeight = Math.round(clamp(startHeight + (e.clientY - startY), MIN_WINDOW_HEIGHT, maxHeight))
     viewport.style.height = `${nextHeight}px`
-    updateScrollCues(wrapper, viewport)
   })
 
   const finish = (e: PointerEvent) => {
@@ -282,11 +318,10 @@ const attachWindowResizer = (
     if (wrapper.classList.contains('is-fullscreen')) return
     onResetResize()
     viewport.style.height = `${getDefaultHeight()}px`
-    updateScrollCues(wrapper, viewport)
   })
 }
 
-/** Render all `code.language-mermaid` blocks inside `root` as adaptive, minimalist interactive SVG diagrams. */
+/** Render all `code.language-mermaid` blocks inside `root` as adaptive, freely pannable interactive SVG diagrams. */
 export const renderMermaidBlocks = (root: HTMLElement, isDark: boolean): (() => void) => {
   let cancelled = false
   const cleanups: Array<() => void> = []
@@ -379,6 +414,7 @@ export const renderMermaidBlocks = (root: HTMLElement, isDark: boolean): (() => 
           let placeholder: Comment | null = null
           let fsBackdrop: HTMLDivElement | null = null
           let prevOverflow = ''
+          let panCtrl: PanController | null = null
 
           const applyZoom = (nextZoom: number) => {
             zoom = roundZoom(nextZoom)
@@ -389,16 +425,19 @@ export const renderMermaidBlocks = (root: HTMLElement, isDark: boolean): (() => 
               svg.style.maxWidth = 'none'
               svg.style.maxHeight = 'none'
             }
-            updateScrollCues(wrapper, viewport)
+            if (panCtrl) {
+              const cur = panCtrl.getPan()
+              panCtrl.setPan(cur.x, cur.y)
+            }
           }
 
           const fitToFullscreen = () => {
             if (vbW <= 0 || vbH <= 0) return
-            const padW = Math.max(240, (viewport.clientWidth || window.innerWidth - 48) - 56)
-            const padH = Math.max(180, (viewport.clientHeight || window.innerHeight - 48) - 56)
+            const padW = Math.max(240, (viewport.clientWidth || window.innerWidth - 48) - 80)
+            const padH = Math.max(180, (viewport.clientHeight || window.innerHeight - 48) - 110)
             const scale = Math.min(padW / vbW, padH / vbH, 2)
             applyZoom(scale)
-            viewport.scrollTo({ left: 0, top: 0 })
+            panCtrl?.resetPan()
           }
 
           const applyAdaptiveLayout = (force = false) => {
@@ -414,9 +453,15 @@ export const renderMermaidBlocks = (root: HTMLElement, isDark: boolean): (() => 
             }
             if (force || !manualZoom) {
               applyZoom(currentPlan.initialZoom)
-            } else {
-              updateScrollCues(wrapper, viewport)
+              panCtrl?.resetPan()
             }
+          }
+
+          const resetView = () => {
+            manualZoom = false
+            manualHeight = false
+            applyAdaptiveLayout(true)
+            panCtrl?.resetPan()
           }
 
           const setFullscreenIcon = (active: boolean) => {
@@ -480,12 +525,7 @@ export const renderMermaidBlocks = (root: HTMLElement, isDark: boolean): (() => 
           }
           window.addEventListener('keydown', onKeyDown, true)
 
-          fitBtn.addEventListener('click', () => {
-            manualZoom = false
-            manualHeight = false
-            applyAdaptiveLayout(true)
-            viewport.scrollTo({ left: 0, top: 0 })
-          })
+          fitBtn.addEventListener('click', resetView)
           zoomOutBtn.addEventListener('click', () => {
             manualZoom = true
             applyZoom(zoom / 1.2)
@@ -512,8 +552,8 @@ export const renderMermaidBlocks = (root: HTMLElement, isDark: boolean): (() => 
             { passive: false },
           )
 
+          panCtrl = attachCanvasPan(wrapper, viewport, canvas, resetView)
           applyAdaptiveLayout(true)
-          attachCanvasPan(wrapper, viewport)
           attachWindowResizer(
             resizer,
             viewport,

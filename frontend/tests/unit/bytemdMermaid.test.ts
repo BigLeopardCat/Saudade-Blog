@@ -6,34 +6,34 @@ import {
 } from '../../src/utils/bytemdMermaid'
 
 describe('bytemdMermaid adaptive viewport planning', () => {
-  it('auto-fits typical wide sequence diagrams cleanly to container width with hugging height', () => {
+  it('auto-fits typical wide sequence diagrams cleanly with top/bottom margin clearance', () => {
     const plan = computeMermaidViewportPlan(1120, 620, 820, 900)
     expect(plan.wide).toBe(true)
-    expect(plan.initialZoom).toBeCloseTo(788 / 1120, 1)
-    expect(plan.defaultHeight).toBeGreaterThanOrEqual(420)
-    expect(plan.defaultHeight).toBeLessThanOrEqual(720)
+    expect(plan.initialZoom).toBeCloseTo(772 / 1120, 1)
+    expect(plan.defaultHeight).toBeGreaterThanOrEqual(480)
+    expect(plan.defaultHeight).toBeLessThanOrEqual(760)
   })
 
-  it('clamps ultra-wide chains to a legible floor while keeping compact height', () => {
+  it('clamps ultra-wide chains to a legible floor while reserving generous vertical breathing room', () => {
     const plan = computeMermaidViewportPlan(2200, 110, 760, 900)
     expect(plan.wide).toBe(true)
     expect(plan.initialZoom).toBeGreaterThanOrEqual(0.42)
-    expect(plan.defaultHeight).toBeGreaterThanOrEqual(120)
-    expect(plan.defaultHeight).toBeLessThanOrEqual(220)
+    expect(plan.defaultHeight).toBeGreaterThanOrEqual(180)
+    expect(plan.defaultHeight).toBeLessThanOrEqual(260)
   })
 
   it('bounds tall vertical diagrams gently without exceeding viewport budget', () => {
     const plan = computeMermaidViewportPlan(251, 1603, 760, 900)
     expect(plan.wide).toBe(false)
     expect(plan.initialZoom).toBeGreaterThanOrEqual(0.55)
-    expect(plan.defaultHeight).toBeLessThanOrEqual(720)
+    expect(plan.defaultHeight).toBeLessThanOrEqual(760)
   })
 
-  it('keeps small diagrams at crisp 1:1 scale', () => {
+  it('keeps small diagrams at crisp 1:1 scale with vertical padding for controls clearance', () => {
     const plan = computeMermaidViewportPlan(360, 180, 820, 900)
     expect(plan.wide).toBe(false)
     expect(plan.initialZoom).toBe(1)
-    expect(plan.defaultHeight).toBe(212)
+    expect(plan.defaultHeight).toBe(278)
   })
 
   it('detects common Mermaid diagram types from source headers', () => {
