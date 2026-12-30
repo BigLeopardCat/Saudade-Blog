@@ -902,7 +902,7 @@ async fn article_html(
     if !meta.author.is_empty() {
         blog_posting["author"] = serde_json::json!({ "@type": "Person", "name": meta.author });
     }
-    if let Some(ref b) = base_str {
+    if let Some(b) = base_str {
         blog_posting["publisher"] = serde_json::json!({
             "@type": "Organization",
             "name": meta.title,
