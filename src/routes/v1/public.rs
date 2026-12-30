@@ -72,6 +72,7 @@ pub struct ArticleDetail {
 #[derive(Default, Deserialize)]
 pub struct PublicArticlesQuery {
     pub q: Option<String>,
+    pub ids: Option<String>,
     pub category_id: Option<i32>,
     pub tag: Option<String>,
     pub sort: Option<String>,
@@ -274,60 +275,108 @@ pub fn build_card(
     }
 }
 
-fn like_pattern(raw: &str) -> String {
-    let escaped = raw
-        .trim()
-        .replace('\\', "\\\\")
-        .replace('%', "\\%")
-        .replace('_', "\\_");
-    format!("%{escaped}%")
+#[derive(FromQueryResult)]
+pub(crate) struct ArticleSummaryRow {
+    pub id: i32,
+    pub title: String,
+    pub description: Option<String>,
+    pub content_preview: String,
+    pub category_id: Option<i32>,
+    pub is_top: Option<i32>,
+    pub status: Option<String>,
+    pub is_public: bool,
+    pub has_cover: bool,
+    pub created_at: chrono::NaiveDateTime,
+    pub updated_at: chrono::NaiveDateTime,
 }
 
-/// `GET /api/v1/public/articles`
-pub async fn list_articles(
-    State(state): State<Arc<AppState>>,
-    Query(query): Query<PublicArticlesQuery>,
-) -> Response {
-    let page = query.page.unwrap_or(1).max(1);
-    let page_size = query.page_size.unwrap_or(10).clamp(1, 50);
-    let sort = query.sort.as_deref().unwrap_or("latest");
+pub(crate) fn select_article_summary(
+    select: sea_orm::Select<note::Entity>,
+) -> sea_orm::Select<note::Entity> {
+    select
+        .select_only()
+        .column(note::Column::Id)
+        .column(note::Column::Title)
+        .column(note::Column::Description)
+        .column_as(
+            Expr::cust("LEFT(COALESCE(note.content, ''), 480)"),
+            "content_preview",
+        )
+        .column(note::Column::CategoryId)
+        .column(note::Column::IsTop)
+        .column(note::Column::Status)
+        .column(note::Column::IsPublic)
+        .column_as(
+            Expr::cust("NULLIF(btrim(COALESCE(note.cover, '')), '') IS NOT NULL"),
+            "has_cover",
+        )
+        .column(note::Column::CreatedAt)
+        .column(note::Column::UpdatedAt)
+}
 
-    let mut select = note::Entity::find().filter(public_condition());
-    if let Some(cid) = query.category_id {
-        if cid <= 0 {
-            return envelope::err(
-                StatusCode::BAD_REQUEST,
-                "invalid_category_id",
-                "分类编号无效",
-            );
+pub(crate) fn build_card_from_summary(
+    row: &ArticleSummaryRow,
+    categories: &HashMap<i32, String>,
+    tags: &HashMap<i32, Vec<String>>,
+    stats: &HashMap<i32, ArticleStats>,
+) -> ArticleCard {
+    let category = row.category_id.and_then(|id| {
+        categories.get(&id).map(|name| CategoryRef {
+            id,
+            name: name.clone(),
+        })
+    });
+    ArticleCard {
+        id: row.id,
+        title: row.title.clone(),
+        summary: article_summary(&row.description, &row.content_preview),
+        url: format!("/article/{}", row.id),
+        category,
+        tags: tags.get(&row.id).cloned().unwrap_or_default(),
+        is_top: row.is_top.unwrap_or(0) != 0,
+        stats: stats.get(&row.id).cloned().unwrap_or_default(),
+        created_at: row.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
+        updated_at: row.updated_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
+    }
+}
+
+pub(crate) fn like_pattern(raw: &str) -> String {
+    format!("%{}%", crate::search_core::like_escape(raw.trim()))
+}
+
+pub(crate) fn apply_article_tag_filter(
+    select: sea_orm::Select<note::Entity>,
+    tag: &str,
+) -> sea_orm::Select<note::Entity> {
+    let pat = like_pattern(tag);
+    let tagged = note_tag::Entity::find()
+        .select_only()
+        .column(note_tag::Column::NoteId)
+        .left_join(tag_one::Entity)
+        .left_join(tag_two::Entity)
+        .filter(
+            Condition::any()
+                .add(Expr::col((tag_one::Entity, tag_one::Column::Name)).ilike(&pat))
+                .add(Expr::col((tag_two::Entity, tag_two::Column::Name)).ilike(&pat)),
+        )
+        .into_query();
+    select.filter(note::Column::Id.in_subquery(tagged))
+}
+
+pub(crate) fn apply_article_search_filter(
+    mut select: sea_orm::Select<note::Entity>,
+    raw_q: &str,
+) -> sea_orm::Select<note::Entity> {
+    let mut terms = crate::search_core::split_terms(raw_q);
+    if terms.is_empty() {
+        let trimmed = raw_q.trim().to_lowercase();
+        if !trimmed.is_empty() {
+            terms.push(trimmed);
         }
-        select = select.filter(note::Column::CategoryId.eq(cid));
     }
-    if query.top_only.unwrap_or(false) {
-        select = select.filter(note::Column::IsTop.eq(1));
-    }
-    if let Some(tag) = query
-        .tag
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        let pat = like_pattern(tag);
-        let tagged = note_tag::Entity::find()
-            .select_only()
-            .column(note_tag::Column::NoteId)
-            .left_join(tag_one::Entity)
-            .left_join(tag_two::Entity)
-            .filter(
-                Condition::any()
-                    .add(Expr::col((tag_one::Entity, tag_one::Column::Name)).ilike(&pat))
-                    .add(Expr::col((tag_two::Entity, tag_two::Column::Name)).ilike(&pat)),
-            )
-            .into_query();
-        select = select.filter(note::Column::Id.in_subquery(tagged));
-    }
-    if let Some(q) = query.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        let pat = like_pattern(q);
+    terms.truncate(8);
+    for term in terms {
+        let pat = like_pattern(&term);
         let tagged = note_tag::Entity::find()
             .select_only()
             .column(note_tag::Column::NoteId)
@@ -347,83 +396,175 @@ pub async fn list_articles(
                 .add(note::Column::Id.in_subquery(tagged)),
         );
     }
+    select
+}
 
-    let total = match select.clone().count(&state.db).await {
+pub(crate) async fn load_category_names<C: ConnectionTrait>(
+    db: &C,
+    cat_ids: &[i32],
+) -> Result<HashMap<i32, String>, DbErr> {
+    if cat_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows = category::Entity::find()
+        .select_only()
+        .column(category::Column::Id)
+        .column(category::Column::Name)
+        .filter(category::Column::Id.is_in(cat_ids.iter().copied()))
+        .into_tuple::<(i32, String)>()
+        .all(db)
+        .await?;
+    Ok(rows.into_iter().collect())
+}
+
+/// `GET /api/v1/public/articles`
+pub async fn list_articles(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<PublicArticlesQuery>,
+) -> Response {
+    let page = query.page.unwrap_or(1).max(1);
+    let page_size = query.page_size.unwrap_or(10).clamp(1, 50);
+    let sort = query.sort.as_deref().unwrap_or("latest");
+
+    let requested_ids: Option<Vec<i32>> = match query
+        .ids
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(raw) => {
+            let mut parsed = Vec::new();
+            for part in raw.split(',').take(50) {
+                let s = part.trim();
+                if s.is_empty() {
+                    continue;
+                }
+                match s.parse::<i32>() {
+                    Ok(v) if v > 0 => {
+                        if !parsed.contains(&v) {
+                            parsed.push(v);
+                        }
+                    }
+                    _ => {
+                        return envelope::err(
+                            StatusCode::BAD_REQUEST,
+                            "invalid_article_ids",
+                            "文章编号列表无效",
+                        );
+                    }
+                }
+            }
+            if parsed.is_empty() {
+                return envelope::ok_paged(Vec::<ArticleCard>::new(), 0, page, page_size);
+            }
+            Some(parsed)
+        }
+        None => None,
+    };
+
+    let mut select = note::Entity::find().filter(public_condition());
+    if let Some(ref id_list) = requested_ids {
+        select = select.filter(note::Column::Id.is_in(id_list.iter().copied()));
+    }
+    if let Some(cid) = query.category_id {
+        if cid <= 0 {
+            return envelope::err(
+                StatusCode::BAD_REQUEST,
+                "invalid_category_id",
+                "分类编号无效",
+            );
+        }
+        select = select.filter(note::Column::CategoryId.eq(cid));
+    }
+    if query.top_only.unwrap_or(false) {
+        select = select.filter(note::Column::IsTop.eq(1));
+    }
+    if let Some(tag) = query
+        .tag
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        select = apply_article_tag_filter(select, tag);
+    }
+    if let Some(q) = query.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        select = apply_article_search_filter(select, q);
+    }
+
+    let ordered = match sort {
+        "views" => select_article_summary(select.clone())
+            .order_by(
+                Expr::cust(
+                    "COALESCE((SELECT SUM(cnt) FROM note_view WHERE note_view.note_id = note.id), 0)",
+                ),
+                sea_orm::Order::Desc,
+            )
+            .order_by_desc(note::Column::CreatedAt)
+            .order_by_desc(note::Column::Id),
+        "likes" => select_article_summary(select.clone())
+            .order_by(
+                Expr::cust(
+                    "COALESCE((SELECT COUNT(*) FROM note_like WHERE note_like.note_id = note.id), 0)",
+                ),
+                sea_orm::Order::Desc,
+            )
+            .order_by_desc(note::Column::CreatedAt)
+            .order_by_desc(note::Column::Id),
+        _ => select_article_summary(select.clone())
+            .order_by_desc(note::Column::IsTop)
+            .order_by_desc(note::Column::CreatedAt)
+            .order_by_desc(note::Column::Id),
+    };
+
+    let (total_res, rows_res) = tokio::join!(
+        select.count(&state.db),
+        ordered
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+            .into_model::<ArticleSummaryRow>()
+            .all(&state.db),
+    );
+    let total = match total_res {
         Ok(c) => c as i64,
         Err(error) => return envelope::db_err("v1_public_articles_count", &error),
     };
-
-    // For views/likes sorting, load matching rows (personal blog corpus is compact) and rank by real stats.
-    let (rows, preloaded_stats) = if matches!(sort, "views" | "likes") {
-        let all = match select
-            .order_by_desc(note::Column::IsTop)
-            .order_by_desc(note::Column::CreatedAt)
-            .all(&state.db)
-            .await
-        {
-            Ok(r) => r,
-            Err(error) => return envelope::db_err("v1_public_articles_rank", &error),
-        };
-        let ids: Vec<i32> = all.iter().map(|n| n.id).collect();
-        let stats_map = match load_article_stats(&state.db, &ids).await {
-            Ok(m) => m,
-            Err(error) => return envelope::db_err("v1_public_articles_stats", &error),
-        };
-        let mut ranked = all;
-        ranked.sort_by(|a, b| {
-            let sa = stats_map.get(&a.id);
-            let sb = stats_map.get(&b.id);
-            let ka = sa
-                .map(|s| if sort == "views" { s.views } else { s.likes })
-                .unwrap_or(0);
-            let kb = sb
-                .map(|s| if sort == "views" { s.views } else { s.likes })
-                .unwrap_or(0);
-            kb.cmp(&ka).then_with(|| b.created_at.cmp(&a.created_at))
-        });
-        let start = ((page - 1) * page_size) as usize;
-        let sliced = ranked
-            .into_iter()
-            .skip(start)
-            .take(page_size as usize)
-            .collect::<Vec<_>>();
-        (sliced, Some(stats_map))
-    } else {
-        let list = match select
-            .order_by_desc(note::Column::IsTop)
-            .order_by_desc(note::Column::CreatedAt)
-            .order_by_desc(note::Column::Id)
-            .offset((page - 1) * page_size)
-            .limit(page_size)
-            .all(&state.db)
-            .await
-        {
-            Ok(r) => r,
-            Err(error) => return envelope::db_err("v1_public_articles_list", &error),
-        };
-        (list, None)
+    let mut rows = match rows_res {
+        Ok(r) => r,
+        Err(error) => return envelope::db_err("v1_public_articles_list", &error),
     };
+    if let Some(ref id_list) = requested_ids {
+        let rank: HashMap<i32, usize> = id_list.iter().enumerate().map(|(i, &id)| (id, i)).collect();
+        rows.sort_by_key(|row| rank.get(&row.id).copied().unwrap_or(usize::MAX));
+    }
 
     let ids: Vec<i32> = rows.iter().map(|n| n.id).collect();
-    let tag_map = match load_article_tags(&state.db, &ids).await {
+    let cat_ids: Vec<i32> = rows
+        .iter()
+        .filter_map(|n| n.category_id)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let (tag_res, stats_res, cat_res) = tokio::join!(
+        load_article_tags(&state.db, &ids),
+        load_article_stats(&state.db, &ids),
+        load_category_names(&state.db, &cat_ids),
+    );
+    let tag_map = match tag_res {
         Ok(m) => m,
         Err(error) => return envelope::db_err("v1_public_articles_tags", &error),
     };
-    let stats_map = match preloaded_stats {
-        Some(m) => m,
-        None => match load_article_stats(&state.db, &ids).await {
-            Ok(m) => m,
-            Err(error) => return envelope::db_err("v1_public_articles_stats", &error),
-        },
+    let stats_map = match stats_res {
+        Ok(m) => m,
+        Err(error) => return envelope::db_err("v1_public_articles_stats", &error),
     };
-    let cat_map: HashMap<i32, String> = match category::Entity::find().all(&state.db).await {
-        Ok(c) => c.into_iter().map(|item| (item.id, item.name)).collect(),
+    let cat_map = match cat_res {
+        Ok(m) => m,
         Err(error) => return envelope::db_err("v1_public_articles_cats", &error),
     };
 
     let items: Vec<ArticleCard> = rows
         .iter()
-        .map(|row| build_card(row, &cat_map, &tag_map, &stats_map))
+        .map(|row| build_card_from_summary(row, &cat_map, &tag_map, &stats_map))
         .collect();
     envelope::ok_paged(items, total, page, page_size)
 }

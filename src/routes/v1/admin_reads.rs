@@ -11,7 +11,10 @@ use sea_orm::{
     QueryFilter, QueryOrder, QuerySelect, Statement,
 };
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use crate::{
     authz,
@@ -25,8 +28,10 @@ use super::{
     auth::require_admin,
     envelope,
     public::{
-        build_card, extract_headings, load_article_stats, load_article_tags, ArticleCard,
-        ArticleHeading,
+        apply_article_search_filter, apply_article_tag_filter, build_card,
+        build_card_from_summary, extract_headings, like_pattern, load_article_stats,
+        load_article_tags, load_category_names, select_article_summary, ArticleCard,
+        ArticleHeading, ArticleSummaryRow,
     },
 };
 
@@ -76,77 +81,45 @@ pub async fn overview(
     };
     let days = query.days.unwrap_or(7).clamp(1, 90);
 
-    let articles_total = match note::Entity::find()
-        .filter(note::Column::DraftOf.is_null())
-        .count(&state.db)
-        .await
-    {
-        Ok(c) => c as i64,
-        Err(e) => return envelope::db_err("v1_admin_overview_articles", &e),
-    };
-    let articles_public = match note::Entity::find()
-        .filter(public_condition())
-        .count(&state.db)
-        .await
-    {
-        Ok(c) => c as i64,
-        Err(e) => return envelope::db_err("v1_admin_overview_public", &e),
-    };
-    let articles_draft = (articles_total - articles_public).max(0);
-
-    let recent_views = match CountSum::find_by_statement(Statement::from_sql_and_values(
-        DatabaseBackend::Postgres,
-        "SELECT COALESCE(SUM(cnt), 0)::bigint AS total FROM note_view \
-         WHERE view_date >= (CURRENT_DATE - ($1::int - 1))",
-        vec![(days as i32).into()],
-    ))
-    .one(&state.db)
-    .await
-    {
-        Ok(Some(r)) => r.total,
-        Ok(None) => 0,
-        Err(e) => return envelope::db_err("v1_admin_overview_views", &e),
-    };
-
-    let pending_comments = match note_comment::Entity::find()
-        .filter(note_comment::Column::Approved.eq(0))
-        .filter(note_comment::Column::IsDeleted.eq(0))
-        .count(&state.db)
-        .await
-    {
-        Ok(c) => c as i64,
-        Err(e) => return envelope::db_err("v1_admin_overview_comments", &e),
-    };
-
-    let pending_guestbook = match talk::Entity::find()
-        .filter(talk::Column::Src.eq("board"))
-        .filter(talk::Column::Approved.eq(0))
-        .count(&state.db)
-        .await
-    {
-        Ok(c) => c as i64,
-        Err(e) => return envelope::db_err("v1_admin_overview_guestbook", &e),
-    };
-
-    let accounts_total = match user::Entity::find().count(&state.db).await {
-        Ok(c) => c as i64,
-        Err(e) => return envelope::db_err("v1_admin_overview_accounts", &e),
-    };
-
-    let open_todos = match dashboard_todo::Entity::find()
-        .filter(dashboard_todo::Column::UserId.eq(actor.id))
-        .filter(dashboard_todo::Column::Done.eq(false))
-        .count(&state.db)
-        .await
-    {
-        Ok(c) => c as i64,
-        Err(e) => return envelope::db_err("v1_admin_overview_todos", &e),
-    };
-
-    let pending_quota_requests = quota_route::quota_pending_count(&state.db).await;
-
-    let support_stats =
-        match SupportOverviewStats::find_by_statement(Statement::from_sql_and_values(
+    let (
+        articles_total_res,
+        articles_public_res,
+        recent_views_res,
+        pending_comments_res,
+        pending_guestbook_res,
+        accounts_total_res,
+        open_todos_res,
+        pending_quota_requests,
+        support_stats_res,
+    ) = tokio::join!(
+        note::Entity::find()
+            .filter(note::Column::DraftOf.is_null())
+            .count(&state.db),
+        note::Entity::find()
+            .filter(public_condition())
+            .count(&state.db),
+        CountSum::find_by_statement(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "SELECT COALESCE(SUM(cnt), 0)::bigint AS total FROM note_view \
+             WHERE view_date >= (CURRENT_DATE - ($1::int - 1))",
+            vec![(days as i32).into()],
+        ))
+        .one(&state.db),
+        note_comment::Entity::find()
+            .filter(note_comment::Column::Approved.eq(0))
+            .filter(note_comment::Column::IsDeleted.eq(0))
+            .count(&state.db),
+        talk::Entity::find()
+            .filter(talk::Column::Src.eq("board"))
+            .filter(talk::Column::Approved.eq(0))
+            .count(&state.db),
+        user::Entity::find().count(&state.db),
+        dashboard_todo::Entity::find()
+            .filter(dashboard_todo::Column::UserId.eq(actor.id))
+            .filter(dashboard_todo::Column::Done.eq(false))
+            .count(&state.db),
+        quota_route::quota_pending_count(&state.db),
+        SupportOverviewStats::find_by_statement(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             "SELECT \
            COUNT(*) FILTER (WHERE status = 'waiting_staff')::bigint AS pending_cases, \
@@ -155,17 +128,48 @@ pub async fn overview(
          FROM support_case",
             vec![],
         ))
-        .one(&state.db)
-        .await
-        {
-            Ok(Some(s)) => s,
-            Ok(None) => SupportOverviewStats {
-                pending_cases: 0,
-                rated_count: 0,
-                avg_rating: None,
-            },
-            Err(e) => return envelope::db_err("v1_admin_overview_support", &e),
-        };
+        .one(&state.db),
+    );
+
+    let articles_total = match articles_total_res {
+        Ok(c) => c as i64,
+        Err(e) => return envelope::db_err("v1_admin_overview_articles", &e),
+    };
+    let articles_public = match articles_public_res {
+        Ok(c) => c as i64,
+        Err(e) => return envelope::db_err("v1_admin_overview_public", &e),
+    };
+    let articles_draft = (articles_total - articles_public).max(0);
+    let recent_views = match recent_views_res {
+        Ok(Some(r)) => r.total,
+        Ok(None) => 0,
+        Err(e) => return envelope::db_err("v1_admin_overview_views", &e),
+    };
+    let pending_comments = match pending_comments_res {
+        Ok(c) => c as i64,
+        Err(e) => return envelope::db_err("v1_admin_overview_comments", &e),
+    };
+    let pending_guestbook = match pending_guestbook_res {
+        Ok(c) => c as i64,
+        Err(e) => return envelope::db_err("v1_admin_overview_guestbook", &e),
+    };
+    let accounts_total = match accounts_total_res {
+        Ok(c) => c as i64,
+        Err(e) => return envelope::db_err("v1_admin_overview_accounts", &e),
+    };
+    let open_todos = match open_todos_res {
+        Ok(c) => c as i64,
+        Err(e) => return envelope::db_err("v1_admin_overview_todos", &e),
+    };
+    let support_stats = match support_stats_res {
+        Ok(Some(s)) => s,
+        Ok(None) => SupportOverviewStats {
+            pending_cases: 0,
+            rated_count: 0,
+            avg_rating: None,
+        },
+        Err(e) => return envelope::db_err("v1_admin_overview_support", &e),
+    };
 
     envelope::ok(AdminOverview {
         days,
@@ -189,6 +193,7 @@ pub struct AdminArticlesQuery {
     pub q: Option<String>,
     pub status: Option<String>,
     pub category_id: Option<i32>,
+    pub tag: Option<String>,
     pub page: Option<u64>,
     pub page_size: Option<u64>,
 }
@@ -231,52 +236,69 @@ pub async fn list_articles(
             _ => {}
         }
     }
+    if let Some(tag) = query
+        .tag
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        select = apply_article_tag_filter(select, tag);
+    }
     if let Some(q) = query.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        let pat = format!("%{}%", q.replace('%', "\\%").replace('_', "\\_"));
-        select = select.filter(
-            Condition::any()
-                .add(Expr::col(note::Column::Title).ilike(&pat))
-                .add(Expr::col(note::Column::Description).ilike(&pat)),
-        );
+        select = apply_article_search_filter(select, q);
     }
 
-    let total = match select.clone().count(&state.db).await {
+    let (total_res, rows_res) = tokio::join!(
+        select.clone().count(&state.db),
+        select_article_summary(select)
+            .order_by_desc(note::Column::UpdatedAt)
+            .order_by_desc(note::Column::Id)
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+            .into_model::<ArticleSummaryRow>()
+            .all(&state.db),
+    );
+    let total = match total_res {
         Ok(c) => c as i64,
         Err(e) => return envelope::db_err("v1_admin_articles_count", &e),
     };
-    let rows = match select
-        .order_by_desc(note::Column::UpdatedAt)
-        .order_by_desc(note::Column::Id)
-        .offset((page - 1) * page_size)
-        .limit(page_size)
-        .all(&state.db)
-        .await
-    {
+    let rows = match rows_res {
         Ok(r) => r,
         Err(e) => return envelope::db_err("v1_admin_articles_list", &e),
     };
 
     let ids: Vec<i32> = rows.iter().map(|n| n.id).collect();
-    let tag_map = match load_article_tags(&state.db, &ids).await {
+    let cat_ids: Vec<i32> = rows
+        .iter()
+        .filter_map(|n| n.category_id)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let (tag_res, stats_res, cat_res) = tokio::join!(
+        load_article_tags(&state.db, &ids),
+        load_article_stats(&state.db, &ids),
+        load_category_names(&state.db, &cat_ids),
+    );
+    let tag_map = match tag_res {
         Ok(m) => m,
         Err(e) => return envelope::db_err("v1_admin_articles_tags", &e),
     };
-    let stats_map = match load_article_stats(&state.db, &ids).await {
+    let stats_map = match stats_res {
         Ok(m) => m,
         Err(e) => return envelope::db_err("v1_admin_articles_stats", &e),
     };
-    let cat_map: HashMap<i32, String> = match category::Entity::find().all(&state.db).await {
-        Ok(c) => c.into_iter().map(|item| (item.id, item.name)).collect(),
+    let cat_map = match cat_res {
+        Ok(m) => m,
         Err(e) => return envelope::db_err("v1_admin_articles_cats", &e),
     };
 
     let items: Vec<AdminArticleCard> = rows
         .iter()
         .map(|row| AdminArticleCard {
-            card: build_card(row, &cat_map, &tag_map, &stats_map),
+            card: build_card_from_summary(row, &cat_map, &tag_map, &stats_map),
             status: row.status.clone(),
             is_public: row.is_public,
-            has_cover: row.cover.as_deref().is_some_and(|s| !s.trim().is_empty()),
+            has_cover: row.has_cover,
         })
         .collect();
     envelope::ok_paged(items, total, page, page_size)
@@ -463,6 +485,17 @@ pub struct AccountDto {
     pub chat_quota_limit: i32,
 }
 
+#[derive(FromQueryResult)]
+struct AccountRowProjection {
+    id: i32,
+    username: String,
+    nickname: Option<String>,
+    role: String,
+    status: i16,
+    muted_until: Option<chrono::NaiveDateTime>,
+    chat_quota_used: i32,
+}
+
 /// `GET /api/v1/admin/accounts`
 pub async fn list_accounts(
     State(state): State<Arc<AppState>>,
@@ -473,7 +506,20 @@ pub async fn list_accounts(
         return *resp;
     }
     let limit = query.limit.unwrap_or(20).clamp(1, 50);
-    let mut select = user::Entity::find();
+    let listable_roles: Vec<&str> = authz::KNOWN_ROLES
+        .into_iter()
+        .filter(|role| authz::is_listable_role(role))
+        .collect();
+    let mut select = user::Entity::find()
+        .select_only()
+        .column(user::Column::Id)
+        .column(user::Column::Username)
+        .column(user::Column::Nickname)
+        .column(user::Column::Role)
+        .column(user::Column::Status)
+        .column(user::Column::MutedUntil)
+        .column(user::Column::ChatQuotaUsed)
+        .filter(user::Column::Role.is_in(listable_roles));
     if let Some(role) = query
         .role
         .as_deref()
@@ -483,7 +529,7 @@ pub async fn list_accounts(
         select = select.filter(user::Column::Role.eq(role));
     }
     if let Some(q) = query.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        let pat = format!("%{}%", q.replace('%', "\\%").replace('_', "\\_"));
+        let pat = like_pattern(q);
         select = select.filter(
             Condition::any()
                 .add(Expr::col(user::Column::Username).ilike(&pat))
@@ -493,18 +539,18 @@ pub async fn list_accounts(
     match select
         .order_by_asc(user::Column::Id)
         .limit(limit)
+        .into_model::<AccountRowProjection>()
         .all(&state.db)
         .await
     {
         Ok(rows) => envelope::ok(
             rows.into_iter()
-                .filter(|u| authz::is_listable_role(&u.role))
                 .map(|u| {
                     let chat_quota_limit = quota_route::limit_of(&u.role);
                     AccountDto {
                         id: u.id,
                         username: u.username,
-                        nickname: u.nickname,
+                        nickname: u.nickname.unwrap_or_default(),
                         role: u.role,
                         status: u.status,
                         muted_until: u

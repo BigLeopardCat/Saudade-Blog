@@ -4,6 +4,7 @@ import SeoHelmet from '../../components/SeoHelmet';
 import {t, useLocale} from '../../i18n';
 import {useAuthToken} from '../../utils/useAuthToken';
 import {useSupportTopicsQuery} from '../../store/publicContentApi';
+import {useOptionalQueryParam} from '../../utils/useOptionalQueryParam';
 import {runtimeBaseURL} from '../../utils/runtimeApi';
 import {useRead, useWrite, type Action, type CaseKind, type Detail, type Entry, type Page, type Status, type Ticket} from './api';
 import './support.css';
@@ -496,11 +497,20 @@ export function Desk({staff, token, compact = false, draftPreset, onClearPreset}
 }) {
     const locale = useLocale();
     const base = staff ? '/api/v1/admin/support/cases' : '/api/v1/me/support/cases';
-    const [selected, select] = useState<number | null>(null);
+    const rawCaseId = useOptionalQueryParam('caseId');
+    const urlCaseId = /^\d+$/.test(rawCaseId) && Number(rawCaseId) > 0 ? Number(rawCaseId) : null;
+    const [selected, select] = useState<number | null>(urlCaseId);
     const [compose, setCompose] = useState(false);
     const [status, setStatus] = useState('');
     const [cursors, setCursors] = useState<number[]>([]);
     const [revision, refresh] = useState(0);
+
+    useEffect(() => {
+        if (urlCaseId !== null) {
+            select(urlCaseId);
+            setCompose(false);
+        }
+    }, [urlCaseId]);
 
     useEffect(() => {
         if (draftPreset && !staff) {

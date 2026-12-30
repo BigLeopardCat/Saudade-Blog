@@ -162,29 +162,19 @@ pub async fn get_inbox(
         .filter(|s| !s.is_empty() && s.chars().count() <= 120)
         .map(escape_ilike);
 
-    let unread_notifications = match user_notification::Entity::find()
+    let unread_notif_fut = user_notification::Entity::find()
         .filter(user_notification::Column::UserId.eq(actor.id))
         .filter(user_notification::Column::DeletedAt.is_null())
         .filter(user_notification::Column::IsRead.eq(false))
-        .count(&state.db)
-        .await
-    {
-        Ok(c) => c as i64,
-        Err(error) => return envelope::db_err("v1_me_unread_notifications", &error),
-    };
+        .count(&state.db);
 
-    let unread_messages = match user_message::Entity::find()
+    let unread_msg_fut = user_message::Entity::find()
         .filter(user_message::Column::ToUserId.eq(actor.id))
         .filter(user_message::Column::RecipientDeletedAt.is_null())
         .filter(user_message::Column::IsRead.eq(false))
-        .count(&state.db)
-        .await
-    {
-        Ok(c) => c as i64,
-        Err(error) => return envelope::db_err("v1_me_unread_messages", &error),
-    };
+        .count(&state.db);
 
-    let (notifications, notifications_total, notifications_has_more) =
+    let notif_fut = async {
         if matches!(kind, "overview" | "notifications") {
             let mut q = user_notification::Entity::find()
                 .filter(user_notification::Column::UserId.eq(actor.id))
@@ -209,77 +199,88 @@ pub async fn get_inbox(
                         ),
                 );
             }
-            let total = match q.clone().count(&state.db).await {
-                Ok(c) => c as i64,
-                Err(error) => return envelope::db_err("v1_me_notifications_count", &error),
-            };
-            match q
-                .order_by_desc(user_notification::Column::CreatedAt)
-                .order_by_desc(user_notification::Column::Id)
-                .offset(offset)
-                .limit(limit)
-                .all(&state.db)
-                .await
-            {
-                Ok(rows) => {
-                    let has_more = offset.saturating_add(limit) < total as u64;
-                    (
-                        Some(rows.into_iter().map(project_inbox_notification).collect()),
-                        Some(total),
-                        Some(has_more),
-                    )
-                }
-                Err(error) => return envelope::db_err("v1_me_notifications", &error),
-            }
-        } else {
-            (None, None, None)
-        };
-
-    let (messages, messages_total, messages_has_more) = if matches!(kind, "overview" | "messages") {
-        let mut q = user_message::Entity::find()
-            .filter(user_message::Column::ToUserId.eq(actor.id))
-            .filter(user_message::Column::RecipientDeletedAt.is_null());
-        if unread_only {
-            q = q.filter(user_message::Column::IsRead.eq(false));
-        }
-        if important_only {
-            q = q.filter(user_message::Column::IsImportant.eq(true));
-        }
-        if let Some(ref pat) = search_pattern {
-            q = q.filter(
-                Condition::any()
-                    .add(Expr::col(user_message::Column::Title).ilike(pat))
-                    .add(
-                        Condition::all()
-                            .add(user_message::Column::IsSensitive.eq(false))
-                            .add(Expr::col(user_message::Column::Content).ilike(pat)),
-                    ),
+            let (total_res, rows_res) = tokio::join!(
+                q.clone().count(&state.db),
+                q.order_by_desc(user_notification::Column::CreatedAt)
+                    .order_by_desc(user_notification::Column::Id)
+                    .offset(offset)
+                    .limit(limit)
+                    .all(&state.db),
             );
+            let total = total_res.map_err(|e| ("v1_me_notifications_count", e))? as i64;
+            let rows = rows_res.map_err(|e| ("v1_me_notifications", e))?;
+            let has_more = offset.saturating_add(limit) < total as u64;
+            Ok((
+                Some(rows.into_iter().map(project_inbox_notification).collect()),
+                Some(total),
+                Some(has_more),
+            ))
+        } else {
+            Ok((None, None, None))
         }
-        let total = match q.clone().count(&state.db).await {
-            Ok(c) => c as i64,
-            Err(error) => return envelope::db_err("v1_me_messages_count", &error),
-        };
-        match q
-            .order_by_desc(user_message::Column::CreatedAt)
-            .order_by_desc(user_message::Column::Id)
-            .offset(offset)
-            .limit(limit)
-            .all(&state.db)
-            .await
-        {
-            Ok(rows) => {
-                let has_more = offset.saturating_add(limit) < total as u64;
-                (
-                    Some(rows.into_iter().map(project_inbox_message).collect()),
-                    Some(total),
-                    Some(has_more),
-                )
+    };
+
+    let msg_fut = async {
+        if matches!(kind, "overview" | "messages") {
+            let mut q = user_message::Entity::find()
+                .filter(user_message::Column::ToUserId.eq(actor.id))
+                .filter(user_message::Column::RecipientDeletedAt.is_null());
+            if unread_only {
+                q = q.filter(user_message::Column::IsRead.eq(false));
             }
-            Err(error) => return envelope::db_err("v1_me_messages", &error),
+            if important_only {
+                q = q.filter(user_message::Column::IsImportant.eq(true));
+            }
+            if let Some(ref pat) = search_pattern {
+                q = q.filter(
+                    Condition::any()
+                        .add(Expr::col(user_message::Column::Title).ilike(pat))
+                        .add(
+                            Condition::all()
+                                .add(user_message::Column::IsSensitive.eq(false))
+                                .add(Expr::col(user_message::Column::Content).ilike(pat)),
+                        ),
+                );
+            }
+            let (total_res, rows_res) = tokio::join!(
+                q.clone().count(&state.db),
+                q.order_by_desc(user_message::Column::CreatedAt)
+                    .order_by_desc(user_message::Column::Id)
+                    .offset(offset)
+                    .limit(limit)
+                    .all(&state.db),
+            );
+            let total = total_res.map_err(|e| ("v1_me_messages_count", e))? as i64;
+            let rows = rows_res.map_err(|e| ("v1_me_messages", e))?;
+            let has_more = offset.saturating_add(limit) < total as u64;
+            Ok((
+                Some(rows.into_iter().map(project_inbox_message).collect()),
+                Some(total),
+                Some(has_more),
+            ))
+        } else {
+            Ok((None, None, None))
         }
-    } else {
-        (None, None, None)
+    };
+
+    let (unread_notif_res, unread_msg_res, notif_res, msg_res) =
+        tokio::join!(unread_notif_fut, unread_msg_fut, notif_fut, msg_fut);
+
+    let unread_notifications = match unread_notif_res {
+        Ok(c) => c as i64,
+        Err(error) => return envelope::db_err("v1_me_unread_notifications", &error),
+    };
+    let unread_messages = match unread_msg_res {
+        Ok(c) => c as i64,
+        Err(error) => return envelope::db_err("v1_me_unread_messages", &error),
+    };
+    let (notifications, notifications_total, notifications_has_more) = match notif_res {
+        Ok(v) => v,
+        Err((tag, error)) => return envelope::db_err(tag, &error),
+    };
+    let (messages, messages_total, messages_has_more) = match msg_res {
+        Ok(v) => v,
+        Err((tag, error)) => return envelope::db_err(tag, &error),
     };
 
     envelope::ok(InboxResponse {
@@ -415,12 +416,16 @@ pub async fn get_activity(
             std::collections::HashMap::new()
         } else {
             match note::Entity::find()
+                .select_only()
+                .column(note::Column::Id)
+                .column(note::Column::Title)
                 .filter(note::Column::Id.is_in(note_ids))
                 .filter(public_condition())
+                .into_tuple::<(i32, String)>()
                 .all(&state.db)
                 .await
             {
-                Ok(rows) => rows.into_iter().map(|n| (n.id, n.title)).collect(),
+                Ok(rows) => rows.into_iter().collect(),
                 Err(error) => return envelope::db_err("v1_me_favorite_notes", &error),
             }
         };
@@ -512,7 +517,10 @@ pub async fn add_favorite(
     run_idempotent(&state.db, ctx, || async move {
         let db = &state_op.db;
         let exists = note::Entity::find_by_id(article_id)
+            .select_only()
+            .column(note::Column::Id)
             .filter(public_condition())
+            .into_tuple::<i32>()
             .one(db)
             .await
             .map_err(|e| envelope::db_err("v1_fav_check_note", &e))?;

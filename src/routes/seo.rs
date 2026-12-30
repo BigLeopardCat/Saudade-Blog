@@ -13,7 +13,10 @@ use axum::{
     response::Response,
 };
 use chrono::{FixedOffset, TimeZone};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use sea_orm::{
+    sea_query::Expr, ColumnTrait, EntityTrait, FromQueryResult, QueryFilter, QueryOrder,
+    QuerySelect,
+};
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -47,6 +50,32 @@ struct SiteMeta {
     author: String,
     github: String,
     bilibili: String,
+}
+
+#[derive(FromQueryResult)]
+struct SeoNoteRow {
+    id: i32,
+    title: String,
+    description: Option<String>,
+    content_preview: String,
+    category_id: Option<i32>,
+    created_at: chrono::NaiveDateTime,
+    updated_at: chrono::NaiveDateTime,
+}
+
+fn select_seo_note_summary(select: sea_orm::Select<note::Entity>) -> sea_orm::Select<note::Entity> {
+    select
+        .select_only()
+        .column(note::Column::Id)
+        .column(note::Column::Title)
+        .column(note::Column::Description)
+        .column_as(
+            Expr::cust("LEFT(COALESCE(note.content, ''), 480)"),
+            "content_preview",
+        )
+        .column(note::Column::CategoryId)
+        .column(note::Column::CreatedAt)
+        .column(note::Column::UpdatedAt)
 }
 
 type TemplateCacheEntry = (PathBuf, Option<SystemTime>, String);
@@ -720,12 +749,12 @@ pub async fn serve_home_html(State(st): State<Arc<AppState>>) -> Result<Response
     let site = site_base();
     let base_str = site.as_ref().map(|u| u.as_str());
 
-    let notes = note::Entity::find()
-        .filter(public_condition())
+    let notes = select_seo_note_summary(note::Entity::find().filter(public_condition()))
         .order_by_desc(note::Column::IsTop)
         .order_by_desc(note::Column::CreatedAt)
         .order_by_desc(note::Column::Id)
         .limit(HOME_SNAPSHOT_LIMIT)
+        .into_model::<SeoNoteRow>()
         .all(&st.db)
         .await
         .unwrap_or_default();
@@ -736,7 +765,7 @@ pub async fn serve_home_html(State(st): State<Arc<AppState>>) -> Result<Response
         html_escape(&meta.description),
     );
     for row in &notes {
-        let summary = article_summary(&row.description, &row.content);
+        let summary = article_summary(&row.description, &row.content_preview);
         snapshot.push_str(&format!(
             "<li><a href=\"/article/{}\">{}</a> — {}</li>",
             row.id,
@@ -1039,12 +1068,16 @@ pub async fn category_html(
     };
 
     let notes = note::Entity::find()
+        .select_only()
+        .column(note::Column::Id)
+        .column(note::Column::Title)
         .filter(public_condition())
         .filter(note::Column::CategoryId.eq(cat.id))
         .order_by_desc(note::Column::IsTop)
         .order_by_desc(note::Column::CreatedAt)
         .order_by_desc(note::Column::Id)
         .limit(CATEGORY_SNAPSHOT_LIMIT)
+        .into_tuple::<(i32, String)>()
         .all(&st.db)
         .await
         .unwrap_or_default();
@@ -1063,11 +1096,11 @@ pub async fn category_html(
         html_escape(&cat.name),
         html_escape(&desc),
     );
-    for row in &notes {
+    for (note_id, title) in &notes {
         snapshot.push_str(&format!(
             "<li><a href=\"/article/{}\">{}</a></li>",
-            row.id,
-            html_escape(&row.title),
+            note_id,
+            html_escape(title),
         ));
     }
     snapshot.push_str("</ul></main>");
@@ -1131,11 +1164,11 @@ pub async fn rss_xml(State(st): State<Arc<AppState>>) -> Result<Response, Status
         .map(|c| (c.id, c.name))
         .collect();
 
-    let notes = note::Entity::find()
-        .filter(public_condition())
+    let notes = select_seo_note_summary(note::Entity::find().filter(public_condition()))
         .order_by_desc(note::Column::CreatedAt)
         .order_by_desc(note::Column::Id)
         .limit(RSS_ITEM_LIMIT)
+        .into_model::<SeoNoteRow>()
         .all(&st.db)
         .await
         .map_err(|error| {
@@ -1169,7 +1202,7 @@ pub async fn rss_xml(State(st): State<Arc<AppState>>) -> Result<Response, Status
 
     for row in notes {
         let link = page_url(&site, &["article", &row.id.to_string()]);
-        let summary = article_summary(&row.description, &row.content);
+        let summary = article_summary(&row.description, &row.content_preview);
         xml.push_str("    <item>\n");
         xml.push_str(&format!("      <title>{}</title>\n", xml_escape(&row.title)));
         xml.push_str(&format!("      <link>{}</link>\n", xml_escape(&link)));
@@ -1216,11 +1249,11 @@ pub async fn llms_txt(State(st): State<Arc<AppState>>) -> Result<Response, Statu
         })?;
     let cat_map: HashMap<i32, String> = cats.iter().map(|c| (c.id, c.name.clone())).collect();
 
-    let notes = note::Entity::find()
-        .filter(public_condition())
+    let notes = select_seo_note_summary(note::Entity::find().filter(public_condition()))
         .order_by_desc(note::Column::UpdatedAt)
         .order_by_desc(note::Column::Id)
         .limit(LLMS_ITEM_LIMIT)
+        .into_model::<SeoNoteRow>()
         .all(&st.db)
         .await
         .map_err(|error| {
@@ -1269,7 +1302,7 @@ pub async fn llms_txt(State(st): State<Arc<AppState>>) -> Result<Response, Statu
     for row in notes {
         let html_url = page_url(&site, &["article", &row.id.to_string()]);
         let md_url = page_url(&site, &["article", &format!("{}.md", row.id)]);
-        let summary = article_summary(&row.description, &row.content).replace('\n', " ");
+        let summary = article_summary(&row.description, &row.content_preview).replace('\n', " ");
         let cat = row
             .category_id
             .and_then(|cid| cat_map.get(&cid))

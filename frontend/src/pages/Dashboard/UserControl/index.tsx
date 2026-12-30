@@ -28,13 +28,19 @@ const EMPTY: webInfo = {
     socialQQ: '',
 };
 
+import { useOptionalQueryParam } from '../../../utils/useOptionalQueryParam'
+
 const UserControl = () => {
     const navigate = useNavigate()
     const dispatch = useDispatch<AppDispatch>()
-    // 落在哪个页签，默认第一个。图库页那颗「R2 存储 · N%」按钮带 `{tab:'4'}` 跳过来——
-    // 少了这一步，用户点"设置"却落在「站点信息」上，读起来就像那颗按钮没干它说的事。
-    // 只影响首次挂载（`defaultActiveKey` 是非受控的），之后随用户点。
-    const initialTab = ((useLocation().state as { tab?: string } | null)?.tab) ?? '1'
+    const stateTab = (useLocation().state as { tab?: string } | null)?.tab
+    const queryTab = useOptionalQueryParam('tab')
+    const resolvedTab = queryTab || stateTab || '1'
+    const [activeTab, setActiveTab] = useState(resolvedTab)
+    useEffect(() => {
+        if (queryTab) setActiveTab(queryTab)
+        else if (stateTab) setActiveTab(stateTab)
+    }, [queryTab, stateTab])
     const { data: settingsData } = useWebSettingsQuery()
     const [webInfo, setWebInfo] = useState<webInfo>(EMPTY);
 
@@ -167,7 +173,7 @@ const UserControl = () => {
                 style={{ position: 'absolute', cursor: 'pointer' }}
                 onClick={comeBack}
             />
-            <Tabs defaultActiveKey={initialTab} items={items} centered={true} />
+            <Tabs activeKey={activeTab} onChange={setActiveTab} items={items} centered={true} />
         </div>
     );
 }

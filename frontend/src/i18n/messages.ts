@@ -578,5 +578,20 @@ export const english: Record<string, string> = {
     "留名（留空即匿名）": "Your name (leave blank for anonymous)",
     "留言已提交审核，通过后将在河面公开点亮。可在灯影集「我的河灯」查看状态或收回。": "Submitted for review. Once approved, it will appear on the river. Check status or remove it in My lanterns.",
     "你的河灯已经顺流漂向河心了。": "Your lantern is now drifting across the river.",
-    "完成": "Done"
+    "完成": "Done",
+    "最近搜索": "Recent searches",
+    "清空记录": "Clear history",
+    "移除最近搜索": "Remove recent search",
+    "选择": "Select",
+    "打开": "Open",
+    "随时唤起": "Quick search",
+    "搜索个人中心内容": "Search personal account content",
+    "搜索收藏、留言、通知、信箱…": "Search bookmarks, posts, notices, mail…",
+    "个人中心搜索结果": "Personal account search results",
+    "没有找到匹配的个人记录": "No matching personal records found",
+    "文章当前未公开": "Article is currently private",
+    "点击阅读收藏文章": "Click to read bookmarked article",
+    "未读": "Unread",
+    "重要": "Important",
+    "信箱": "Mailbox"
 };

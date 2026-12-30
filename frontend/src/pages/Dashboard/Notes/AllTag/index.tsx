@@ -1,6 +1,6 @@
 import './inedx.sass';
 import { Alert, Button, ColorPicker, Empty, Form, Input, Modal, Select, Space, Spin, Tag, Tree, message } from 'antd';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Key } from 'react';
 import { PlusOutlined, ReloadOutlined, TagsOutlined } from '@ant-design/icons';
 import { useDispatch } from 'react-redux';
@@ -10,6 +10,7 @@ import { addTagOne, addTagTwo, delTag, updateTagOne, updateTagTwo } from '../../
 import { ok, errMsg } from '../../../../apis/ProfileMethods';
 import type { TagLevelOne } from '../../../../interface/TagType';
 import { DEFAULT_TAG_COLOR, TAXONOMY_COLOR_PRESETS, resolveHexColor } from '../../../../utils/taxonomyColors';
+import { useOptionalQueryParam } from '../../../../utils/useOptionalQueryParam';
 
 type Node = { key: string; id: number; level: 'one' | 'two'; title: string; color: string; parentId?: number; children?: Node[] };
 type Mode = { kind: 'create'; level: 'one' | 'two' } | { kind: 'edit'; node: Node };
@@ -25,7 +26,11 @@ export default function AllTag() {
     const dispatch = useDispatch();
     const [mode, setMode] = useState<Mode>({ kind: 'create', level: 'one' });
     const [checked, setChecked] = useState<Key[]>([]);
-    const [search, setSearch] = useState('');
+    const urlQuery = useOptionalQueryParam('q');
+    const [search, setSearch] = useState(urlQuery);
+    useEffect(() => {
+        if (urlQuery) setSearch(urlQuery);
+    }, [urlQuery]);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [deleteOpen, setDeleteOpen] = useState(false);

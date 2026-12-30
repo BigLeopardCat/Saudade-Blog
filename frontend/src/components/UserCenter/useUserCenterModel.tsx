@@ -105,9 +105,13 @@ export function useUserCenterModel({open,onClose}: {open:boolean; onClose:()=>vo
             .catch(() => message.error(tr("网络异常，请稍后再试")))
     }, [open, loggedIn])
 
+    const loadedAtRef = useRef<Record<string, number>>({})
+    const TAB_TTL_MS = 30_000
+
     // 关窗清掉表单敏感字段（密码输入不该留在内存里等下次打开）
     useEffect(() => {
         if (open) return
+        loadedAtRef.current = {}
         setPwdOld('')
         setPwdNew('')
         setPwdNew2('')
@@ -129,36 +133,48 @@ export function useUserCenterModel({open,onClose}: {open:boolean; onClose:()=>vo
         setApplyReason('')
     }, [open])
 
-    /** 页签首次激活时加载数据。`force` = 已经加载过也重拉一次（agent 一轮收尾后用，
-     *  见下面那个订阅 `agent-turn-done` 的 effect）。 */
+    /** 页签首次激活时加载数据。30 秒内切回复用缓存，`force` 时强刷（agent 写操作或显式刷新）。 */
     const loadTab = useCallback(
         async (key: string, force = false) => {
             if (!loggedIn) return
             if (key === 'favorites') return
+            const now = Date.now()
+            const fresh = !force && now - (loadedAtRef.current[key] ?? 0) < TAB_TTL_MS
+            if (key === 'talks' && fresh && talks !== null) return
+            if (key === 'notices' && fresh && notices !== null) return
+            if (key === 'mailbox' && fresh && mailbox !== null) return
+            if (key === 'quota' && fresh && quota !== null) return
             setLoadingTab(true)
             try {
-                if (key === 'talks' && (force || talks === null)) {
+                if (key === 'talks' && (force || talks === null || !fresh)) {
                     const res = await getMyTalks()
-                    if (ok(res)) setTalks(res.data.data || [])
-                    else message.error(errMsg(res))
-                } else if (key === 'notices' && (force || notices === null)) {
+                    if (ok(res)) {
+                        setTalks(res.data.data || [])
+                        loadedAtRef.current.talks = Date.now()
+                    } else message.error(errMsg(res))
+                } else if (key === 'notices' && (force || notices === null || !fresh)) {
                     const res = await getNotifications()
                     if (ok(res)) {
                         setNotices(res.data.data?.items || [])
                         setNoticeUnread(res.data.data?.unread ?? 0)
+                        loadedAtRef.current.notices = Date.now()
                     } else {
                         message.error(errMsg(res))
                     }
-                } else if (key === 'mailbox' && (force || mailbox === null)) {
+                } else if (key === 'mailbox' && (force || mailbox === null || !fresh)) {
                     const res = await getMailbox()
-                    if (ok(res)) setMailbox(res.data.data)
-                    else message.error(errMsg(res))
-                } else if (key === 'quota' && (force || quota === null)) {
+                    if (ok(res)) {
+                        setMailbox(res.data.data)
+                        loadedAtRef.current.mailbox = Date.now()
+                    } else message.error(errMsg(res))
+                } else if (key === 'quota' && (force || quota === null || !fresh)) {
                     const res = await getMyQuota()
                     // 读不到就**保留上一次的读数**（与 unread.ts 同一条纪律：清成 0 是拿
                     // "读不到"冒充"没有额度了"——对额度这个数，那句话正好反着说）
-                    if (ok(res)) setQuota(res.data.data)
-                    else message.error(errMsg(res))
+                    if (ok(res)) {
+                        setQuota(res.data.data)
+                        loadedAtRef.current.quota = Date.now()
+                    } else message.error(errMsg(res))
                 }
             } catch {
                 message.error(tr("网络异常，请稍后再试"))
@@ -224,9 +240,60 @@ export function useUserCenterModel({open,onClose}: {open:boolean; onClose:()=>vo
         return () => window.removeEventListener(AGENT_TURN_DONE_EVENT, onTurnDone)
     }, [open, loggedIn, talks, notices, mailbox, drafts, quota, loadTab, loadDrafts])
 
+    const [searchLoading, setSearchLoading] = useState(false)
+    const ensureSearchDataLoaded = useCallback(async () => {
+        if (!loggedIn) return
+        const tasks: Promise<unknown>[] = []
+        if (talks === null) {
+            tasks.push(
+                getMyTalks().then((res) => {
+                    if (ok(res)) {
+                        setTalks(res.data.data || [])
+                        loadedAtRef.current.talks = Date.now()
+                    }
+                }).catch(() => {}),
+            )
+        }
+        if (notices === null) {
+            tasks.push(
+                getNotifications().then((res) => {
+                    if (ok(res)) {
+                        setNotices(res.data.data?.items || [])
+                        setNoticeUnread(res.data.data?.unread ?? 0)
+                        loadedAtRef.current.notices = Date.now()
+                    }
+                }).catch(() => {}),
+            )
+        }
+        if (mailbox === null) {
+            tasks.push(
+                getMailbox().then((res) => {
+                    if (ok(res)) {
+                        setMailbox(res.data.data)
+                        loadedAtRef.current.mailbox = Date.now()
+                    }
+                }).catch(() => {}),
+            )
+        }
+        if (drafts === null) {
+            tasks.push(
+                getDrafts().then((res) => {
+                    if (ok(res)) setDrafts(res.data.data || [])
+                }).catch(() => {}),
+            )
+        }
+        if (!tasks.length) return
+        setSearchLoading(true)
+        try {
+            await Promise.all(tasks)
+        } finally {
+            setSearchLoading(false)
+        }
+    }, [loggedIn, talks, notices, mailbox, drafts])
+
     useEffect(() => {
         if (!open || !loggedIn) return
-        void loadTabRef.current(tab, true)
+        void loadTabRef.current(tab, false)
     }, [open, loggedIn, tab])
 
     // 用户设置
@@ -709,5 +776,6 @@ export function useUserCenterModel({open,onClose}: {open:boolean; onClose:()=>vo
         openNoticeDetail, setNoticeState, setMailState, openNotice, doSend,
         openMail, doSaveDraft, continueDraft, newMail,
         dropDraft, markMailRead, boardTalks, myAvatar,
+        ensureSearchDataLoaded, searchLoading,
     };
 }

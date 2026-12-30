@@ -68,6 +68,30 @@ export interface QuotaAdminRow {
     handledAt?: string | null;
 }
 
+export interface AdminSearchItem {
+    id: number;
+    kind: string;
+    title: string;
+    snippet: string;
+    status?: string | null;
+    meta?: string | null;
+    route: string;
+}
+
+export interface AdminSearchGroup {
+    kind: string;
+    label: string;
+    items: AdminSearchItem[];
+}
+
+export interface AdminSearchResponse {
+    query: string;
+    terms: string[];
+    total: number;
+    counts: Record<string, number>;
+    groups: AdminSearchGroup[];
+}
+
 export const adminApi = privateApi
     .enhanceEndpoints({
         addTagTypes: [
@@ -250,6 +274,32 @@ export const adminApi = privateApi
                 },
                 providesTags: ['Stats'],
             }),
+            adminSearch: builder.query<AdminSearchResponse, { q: string; kind?: string; limit?: number }>({
+                async queryFn({ q, kind, limit = 6 }) {
+                    const cleaned = q.trim();
+                    if (!cleaned) {
+                        return { data: { query: '', terms: [], total: 0, counts: {}, groups: [] } };
+                    }
+                    try {
+                        const res = await v1Request<AdminSearchResponse>({
+                            url: '/api/v1/admin/search',
+                            method: 'GET',
+                            params: {
+                                q: cleaned,
+                                limit,
+                                ...(kind && kind !== 'all' ? { kind } : {}),
+                            },
+                        });
+                        if (res.data?.code !== 200 || !res.data.data) {
+                            return { error: { message: res.data?.message || '后台搜索失败，请稍后再试' } };
+                        }
+                        return { data: res.data.data };
+                    } catch {
+                        return { error: { message: '后台搜索请求失败，请稍后再试' } };
+                    }
+                },
+                keepUnusedDataFor: 30,
+            }),
         }),
     });
 
@@ -264,4 +314,5 @@ export const {
     useNotePeriodReportQuery,
     useUserStatsReportQuery,
     useSupportStatsReportQuery,
+    useLazyAdminSearchQuery,
 } = adminApi;

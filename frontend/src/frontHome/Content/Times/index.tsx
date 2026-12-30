@@ -8,12 +8,8 @@ import scrollToTop from "../../../utils/scrollToTop.tsx";
 import {useArchiveFeedInfiniteQuery} from "../../../store/publicContentApi";
 import {Link} from "react-router-dom";
 import SeoHelmet from "../../../components/SeoHelmet";
-const Times = () => {
+const YearProgressClock = () => {
     useLocale();
-    const {data, isLoading, isFetching, isError, isFetchNextPageError,
-        hasNextPage, fetchNextPage, refetch} = useArchiveFeedInfiniteQuery();
-    const rows = data?.pages.flatMap(page => page.items) ?? [];
-    const total = data?.pages[0]?.total;
     const [todayInfo, setTodayInfo] = useState({
         year: '',
         dayOfYear: 0,
@@ -22,7 +18,6 @@ const Times = () => {
     });
 
     useEffect(() => {
-        scrollToTop();
         const updateTodayInfo = () => {
             const now = new Date();
             const start = new Date(now.getFullYear(), 0, 0);
@@ -32,23 +27,48 @@ const Times = () => {
 
             const totalDays = (now.getFullYear() % 4 === 0 && now.getFullYear() % 100 !== 0) || now.getFullYear() % 400 === 0 ? 366 : 365;
             const yearPercentage = (dayOfYear / totalDays) * 100;
-            let dayPercentage = ((now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds()) / 86400) * 100;
-
-            dayPercentage = parseFloat(dayPercentage.toFixed(6));
+            const dayPercentage = parseFloat((((now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds()) / 86400) * 100).toFixed(6));
 
             setTodayInfo({
                 year: now.getFullYear().toString(),
-                dayOfYear: dayOfYear,
+                dayOfYear,
                 yearPercentage: parseFloat(yearPercentage.toFixed(6)),
-                dayPercentage: dayPercentage
+                dayPercentage
             });
         };
 
         updateTodayInfo();
-
         const intervalId = setInterval(updateTodayInfo, 1000);
-
         return () => clearInterval(intervalId);
+    }, []);
+
+    return (
+        <motion.div
+            className='Pass'
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -20 }}
+            transition={{ type: "spring", stiffness: 260, damping: 20 }}
+        >
+            <div className='Pass'>
+                <p>{tr("今天是 {year} 年的第 {day} 天", {year: todayInfo.year, day: todayInfo.dayOfYear})}</p>
+                <p>{tr("今年已过")} {todayInfo.yearPercentage}%</p>
+                <p>{tr("今天已过")} {todayInfo.dayPercentage}%</p>
+                <p>{tr("活在当下，珍惜眼下")}</p>
+            </div>
+        </motion.div>
+    );
+};
+
+const Times = () => {
+    useLocale();
+    const {data, isLoading, isFetching, isError, isFetchNextPageError,
+        hasNextPage, fetchNextPage, refetch} = useArchiveFeedInfiniteQuery();
+    const rows = data?.pages.flatMap(page => page.items) ?? [];
+    const total = data?.pages[0]?.total;
+
+    useEffect(() => {
+        scrollToTop();
     }, []);
 
     return <div className='TimesContainer'>
@@ -57,20 +77,7 @@ const Times = () => {
                 <h2>{tr("归档")}</h2>
                 <h3>{total === undefined ? (isError ? tr("文章数量暂不可用") : tr("正在读取文章数量…")) : tr("共有 {0} 篇文章，再接再厉", {"0": total})}</h3>
                 <hr></hr>
-
-                <motion.div
-                    className='Pass'
-                    initial={{ opacity: 0, y: 20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -20 }}
-                    transition={{ type: "spring", stiffness: 260, damping: 20 }}
-                >
-                <div className='Pass'>
-                    <p>{tr("今天是 {year} 年的第 {day} 天", {year: todayInfo.year, day: todayInfo.dayOfYear})}</p>
-                    <p>{tr("今年已过")} {todayInfo.yearPercentage}%</p>
-                    <p>{tr("今天已过")} {todayInfo.dayPercentage}%</p>
-                    <p>{tr("活在当下，珍惜眼下")}</p>
-                </div></motion.div>
+                <YearProgressClock />
             </div>
 
                 <Timeline

@@ -2,7 +2,7 @@ import './index.sass'
 import { Button, Dropdown, Input, message, Modal, Tabs, Tag, Tooltip } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import type { TabsProps } from 'antd';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import BoardManage from '../BoardManage';
 import CommentManage from '../CommentManage';
@@ -29,10 +29,10 @@ import { UserModals } from './UserModals.tsx';
 
 const Users = () => {
     const [searchParams, setSearchParams] = useSearchParams()
-    const [tab, setTab] = useState(() => {
-        const t = searchParams.get('tab')
-        return t === 'review' || t === 'comment' || t === 'quota' ? t : 'accounts'
-    })
+    const t = searchParams.get('tab')
+    const urlTab = t === 'review' || t === 'comment' || t === 'quota' ? t : 'accounts'
+    const urlQ = searchParams.get('q') ?? ''
+    const [tab, setTab] = useState(urlTab)
     const handleTabChange = (next: string) => {
         setTab(next)
         if (typeof setSearchParams === 'function') {
@@ -44,6 +44,10 @@ const Users = () => {
             }, { replace: true })
         }
     }
+
+    useEffect(() => {
+        setTab(urlTab)
+    }, [urlTab])
 
     const { users: cachedUsers, failed: usersFailed } = useTempUsers(tab === 'accounts')
     /** 给下面那几处渲染用的数组形态。`null`（还没成功读到过）不能塌成 `[]`——
@@ -59,7 +63,13 @@ const Users = () => {
     const [recoveryTarget, setRecoveryTarget] = useState<TempUser | null>(null)
     const [recoveryCode, setRecoveryCode] = useState('')
     const [accFilter, setAccFilter] = useState('all')
-    const [accQuery, setAccQuery] = useState('')
+    const [accQuery, setAccQuery] = useState(() => (urlTab === 'accounts' ? urlQ : ''))
+
+    useEffect(() => {
+        if (urlTab === 'accounts' && urlQ) {
+            setAccQuery(urlQ)
+        }
+    }, [urlTab, urlQ])
 
     const filteredUsers = useMemo(() => {
         const f = ACC_FILTERS.find((x) => x.key === accFilter) ?? ACC_FILTERS[0]

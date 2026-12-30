@@ -104,10 +104,17 @@ pub async fn list_talks(
         .filter(talk::Column::Src.eq("talk"))
         .order_by_desc(talk::Column::Id);
     if let Some(keyword) = query.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let pat = format!("%{}%", crate::search_core::like_escape(keyword));
         select = select.filter(
             Condition::any()
-                .add(talk::Column::Title.contains(keyword))
-                .add(talk::Column::Content.contains(keyword)),
+                .add(sea_orm::sea_query::extension::postgres::PgExpr::ilike(
+                    sea_orm::sea_query::Expr::col(talk::Column::Title),
+                    &pat,
+                ))
+                .add(sea_orm::sea_query::extension::postgres::PgExpr::ilike(
+                    sea_orm::sea_query::Expr::col(talk::Column::Content),
+                    &pat,
+                )),
         );
     }
     match select.limit(limit).all(&state.db).await {

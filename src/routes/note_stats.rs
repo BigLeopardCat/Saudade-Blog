@@ -504,7 +504,7 @@ pub async fn counts_for(
     }
     let ids = ids.to_vec();
 
-    let views = collect(
+    let (views_raw, likes_raw, favorites_raw, comments_raw) = tokio::join!(
         note_view::Entity::find()
             .select_only()
             .column(note_view::Column::NoteId)
@@ -512,10 +512,7 @@ pub async fn counts_for(
             .filter(note_view::Column::NoteId.is_in(ids.clone()))
             .group_by(note_view::Column::NoteId)
             .into_tuple::<(i32, Option<i64>)>()
-            .all(db)
-            .await,
-    )?;
-    let likes = collect(
+            .all(db),
         note_like::Entity::find()
             .select_only()
             .column(note_like::Column::NoteId)
@@ -523,10 +520,7 @@ pub async fn counts_for(
             .filter(note_like::Column::NoteId.is_in(ids.clone()))
             .group_by(note_like::Column::NoteId)
             .into_tuple::<(i32, Option<i64>)>()
-            .all(db)
-            .await,
-    )?;
-    let favorites = collect(
+            .all(db),
         user_favorite::Entity::find()
             .select_only()
             .column(user_favorite::Column::NoteId)
@@ -534,10 +528,7 @@ pub async fn counts_for(
             .filter(user_favorite::Column::NoteId.is_in(ids.clone()))
             .group_by(user_favorite::Column::NoteId)
             .into_tuple::<(i32, Option<i64>)>()
-            .all(db)
-            .await,
-    )?;
-    let comments = collect(
+            .all(db),
         note_comment::Entity::find()
             .select_only()
             .column(note_comment::Column::NoteId)
@@ -547,9 +538,12 @@ pub async fn counts_for(
             .filter(note_comment::Column::IsDeleted.eq(0))
             .group_by(note_comment::Column::NoteId)
             .into_tuple::<(i32, Option<i64>)>()
-            .all(db)
-            .await,
-    )?;
+            .all(db),
+    );
+    let views = collect(views_raw)?;
+    let likes = collect(likes_raw)?;
+    let favorites = collect(favorites_raw)?;
+    let comments = collect(comments_raw)?;
 
     // **SQL 不会为"没人读过"的文章造行**，所以这里按传入的 id 逐个补零。对"列表里真实
     // 存在的文章"来说 0 是**事实**（它存在，只是还没人读过），与"根本取不到数"要分开表达：

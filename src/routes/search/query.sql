@@ -1,5 +1,10 @@
 WITH visible_notes AS ({visible_notes}),
 terms AS (SELECT value AS term FROM jsonb_array_elements_text($1::jsonb)),
+patterns AS (
+    SELECT term,
+           '%' || replace(replace(replace(term, '\', '\\'), '%', '\%'), '_', '\_') || '%' AS pat
+    FROM terms
+),
 documents AS (
     SELECT 'note'::text AS kind, n.id, n.title, n.title AS search_title,
            n.content AS body, COALESCE(n.description, '') AS description,
@@ -9,34 +14,56 @@ documents AS (
                  LEFT JOIN tag_two t2 ON t2.id = nt.tag_two_id
                  WHERE nt.note_id = n.id ORDER BY nt.seq) AS tags
     FROM note n JOIN visible_notes v ON v.id = n.id
+    WHERE EXISTS (
+        SELECT 1 FROM patterns p
+        WHERE n.title ILIKE p.pat OR COALESCE(n.description, '') ILIKE p.pat OR n.content ILIKE p.pat
+    ) OR EXISTS (
+        SELECT 1 FROM note_tag nt
+        LEFT JOIN tag_one t1 ON t1.id = nt.tag_one_id
+        LEFT JOIN tag_two t2 ON t2.id = nt.tag_two_id
+        CROSS JOIN patterns p
+        WHERE nt.note_id = n.id AND COALESCE(t1.name, t2.name, '') ILIKE p.pat
+    )
     UNION ALL
     SELECT t.src, t.id, CASE WHEN t.src = 'talk' THEN COALESCE(t.title, '') ELSE '' END,
            CASE WHEN t.src = 'talk' THEN COALESCE(t.title, '') ELSE '' END,
            t.content, '', CASE WHEN t.src = 'talk' THEN t.user_id ELSE NULL END,
            NULL::integer, t.author, t.created_at, ARRAY[]::text[]
-    FROM talk t WHERE t.src IN ('talk', 'board') AND t.approved = 1
+    FROM talk t
+    WHERE t.src IN ('talk', 'board') AND t.approved = 1
+      AND EXISTS (
+          SELECT 1 FROM patterns p
+          WHERE (t.src = 'talk' AND COALESCE(t.title, '') ILIKE p.pat) OR t.content ILIKE p.pat
+      )
     UNION ALL
     SELECT 'comment', c.id, v.title, '', c.content, '', c.user_id, c.note_id, '', c.created_at, ARRAY[]::text[]
     FROM note_comment c JOIN visible_notes v ON v.id = c.note_id
     WHERE c.approved = 1 AND c.is_deleted = 0
+      AND EXISTS (SELECT 1 FROM patterns p WHERE c.content ILIKE p.pat)
 ),
 scored AS (
     SELECT d.kind, d.id, d.title, d.user_id, d.note_id, d.fallback_author, d.created_at,
-           m.hits, m.score + CASE WHEN strpos(lower(d.search_title), $5) > 0 THEN 200 ELSE 0 END AS score,
+           m.hits, m.score + CASE WHEN strpos(lc.title_lc, $5) > 0 THEN 200 ELSE 0 END AS score,
            CASE WHEN m.first_hit > 0 THEN
                CASE WHEN m.first_hit > 25 THEN '…' ELSE '' END ||
                substring(d.body FROM GREATEST(m.first_hit - 24, 1) FOR 160) ||
                CASE WHEN char_length(d.body) > GREATEST(m.first_hit - 24, 1) + 159 THEN '…' ELSE '' END
            ELSE left(COALESCE(NULLIF(d.description, ''), d.body), 160) END AS excerpt
-    FROM documents d CROSS JOIN LATERAL (
+    FROM documents d
+    CROSS JOIN LATERAL (
+        SELECT lower(d.search_title) AS title_lc,
+               lower(d.body) AS body_lc,
+               lower(d.description) AS desc_lc
+    ) lc
+    CROSS JOIN LATERAL (
         SELECT count(*) FILTER (WHERE title_hit OR tag_hit OR description_hit OR body_pos > 0) AS hits,
                COALESCE(sum(CASE WHEN title_hit THEN 100 ELSE 0 END + CASE WHEN tag_hit THEN 30 ELSE 0 END + CASE WHEN description_hit THEN 20 ELSE 0 END +
-                   LEAST((char_length(lower(d.body)) - char_length(replace(lower(d.body), term, ''))) / char_length(term), 10)), 0) AS score,
+                   CASE WHEN body_pos > 0 THEN LEAST((char_length(lc.body_lc) - char_length(replace(lc.body_lc, term, ''))) / char_length(term), 10) ELSE 0 END), 0) AS score,
                COALESCE(min(NULLIF(body_pos, 0)), 0) AS first_hit
-        FROM (SELECT term, strpos(lower(d.search_title), term) > 0 AS title_hit,
+        FROM (SELECT term, strpos(lc.title_lc, term) > 0 AS title_hit,
                      EXISTS (SELECT 1 FROM unnest(d.tags) tag WHERE strpos(lower(tag), term) > 0) AS tag_hit,
-                     strpos(lower(d.body), term) AS body_pos,
-                     strpos(lower(d.description), term) > 0 AS description_hit FROM terms) matches
+                     strpos(lc.body_lc, term) AS body_pos,
+                     strpos(lc.desc_lc, term) > 0 AS description_hit FROM terms) matches
     ) m WHERE m.hits > 0
 ),
 ranked AS MATERIALIZED (

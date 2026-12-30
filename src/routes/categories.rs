@@ -1,6 +1,9 @@
 use axum::{Json, extract::{State, Path}};
-use sea_orm::{EntityTrait, ActiveModelTrait, Set, PaginatorTrait, ColumnTrait, QueryFilter};
+use sea_orm::{
+    sea_query::Expr, ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QuerySelect, Set,
+};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::sync::Arc;
 use crate::entity::{category, note};
 use crate::routes::AppState;
@@ -41,27 +44,37 @@ pub struct CreateCategoryRequest {
 pub async fn list_categories(
     State(state): State<Arc<AppState>>,
 ) -> Json<ApiResponse<Vec<CategoryDto>>> {
-    let categories = category::Entity::find().all(&state.db).await.unwrap_or(vec![]);
-    
-    let mut dtos = Vec::new();
-    for cat in categories {
-        let count = note::Entity::find()
-            .filter(note::Column::CategoryId.eq(cat.id))
-            .filter(note::Column::DraftOf.is_null())
-            .count(&state.db)
-            .await
-            .unwrap_or(0);
-            
-        dtos.push(CategoryDto {
-            category_key: cat.id,
-            category_title: cat.name,
-            path_name: cat.path_name.unwrap_or_default(),
-            introduce: cat.introduce.unwrap_or_default(),
-            icon: cat.icon.unwrap_or_default(),
-            color: cat.color.unwrap_or_default(),
-            note_count: count as i64, 
-        });
-    }
+    let categories = category::Entity::find().all(&state.db).await.unwrap_or_default();
+    let counts: HashMap<i32, i64> = note::Entity::find()
+        .select_only()
+        .column(note::Column::CategoryId)
+        .column_as(Expr::col(note::Column::Id).count(), "cnt")
+        .filter(note::Column::DraftOf.is_null())
+        .filter(note::Column::CategoryId.is_not_null())
+        .group_by(note::Column::CategoryId)
+        .into_tuple::<(Option<i32>, i64)>()
+        .all(&state.db)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(cid, cnt)| cid.map(|id| (id, cnt)))
+        .collect();
+
+    let dtos = categories
+        .into_iter()
+        .map(|cat| {
+            let count = counts.get(&cat.id).copied().unwrap_or(0);
+            CategoryDto {
+                category_key: cat.id,
+                category_title: cat.name,
+                path_name: cat.path_name.unwrap_or_default(),
+                introduce: cat.introduce.unwrap_or_default(),
+                icon: cat.icon.unwrap_or_default(),
+                color: cat.color.unwrap_or_default(),
+                note_count: count,
+            }
+        })
+        .collect();
 
     Json(ApiResponse::success(dtos))
 }

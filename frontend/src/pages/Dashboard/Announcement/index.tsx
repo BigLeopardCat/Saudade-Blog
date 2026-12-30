@@ -1,6 +1,7 @@
 import { Alert, Button, Form, Input, Modal, Switch, Table, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useOptionalQueryParam } from '../../../utils/useOptionalQueryParam'
 import { useDispatch } from 'react-redux'
 import type { AppDispatch } from '../../../store'
 import { createAnnouncement, updateAnnouncement, deleteAnnouncement, pinAnnouncement } from '../../../apis/AnnouncementMethods.tsx'
@@ -15,6 +16,18 @@ const AnnouncementPage = () => {
     const { data = [], isFetching, isError, refetch } = useAdminAnnouncementsQuery(undefined, {
         refetchOnMountOrArgChange: true,
     })
+    const urlQuery = useOptionalQueryParam('q')
+    const [keyword, setKeyword] = useState(urlQuery)
+    useEffect(() => {
+        if (urlQuery) setKeyword(urlQuery)
+    }, [urlQuery])
+    const filteredData = useMemo(() => {
+        const q = keyword.trim().toLowerCase()
+        if (!q) return data
+        return data.filter((row) =>
+            `${row.id} ${row.title} ${row.content}`.toLowerCase().includes(q),
+        )
+    }, [data, keyword])
     const [modalOpen, setModalOpen] = useState(false)
     const [editItem, setEditItem] = useState<AdminAnnouncementRow | null>(null)
     const [form] = Form.useForm()
@@ -74,9 +87,16 @@ const AnnouncementPage = () => {
 
     return (
         <div style={{ padding: 24 }}>
-            <div style={{ marginBottom: 16, display: 'flex', gap: 12 }}>
+            <div style={{ marginBottom: 16, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
                 <Button type="primary" disabled={busy} onClick={openCreate}>新增公告</Button>
                 <Button danger disabled={busy} onClick={handleDelete}>删除选中</Button>
+                <Input.Search
+                    allowClear
+                    placeholder="搜索公告标题或内容…"
+                    value={keyword}
+                    onChange={(e) => setKeyword(e.target.value)}
+                    style={{ width: 260, marginLeft: 'auto' }}
+                />
             </div>
             {isError && (
                 <Alert
@@ -90,7 +110,7 @@ const AnnouncementPage = () => {
             <Table
                 rowSelection={{ selectedRowKeys, onChange: setSelectedRowKeys, getCheckboxProps: () => ({ disabled: busy }) }}
                 columns={columns}
-                dataSource={data}
+                dataSource={filteredData}
                 loading={isFetching && data.length === 0}
                 pagination={false}
             />

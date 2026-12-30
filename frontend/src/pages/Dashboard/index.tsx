@@ -2,7 +2,8 @@ import SeoHelmet from '../../components/SeoHelmet';
 import {startTransition, useEffect, useRef, useState, type MouseEvent, type ReactNode} from 'react';
 import './index.css';
 import {Outlet, useLocation, useNavigate} from "react-router-dom";
-import {Card, Spin, Avatar, ConfigProvider, message, theme as antdTheme} from "antd";
+import {Card, Avatar, ConfigProvider, message, theme as antdTheme} from "antd";
+import AdminSearchModal from "../../components/AdminSearchModal";
 import MainContext from "../../components/conText.tsx";
 import Switch from "../../components/Switch";
 import SettingButton from "../../components/Buttons/SettingButton";
@@ -78,9 +79,8 @@ const Dashboard = () => {
     const [hovered, setHovered] = useState(false);
     const [searchFocused, setSearchFocused] = useState(false);
     const tourExpanded = useTourReveal('dashboard-sidebar');
-    const [isDarkMode, setDarkMode] = useState(false);
-    const [loading, setLoading] = useState(false);
-    const [searchVal, setSearchVal] = useState('');
+    const [isDarkMode, setDarkMode] = useState(() => readDarkMode());
+    const [searchModalOpen, setSearchModalOpen] = useState(false);
     const [navOpen, setNavOpen] = useState(false);
     const dispatch = useDispatch<AppDispatch>();
     const siteName = useSelector((state: { user: UserState }) => state.user.name);
@@ -90,12 +90,18 @@ const Dashboard = () => {
         dispatch(fetchSocial({ ttlMs: 5 * 60 * 1000 }))
         dispatch(fetchCategories())
         dispatch(fetchTags())
-        setLoading(true);
-        setDarkMode(readDarkMode());
         const onDarkModeChange = (e: Event) => setDarkMode(!!(e as CustomEvent).detail);
+        const onGlobalKeyDown = (e: KeyboardEvent) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+                e.preventDefault();
+                setSearchModalOpen(true);
+            }
+        };
         window.addEventListener('darkmode-change', onDarkModeChange);
+        window.addEventListener('keydown', onGlobalKeyDown);
         return () => {
             window.removeEventListener('darkmode-change', onDarkModeChange);
+            window.removeEventListener('keydown', onGlobalKeyDown);
         };
     },[])
 
@@ -172,11 +178,11 @@ const Dashboard = () => {
         }, 220);
     };
 
-    /* 点搜索框直接展开并聚焦输入框。 */
+    /* 点搜索框打开后台全站聚合搜索面板（支持 Ctrl/Cmd+K）。 */
     const searchInputRef = useRef<HTMLInputElement>(null);
     const handleSearchClick = () => {
-        setPinnedExpanded(true);
-        searchInputRef.current?.focus();
+        setNavOpen(false);
+        setSearchModalOpen(true);
     };
 
     /* 点侧栏里的任一项就关抽屉（窄屏）。桌面下 `navOpen` 恒假 ⇒ 这只是一句无副作用的
@@ -218,14 +224,6 @@ const Dashboard = () => {
         }}>
         <SeoHelmet title="后台管理" noindex />
         <div className={`contain dashboardShell ${isDarkMode ? 'dark' : ''}`}>
-            {!loading ? (
-                <div className="loading-overlay">
-                    <Spin tip="Loading..." className="loading">
-                    </Spin>
-                </div>
-            ) : (
-                <>
-
                     <div className={`content ${isDarkMode ? 'contentDark' : ''}`} ref={fullScreenRef}>
                         <button type="button" className="pad-menu-btn" aria-label="打开导航"
                                 aria-expanded={navOpen} onClick={() => setNavOpen(true)}>
@@ -266,17 +264,20 @@ const Dashboard = () => {
 
                                 <div className="menu-bar">
                                     <div className="menu">
-                                        <li className="search-box" onClick={handleSearchClick}>
+                                        <li className="search-box" onClick={handleSearchClick} title="全后台搜索 (Ctrl+K)">
                                             <i className="iconfont icon-sousuo1 icon"></i>
                                             <input
                                                 ref={searchInputRef}
                                                 type="text"
-                                                placeholder="search..."
-                                                value={searchVal}
-                                                onFocus={() => setSearchFocused(true)}
+                                                readOnly
+                                                aria-label="后台全局搜索"
+                                                placeholder="全后台搜索 (Ctrl+K)"
+                                                value=""
+                                                onFocus={() => {
+                                                    setSearchFocused(true);
+                                                    setSearchModalOpen(true);
+                                                }}
                                                 onBlur={() => setSearchFocused(false)}
-                                                onChange={(e) => setSearchVal(e.target.value)}
-                                                onKeyDown={(e) => {if(e.key === "Enter") { navigate('/dashboard/notes?kw=' + encodeURIComponent(searchVal.trim())) }}}
                                             />
                                         </li>
 
@@ -358,9 +359,18 @@ const Dashboard = () => {
                             <SettingButton />
                         </div>
                     </div>
-                </>
-                )}
 
+            <AdminSearchModal
+                open={searchModalOpen}
+                isDark={isDarkMode}
+                onClose={() => setSearchModalOpen(false)}
+                onNavigate={(route) => {
+                    closeNav();
+                    startTransition(() => {
+                        navigate(route);
+                    });
+                }}
+            />
             <Live2dAgent />
             <AnnouncementModal />
         </div>

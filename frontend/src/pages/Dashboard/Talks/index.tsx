@@ -3,7 +3,8 @@ import {Avatar, Card, ConfigProvider, Empty, Form, Input, message, Modal, Popcon
 import { EditOutlined,DeleteOutlined  } from '@ant-design/icons';
 import NewButton from "../../../components/Buttons/NewButton";
 import SearchButton from "../../../components/Buttons/SearchButton";
-import {useMemo, useState} from "react";
+import {useEffect, useMemo, useState} from "react";
+import {useOptionalQueryParam} from "../../../utils/useOptionalQueryParam";
 import {useDispatch} from "react-redux";
 import type {AppDispatch} from "../../../store";
 import {Talk, updateTalk} from "../../../interface/TalkType";
@@ -20,7 +21,11 @@ const Comments = () => {
     const [confirmLoading, setConfirmLoading] = useState(false);
     const { data: talks = [] } = useAdminTalksQuery();
     const [isEdit,setEdit] = useState(0)
-    const [keyword, setKeyword] = useState('')
+    const urlQuery = useOptionalQueryParam('q')
+    const [keyword, setKeyword] = useState(urlQuery)
+    useEffect(() => {
+        if (urlQuery) setKeyword(urlQuery)
+    }, [urlQuery])
 
     const refreshTalks = () => {
         dispatch(adminApi.util.invalidateTags(['AdminTalks']));

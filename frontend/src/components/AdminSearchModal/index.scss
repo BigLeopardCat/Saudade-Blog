@@ -1,0 +1,312 @@
+.adminSearchModal {
+  .ant-modal-content {
+    padding: 0;
+    overflow: hidden;
+    border-radius: 16px;
+    border: 1px solid rgba(198, 152, 192, 0.35);
+    background: #fffdfa;
+    box-shadow: 0 24px 60px rgba(42, 24, 52, 0.22);
+  }
+
+  &.isDark .ant-modal-content {
+    background: #1b1726;
+    border-color: rgba(255, 196, 226, 0.16);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  }
+}
+
+.adminSearchBox {
+  display: flex;
+  flex-direction: column;
+  max-height: 78vh;
+  color: #3a2340;
+
+  .isDark & {
+    color: #f3e9f6;
+  }
+
+  .adminSearchHeader {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 16px;
+    border-bottom: 1px solid rgba(198, 152, 192, 0.24);
+  }
+
+  .adminSearchIcon {
+    font-size: 17px;
+    color: #c25b95;
+    flex: none;
+  }
+
+  .adminSearchInput {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    font-size: 15px;
+    color: inherit;
+
+    &::placeholder {
+      color: rgba(124, 101, 132, 0.72);
+    }
+  }
+
+  .adminSearchClear {
+    border: 0;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: rgba(198, 152, 192, 0.18);
+    color: inherit;
+    cursor: pointer;
+    flex: none;
+
+    &:hover {
+      background: rgba(217, 79, 154, 0.22);
+      color: #d94f9a;
+    }
+  }
+
+  .adminSearchEsc {
+    border: 1px solid rgba(198, 152, 192, 0.36);
+    background: transparent;
+    color: rgba(124, 101, 132, 0.9);
+    border-radius: 6px;
+    padding: 2px 7px;
+    font-size: 11px;
+    cursor: pointer;
+    flex: none;
+  }
+
+  .adminSearchChips {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 16px;
+    overflow-x: auto;
+    border-bottom: 1px solid rgba(198, 152, 192, 0.18);
+  }
+
+  .adminSearchChip {
+    border: 1px solid rgba(198, 152, 192, 0.3);
+    background: rgba(255, 246, 250, 0.72);
+    color: inherit;
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 12px;
+    white-space: nowrap;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+
+    span {
+      opacity: 0.7;
+      font-size: 11px;
+    }
+
+    &.isActive {
+      background: #d94f9a;
+      border-color: #d94f9a;
+      color: #fff;
+      span {
+        opacity: 0.9;
+      }
+    }
+  }
+
+  .isDark & .adminSearchChip {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 196, 226, 0.18);
+
+    &.isActive {
+      background: #d94f9a;
+      border-color: #d94f9a;
+      color: #fff;
+    }
+  }
+
+  .adminSearchBody {
+    flex: 1;
+    min-height: 220px;
+    overflow-y: auto;
+    padding: 12px 14px;
+  }
+
+  .adminSearchSectionTitle {
+    font-size: 12px;
+    font-weight: 600;
+    opacity: 0.7;
+    margin-bottom: 10px;
+    padding: 0 2px;
+  }
+
+  .adminSearchQuickGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 8px;
+  }
+
+  .adminQuickCard {
+    text-align: left;
+    border: 1px solid rgba(198, 152, 192, 0.26);
+    background: rgba(255, 246, 250, 0.65);
+    color: inherit;
+    border-radius: 10px;
+    padding: 10px 12px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    transition: border-color 140ms ease, background-color 140ms ease;
+
+    &:hover {
+      border-color: #d94f9a;
+      background: rgba(255, 222, 238, 0.42);
+    }
+
+    .adminQuickTitle {
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+
+    .adminQuickDesc {
+      font-size: 12px;
+      opacity: 0.7;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .isDark & .adminQuickCard {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 196, 226, 0.14);
+
+    &:hover {
+      border-color: #ff8ec7;
+      background: rgba(255, 142, 199, 0.12);
+    }
+  }
+
+  .adminSearchList {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .adminSearchRow {
+    width: 100%;
+    text-align: left;
+    border: 1px solid transparent;
+    background: rgba(255, 246, 250, 0.55);
+    color: inherit;
+    border-radius: 10px;
+    padding: 10px 12px;
+    cursor: pointer;
+
+    &.isSelected,
+    &:hover {
+      border-color: rgba(217, 79, 154, 0.55);
+      background: rgba(255, 222, 238, 0.45);
+    }
+
+    mark {
+      background: #f5dba3;
+      color: #493018;
+      border-radius: 3px;
+      padding: 0 2px;
+    }
+  }
+
+  .isDark & .adminSearchRow {
+    background: rgba(255, 255, 255, 0.04);
+
+    &.isSelected,
+    &:hover {
+      border-color: rgba(255, 142, 199, 0.55);
+      background: rgba(255, 142, 199, 0.14);
+    }
+  }
+
+  .adminSearchRowTop {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 3px;
+  }
+
+  .adminSearchKind {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: rgba(217, 79, 154, 0.14);
+    color: #b83d82;
+    flex: none;
+  }
+
+  .isDark & .adminSearchKind {
+    background: rgba(255, 142, 199, 0.18);
+    color: #ffaad4;
+  }
+
+  .adminSearchRowTitle {
+    font-weight: 600;
+    font-size: 14px;
+    flex: 1;
+    min-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .adminSearchRowMeta {
+    font-size: 12px;
+    opacity: 0.65;
+    flex: none;
+  }
+
+  .adminSearchRowSnippet {
+    font-size: 12.5px;
+    opacity: 0.78;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .adminSearchEmpty {
+    padding: 28px 0;
+  }
+
+  .adminSearchFooter {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 10px 16px;
+    border-top: 1px solid rgba(198, 152, 192, 0.22);
+    font-size: 12px;
+    opacity: 0.78;
+
+    kbd {
+      display: inline-block;
+      padding: 1px 5px;
+      margin-inline-end: 3px;
+      border-radius: 4px;
+      border: 1px solid rgba(198, 152, 192, 0.4);
+      font-family: inherit;
+      font-size: 11px;
+    }
+
+    .adminSearchCount {
+      margin-left: auto;
+      font-weight: 600;
+    }
+  }
+}

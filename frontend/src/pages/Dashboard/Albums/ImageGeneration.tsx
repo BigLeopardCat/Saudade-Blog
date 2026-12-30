@@ -7,7 +7,6 @@ import {galleryApi,galleryError} from '../../../apis/galleryApi'
 import {resolveApiAssetUrl} from '../../../utils/runtimeApi'
 import {assetDisplayName} from '../../../utils/assetName'
 import GenerationHistory from './GenerationHistory'
-import {getR2Usage} from '../../../apis/ImageMethods'
 
 const statusNames:Record<string,string>={pending:'等待确认提示词',generating:'正在生成',saving:'正在保存',review:'等待审阅图片',accepted:'已完成保留审批',rejected:'已放弃',failed:'生成失败',unknown:'结果待核实',expired:'审批已过期'}
 export default function ImageGeneration({onClose}:{onClose:()=>void}){
@@ -24,10 +23,8 @@ export default function ImageGeneration({onClose}:{onClose:()=>void}){
   const [size,setSize]=useState('1536x1024')
   const [quality,setQuality]=useState('high')
   const [storage,setStorage]=useState<'local'|'r2'>('local')
-  const [r2Available,setR2Available]=useState(false)
-  useEffect(()=>{let active=true;void getR2Usage().then(value=>{
-    if(active)setR2Available(value.data?.code===200&&value.data.data.configured===true)
-  }).catch(()=>{});return()=>{active=false}},[])
+  const r2Usage = galleryApi.useR2UsageQuery()
+  const r2Available = r2Usage.data?.configured === true
   const [referenceIds,setReferences]=useState<number[]>([])
   const [articleId,setArticleId]=useState<number|null>(null)
   const [loadingArticle,setLoadingArticle]=useState(false)

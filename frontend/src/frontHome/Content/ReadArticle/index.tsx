@@ -275,7 +275,14 @@ const ArticleResource = ({id}: {id: string}) => {
         setComments(null)
         setLiked(false)
         statsLoadedRef.current = false
-        loadArticle({ silent: !!cachedInitial });
+        if (id && !invalidId) {
+            // Fire stats/view reporting immediately in parallel with article body instead of waiting in a waterfall.
+            reportReadOnce(id);
+        }
+        // On a fresh LRU cache hit (<2m), skip redundant immediate refetch; live refresh still invalidates cleanly.
+        if (!cachedInitial) {
+            loadArticle({ silent: false });
+        }
         scrollToTop();
         return () => scope.dispose();
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -563,9 +570,9 @@ const ArticleResource = ({id}: {id: string}) => {
                             <span>{tr("沉浸阅读")}</span>
                         </button>
                     )}
-                    <CommentSection noteId={id} />
                 </>
             )}
+            {!notFound && !invalidId && <CommentSection noteId={id} />}
         </div>
     )
 }

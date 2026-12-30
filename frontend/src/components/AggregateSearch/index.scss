@@ -12,7 +12,7 @@
 }
 
 .aggregateSearch {
-  .searchClear { position: absolute; inset-inline-end: 116px; width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--washi-paper-2, #fff6fa); color: var(--washi-ink-2, #7c6584); cursor: pointer; }
+  .searchClear { position: absolute; inset-inline-end: 10px; width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--washi-paper-2, #fff6fa); color: var(--washi-ink-2, #7c6584); cursor: pointer; }
   .searchClear:hover { color: var(--washi-pink-deep, #d94f9a); background: var(--washi-tape, #ffdeee); }
   .searchClear:focus-visible { outline: 2px solid var(--washi-pink-deep, #d94f9a); outline-offset: 2px; }
   .aggregateSearchCard .ant-card-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -20,6 +20,18 @@
   .searchStatus { min-height: 24px; flex: 0 0 auto; }
   .searchBusy { min-height: 24px; margin: 0; color: var(--washi-ink-2, #7c6584); }
   .searchPagination { flex: 0 0 auto; }
+  .aggregateSearchEmptyState { margin-top: 20px; padding: 18px 20px; border-radius: 14px; background: var(--washi-paper, #fffdfa); border: 1px solid var(--washi-line-2, rgba(220, 195, 212, 0.55)); color: var(--washi-ink-2, #7c6584); display: flex; flex-direction: column; gap: 16px; }
+  .searchRecentHeader { display: flex; align-items: center; justify-content: space-between; font-size: 13px; margin-bottom: 10px; color: var(--washi-ink, #4a3550); }
+  .searchRecentClear { border: 0; background: transparent; color: var(--washi-ink-2, #7c6584); font-size: 12px; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
+  .searchRecentClear:hover { color: var(--washi-pink-deep, #d94f9a); background: var(--washi-paper-2, #fff6fa); }
+  .searchRecentList { display: flex; flex-wrap: wrap; gap: 8px; }
+  .searchRecentPill { display: inline-flex; align-items: center; border-radius: 999px; background: var(--washi-paper-2, #fff6fa); border: 1px solid var(--washi-line-2, #e8d5e2); overflow: hidden; }
+  .searchRecentTerm { border: 0; background: transparent; color: var(--washi-ink, #4a3550); font-size: 13px; padding: 4px 10px; cursor: pointer; }
+  .searchRecentTerm:hover { color: var(--washi-pink-deep, #d94f9a); }
+  .searchRecentDel { border: 0; background: transparent; color: var(--washi-ink-2, #7c6584); font-size: 13px; padding: 4px 8px 4px 2px; cursor: pointer; }
+  .searchRecentDel:hover { color: var(--washi-pink-deep, #d94f9a); }
+  .searchShortcutHints { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--washi-ink-2, #7c6584); }
+  .searchShortcutHints kbd { display: inline-block; padding: 1px 6px; margin-inline-end: 3px; border-radius: 5px; border: 1px solid var(--washi-line-2, #d8c7d5); background: var(--washi-paper-2, #fff6fa); font-family: inherit; font-size: 11px; color: var(--washi-ink, #4a3550); }
 }
 
 .aggregateSearch {

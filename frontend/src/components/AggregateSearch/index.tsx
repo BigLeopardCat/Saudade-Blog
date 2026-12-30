@@ -1,7 +1,7 @@
 import {t as tr, useLocale} from '../../i18n';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Card, Space } from 'antd';
-import { CloseOutlined } from '@ant-design/icons';
+import { CloseOutlined, HistoryOutlined } from '@ant-design/icons';
 import { useAggregateSearchQueryState, useLazyAggregateSearchQuery } from '../../apis/SearchMethods';
 import { allHits, hitsOf, TYPE_LABEL, TYPE_ORDER } from '../../frontHome/Head/aggregate';
 import type { AggregateTarget, SearchType } from '../../frontHome/Head/aggregate';
@@ -11,11 +11,36 @@ import LanguageSwitcher from '../LanguageSwitcher';
 // Keep visualization dormant until graph construction is reliable; content search stays available.
 const ARTICLE_GRAPH_ENABLED = false;
 const ArticleGraph = ARTICLE_GRAPH_ENABLED ? lazy(() => import('../ArticleGraph')) : null;
+const RECENT_KEY = 'saudade_recent_searches';
+const MAX_RECENT = 6;
+
+function readRecentSearches(): string[] {
+    try {
+        const raw = localStorage.getItem(RECENT_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return [];
+        return parsed.filter((s): s is string => typeof s === 'string' && !!s.trim()).slice(0, MAX_RECENT);
+    } catch {
+        return [];
+    }
+}
+
+function saveRecentSearch(q: string): string[] {
+    const cleaned = q.trim();
+    if (!cleaned) return readRecentSearches();
+    const next = [cleaned, ...readRecentSearches().filter(item => item !== cleaned)].slice(0, MAX_RECENT);
+    try {
+        localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+    } catch { /* ignore */ }
+    return next;
+}
 
 export default function AggregateSearch({ onOpen }: { onOpen: (hit: AggregateTarget) => void }) {
     useLocale();
     const openGraphArticle = useCallback((id: number) => onOpen({type: 'note', key: id, noteId: null}), [onOpen]);
     const [keyword, setKeyword] = useState('');
+    const [recent, setRecent] = useState<string[]>(() => readRecentSearches());
     const [mode, setMode] = useState<'content' | 'graph'>('content');
     const [type, setType] = useState<SearchType | 'all'>('all');
     const [page, setPage] = useState(1);
@@ -56,12 +81,30 @@ export default function AggregateSearch({ onOpen }: { onOpen: (hit: AggregateTar
     useEffect(() => {
         (mode === 'content' ? document.getElementById(`aggregate-hit-${selected}`) : null)?.scrollIntoView?.({ block: 'nearest' });
     }, [selected, mode]);
+    const openAndRemember = (hit: AggregateTarget) => {
+        if (query) setRecent(saveRecentSearch(query));
+        onOpen(hit);
+    };
+    const removeRecent = (term: string) => {
+        const next = recent.filter(item => item !== term);
+        setRecent(next);
+        try {
+            localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+        } catch { /* ignore */ }
+    };
+    const clearAllRecent = () => {
+        setRecent([]);
+        try {
+            localStorage.removeItem(RECENT_KEY);
+        } catch { /* ignore */ }
+    };
     const submit = () => {
         if (!query || composing || mode !== 'content') return;
         if (timer.current !== null) clearTimeout(timer.current);
         timer.current = null;
         request.current?.abort();
         lastQuery.current = query;
+        setRecent(saveRecentSearch(query));
         request.current = trigger(args, true);
     };
     const changeType = (next: SearchType | 'all') => {
@@ -84,7 +127,7 @@ export default function AggregateSearch({ onOpen }: { onOpen: (hit: AggregateTar
                     if (mode === 'graph') { if (event.key === 'Enter') event.preventDefault(); return; }
                     if (event.key === 'ArrowDown' && rows.length) { event.preventDefault(); setActiveIndex((selected + 1) % rows.length); }
                     if (event.key === 'ArrowUp' && rows.length) { event.preventDefault(); setActiveIndex((selected + rows.length - 1) % rows.length); }
-                    if (event.key === 'Enter') { event.preventDefault(); if (rows[selected]) onOpen(rows[selected]); else submit(); }
+                    if (event.key === 'Enter') { event.preventDefault(); if (rows[selected]) openAndRemember(rows[selected]); else submit(); }
                 }} />
             {keyword && <button type="button" className="searchClear" aria-label={tr("清空搜索")}
                 onClick={() => { setKeyword(''); setPage(1); setType('all'); setActiveIndex(0); inputRef.current?.focus(); }}><CloseOutlined /></button>}
@@ -96,6 +139,36 @@ export default function AggregateSearch({ onOpen }: { onOpen: (hit: AggregateTar
         {ArticleGraph && mode === 'graph' && <Suspense fallback={<p role="status">{tr("正在加载文章图谱…")}</p>}>
             <ArticleGraph query={query} composing={composing} onOpenArticle={openGraphArticle} />
         </Suspense>}
+        {mode === 'content' && !query && (
+            <div className="aggregateSearchEmptyState">
+                {recent.length > 0 && (
+                    <div className="searchRecentBlock">
+                        <div className="searchRecentHeader">
+                            <span><HistoryOutlined /> {tr("最近搜索")}</span>
+                            <button type="button" className="searchRecentClear" onClick={clearAllRecent}>{tr("清空记录")}</button>
+                        </div>
+                        <div className="searchRecentList">
+                            {recent.map(term => (
+                                <span key={term} className="searchRecentPill">
+                                    <button type="button" className="searchRecentTerm" onClick={() => { setKeyword(term); setPage(1); setType('all'); setActiveIndex(0); inputRef.current?.focus(); }}>
+                                        {term}
+                                    </button>
+                                    <button type="button" className="searchRecentDel" aria-label={tr("移除最近搜索")} onClick={() => removeRecent(term)}>
+                                        ×
+                                    </button>
+                                </span>
+                            ))}
+                        </div>
+                    </div>
+                )}
+                <div className="searchShortcutHints">
+                    <span><kbd>↑</kbd><kbd>↓</kbd> {tr("选择")}</span>
+                    <span><kbd>Enter</kbd> {tr("打开")}</span>
+                    <span><kbd>Esc</kbd> {tr("关闭")}</span>
+                    <span><kbd>Ctrl</kbd>+<kbd>K</kbd> {tr("随时唤起")}</span>
+                </div>
+            </div>
+        )}
         {mode === 'content' && query && <Card variant="borderless" className="aggregateSearchCard" title={<div className="searchTitleRow">
             <span className="searchTotal">{tr("搜索结果")}{info ? `（${info.total}）` : ''}</span>
             <span className="searchChips"><button type="button" className={`search-chip${type === 'all' ? ' is-active' : ''}`}
@@ -108,7 +181,7 @@ export default function AggregateSearch({ onOpen }: { onOpen: (hit: AggregateTar
             <div id="aggregate-search-results" role="listbox" aria-label={tr("搜索结果")} aria-busy={pending} className="search-results-list">
                 {rows.map((hit, index) => <button key={`${hit.type}-${hit.key}`} type="button" role="option"
                     tabIndex={-1} id={`aggregate-hit-${index}`} aria-selected={index === selected}
-                    onMouseEnter={() => setActiveIndex(index)} onClick={() => onOpen(hit)} className="search-item">
+                    onMouseEnter={() => setActiveIndex(index)} onClick={() => openAndRemember(hit)} className="search-item">
                     <span className={`search-badge search-badge-${hit.type}`}>{tr(TYPE_LABEL[hit.type])}</span>
                     <span className="search-item-main">
                         {hit.title && <span className="search-item-title">{highlight(hit.title)}</span>}

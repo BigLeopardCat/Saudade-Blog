@@ -11,6 +11,7 @@ import { useDispatch } from 'react-redux';
 import { addCategory, delAllCategory, updateCategory } from '../../../../apis/CategoryMethods';
 import { runAdminMutation } from '../../../../utils/adminMutation';
 import { DEFAULT_CATEGORY_COLOR, TAXONOMY_COLOR_PRESETS, resolveHexColor } from '../../../../utils/taxonomyColors';
+import { useOptionalQueryParam } from '../../../../utils/useOptionalQueryParam';
 
 const DEFAULT_COLOR = DEFAULT_CATEGORY_COLOR;
 const EMPTY_CATEGORIES: CategoriesType[] = [];
@@ -26,7 +27,11 @@ export default function AllCategorize() {
     const screens = Grid.useBreakpoint();
     const dispatch = useDispatch();
     const [selectedKeys, setSelectedKeys] = useState<Key[]>([]);
-    const [query, setQuery] = useState('');
+    const urlQuery = useOptionalQueryParam('q');
+    const [query, setQuery] = useState(urlQuery);
+    useEffect(() => {
+        if (urlQuery) setQuery(urlQuery);
+    }, [urlQuery]);
     const [open, setOpen] = useState(false);
     const [editing, setEditing] = useState<CategoriesType | null>(null);
     const [deleting, setDeleting] = useState<CategoriesType[] | null>(null);

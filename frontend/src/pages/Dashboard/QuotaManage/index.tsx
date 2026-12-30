@@ -8,6 +8,7 @@ import type { AppDispatch } from "../../../store";
 import { errMsg, ok, reviewQuotaRequest } from "../../../apis/ProfileMethods.tsx";
 import { adminApi, useQuotaRequestsQuery, type QuotaAdminRow as QuotaRow } from "../../../apis/adminApi";
 import { quotaBalanceText, quotaLevel } from "../../../utils/quota.ts";
+import { useOptionalQueryParam } from "../../../utils/useOptionalQueryParam";
 
 /** 常见驳回理由预设：点一下填进**可编辑**的文本框，管理员按需改。
  *  只放"一眼能判、与额度这件事对得上"的类型；不放"其他"这种等于没填的项
@@ -35,11 +36,22 @@ const STATUS_TAG: Record<number, { text: string; color: string; tip: string }> =
 
 const QuotaManage = () => {
     const dispatch = useDispatch<AppDispatch>();
+    const urlQuery = useOptionalQueryParam('q');
     /** 只看待处理 / 全部。判据交给**服务端**（`?status=pending`）而不是本地过滤：
      *  队列是全局的（所有人的申请），本地过滤会先被 `limit(200)` 截一次。 */
-    const [onlyPending, setOnlyPending] = useState(true);
+    const [onlyPending, setOnlyPending] = useState(!urlQuery);
+    const [keyword, setKeyword] = useState(urlQuery);
     const quotaQuery = useQuotaRequestsQuery(onlyPending ? 'pending' : 'all');
-    const rows = quotaQuery.data ?? [];
+    const rawRows = quotaQuery.data ?? [];
+    const rows = useMemo(() => {
+        const q = keyword.trim().toLowerCase();
+        if (!q) return rawRows;
+        return rawRows.filter((r) =>
+            `${r.id} ${r.username ?? ''} ${r.nickname ?? ''} ${r.reason ?? ''} ${r.note ?? ''}`
+                .toLowerCase()
+                .includes(q),
+        );
+    }, [rawRows, keyword]);
     const loading = quotaQuery.isFetching;
     /** 驳回弹窗 */
     const [rejecting, setRejecting] = useState<QuotaRow | null>(null);
@@ -51,13 +63,20 @@ const QuotaManage = () => {
      *  切到"待处理"（可能只有 2 条）会停在一个空页面上。 */
     const [page, setPage] = useState(1);
 
+    useEffect(() => {
+        if (!urlQuery) return;
+        setKeyword(urlQuery);
+        setOnlyPending(false);
+        setPage(1);
+    }, [urlQuery]);
+
     const load = async () => {
         await quotaQuery.refetch();
     };
 
     useEffect(() => {
         setPage(1);
-    }, [onlyPending]);
+    }, [onlyPending, keyword]);
 
     /** 当前页那几条。**只切显示、不改 rows**：上面那个「共 N 条」与页脚的总数都读全量。 */
     const pageRows = useMemo(
@@ -181,6 +200,13 @@ const QuotaManage = () => {
                     <button type="button" className={!onlyPending ? 'sel' : ''}
                             onClick={() => setOnlyPending(false)}>全部</button>
                 </div>
+                <Input.Search
+                    allowClear
+                    placeholder="搜索申请人、理由或备注…"
+                    value={keyword}
+                    onChange={(e) => setKeyword(e.target.value)}
+                    style={{ width: 220 }}
+                />
                 <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
                     刷新
                 </Button>

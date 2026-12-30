@@ -84,15 +84,19 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
         };
         window.addEventListener('moon-sun-animation', handleMoonSun);
         const handleOpenCenter = (ev?: Event) => {
+            let storedTab = '';
             try {
                 sessionStorage.removeItem('saudade_open_user_center');
+                storedTab = sessionStorage.getItem('saudade_open_user_center_tab') || '';
+                sessionStorage.removeItem('saudade_open_user_center_tab');
             } catch { /* ignore */ }
             if (getToken()) {
                 setCenterOpen(true);
                 const detail = ev instanceof CustomEvent ? (ev.detail as {tab?: string} | undefined) : undefined;
-                if (detail?.tab) {
+                const targetTab = detail?.tab || storedTab;
+                if (targetTab) {
                     window.setTimeout(() => {
-                        window.dispatchEvent(new CustomEvent('saudade-uc-switch-tab', {detail: {tab: detail.tab}}));
+                        window.dispatchEvent(new CustomEvent('saudade-uc-switch-tab', {detail: {tab: targetTab}}));
                     }, 0);
                 }
             } else {
@@ -100,8 +104,30 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
             }
         };
         const handleCloseCenter = () => setCenterOpen(false);
+        const handleGlobalSearchShortcut = (e: KeyboardEvent) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+                e.preventDefault();
+                setIsModalOpen(true);
+                return;
+            }
+            if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                const target = e.target as HTMLElement | null;
+                if (
+                    target &&
+                    (target.tagName === 'INPUT' ||
+                        target.tagName === 'TEXTAREA' ||
+                        target.tagName === 'SELECT' ||
+                        target.isContentEditable)
+                ) {
+                    return;
+                }
+                e.preventDefault();
+                setIsModalOpen(true);
+            }
+        };
         window.addEventListener('saudade-open-user-center', handleOpenCenter);
         window.addEventListener('saudade-close-user-center', handleCloseCenter);
+        window.addEventListener('keydown', handleGlobalSearchShortcut);
         try {
             if (sessionStorage.getItem('saudade_open_user_center') === '1') {
                 handleOpenCenter();
@@ -111,6 +137,7 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
             window.removeEventListener('moon-sun-animation', handleMoonSun);
             window.removeEventListener('saudade-open-user-center', handleOpenCenter);
             window.removeEventListener('saudade-close-user-center', handleCloseCenter);
+            window.removeEventListener('keydown', handleGlobalSearchShortcut);
             window.removeEventListener('auth-change', onAuthChange);
         };
     }, []);
@@ -354,7 +381,7 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
                     },
                 }}
             >
-                <Modal open={isModalOpen} onCancel={handleCancel} footer={null} width={'100vh'}
+                <Modal open={isModalOpen} onCancel={handleCancel} footer={null} width={'min(92vw, 860px)'}
                        rootClassName={isDark ? 'aggregateSearchModal washiDark' : 'aggregateSearchModal'}
                        classNames={{ mask: 'search-mask' }} >
                     <div style={{height:'80vh'}} className='searchModal'>

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {t as tr, useLocale} from '../../i18n';
 import {
     ArrowLeftOutlined,
@@ -6,6 +6,7 @@ import {
     DeleteOutlined,
     EllipsisOutlined,
     MailOutlined,
+    SearchOutlined,
     StarFilled,
     StarOutlined,
 } from '@ant-design/icons';
@@ -27,6 +28,7 @@ import { DEFAULT_AVATAR_URL } from './identity'
 import './index.sass'
 import {fmtMinute, TALK_STATUS, snippet} from "./format";
 import {useUserCenterModel} from './useUserCenterModel';
+import UserCenterSearch, { type UcSearchScope } from './UserCenterSearch';
 import {useAuthToken} from '../../utils/useAuthToken';
 import {getTokenClaims} from '../../utils/auth';
 import type {MessageItem, NotificationItem} from '../../interface/ProfileType';
@@ -59,7 +61,25 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
         openNoticeDetail, setNoticeState, setMailState, openNotice, doSend,
         openMail, doSaveDraft, continueDraft, newMail,
         dropDraft, markMailRead, boardTalks, myAvatar,
+        ensureSearchDataLoaded, searchLoading,
     } = useUserCenterModel({open, onClose});
+
+    const [ucQuery, setUcQuery] = useState('')
+    const [ucScope, setUcScope] = useState<UcSearchScope>('all')
+    const hasUcQuery = ucQuery.trim().length > 0
+
+    useEffect(() => {
+        if (!open) {
+            setUcQuery('')
+            setUcScope('all')
+        }
+    }, [open])
+
+    useEffect(() => {
+        if (open && loggedIn && hasUcQuery) {
+            void ensureSearchDataLoaded()
+        }
+    }, [open, loggedIn, hasUcQuery, ensureSearchDataLoaded])
 
     useEffect(() => {
         if (!open || (noticeOpenId == null && opened == null)) return
@@ -88,6 +108,24 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
                     }}
                 >
                     {tr("后台管理")}</Button>
+            )}
+            {loggedIn && (
+                <Input
+                    className="ucSearchInput"
+                    size="small"
+                    allowClear
+                    prefix={<SearchOutlined />}
+                    aria-label={tr("搜索个人中心内容")}
+                    placeholder={tr("搜索收藏、留言、通知、信箱…")}
+                    value={ucQuery}
+                    onChange={(e) => setUcQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Escape' && ucQuery) {
+                            e.stopPropagation()
+                            setUcQuery('')
+                        }
+                    }}
+                />
             )}
         </div>
     )
@@ -873,6 +911,42 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
             >
                 {!loggedIn ? (
                     <Empty description={tr("请先登录")} />
+                ) : hasUcQuery ? (
+                    <UserCenterSearch
+                        query={ucQuery}
+                        scope={ucScope}
+                        onScopeChange={setUcScope}
+                        loading={searchLoading}
+                        favorites={favorites}
+                        talks={boardTalks}
+                        notices={notices}
+                        mailbox={mailbox}
+                        drafts={drafts}
+                        onOpenArticle={(noteId) => {
+                            setUcQuery('')
+                            openArticle(noteId)
+                        }}
+                        onOpenTalk={() => {
+                            setUcQuery('')
+                            onTabChange('talks')
+                        }}
+                        onOpenNotice={(n) => {
+                            setUcQuery('')
+                            onTabChange('notices')
+                            openNoticeDetail(n)
+                        }}
+                        onOpenMail={(m, outgoing) => {
+                            setUcQuery('')
+                            onTabChange('mailbox')
+                            onMailTabChange(outgoing ? 'out' : 'in')
+                            openMail(m, outgoing)
+                        }}
+                        onOpenDraft={(d) => {
+                            setUcQuery('')
+                            onTabChange('mailbox')
+                            continueDraft(d)
+                        }}
+                    />
                 ) : (
                     <div data-tour={open ? 'uc-tabs' : undefined}>
                         <Tabs

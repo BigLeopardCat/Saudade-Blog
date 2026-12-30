@@ -11,9 +11,10 @@ import { motion } from "framer-motion";
 import dayjs from "dayjs";
 import scrollToTop from "../../../utils/scrollToTop.tsx";
 import {useCategoryNotesQuery} from "../../../store/publicContentApi";
+import {useCategoriesQuery} from "../../../store/catalogApi";
 import AssetImage from "../../../components/AssetImage";
 import SeoHelmet from "../../../components/SeoHelmet";
-const CategoryResource = ({id, categoryTitle}: {id: string, categoryTitle?: string}) => {
+const CategoryResource = ({id, categoryTitle, categoriesLoading}: {id: string, categoryTitle?: string, categoriesLoading: boolean}) => {
     useLocale();
     const navigate = useNavigate();
     const notesQuery = useCategoryNotesQuery(categoryTitle ?? skipToken);
@@ -30,7 +31,8 @@ const CategoryResource = ({id, categoryTitle}: {id: string, categoryTitle?: stri
         <div className="CategoriesContainer">
             <SeoHelmet title={categoryTitle ? tr("分类-{0}", {"0": categoryTitle}) : tr("分类")} url={`/category/${id}`} />
             <h2>{tr("分类")}{categoryTitle ? `-${categoryTitle}` : ''}</h2>
-            {!categoryTitle ? <p role="status">{tr("分类不存在或分类目录尚未加载，请稍后重试。")}</p>
+            {!categoryTitle && categoriesLoading ? <p role="status">{tr("正在加载文章…")}</p>
+                : !categoryTitle ? <p role="status">{tr("分类不存在或分类目录尚未加载，请稍后重试。")}</p>
                 : loading ? <p role="status">{tr("正在加载文章…")}</p>
                 : failed ? <p role="alert">{tr("文章列表加载失败，")}<button type="button" onClick={loadArticles}>{tr("重试")}</button></p>
                 : <h3>{tr("共 {count} 篇文章", {count: articleList.length})}</h3>}
@@ -68,8 +70,11 @@ const Categories = () => {
     useLocale();
     const {id = ''} = useParams();
     const categories = useSelector((state: {categories: categoryList}) => state.categories.categories);
-    const title = categories.find(item => item.pathName === id)?.categoryTitle;
-    return <CategoryResource key={JSON.stringify([id, title])} id={id} categoryTitle={title} />;
+    const categoriesQuery = useCategoriesQuery();
+    const list = categories.length > 0 ? categories : (categoriesQuery.data ?? []);
+    const title = list.find(item => item.pathName === id)?.categoryTitle;
+    const categoriesLoading = list.length === 0 && (categoriesQuery.isLoading || categoriesQuery.isFetching);
+    return <CategoryResource key={JSON.stringify([id, title])} id={id} categoryTitle={title} categoriesLoading={categoriesLoading} />;
 }
 
 export default Categories;

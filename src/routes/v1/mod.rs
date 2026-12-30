@@ -9,6 +9,7 @@ pub mod admin_gallery_console;
 pub mod admin_image_generation;
 pub mod admin_notes;
 pub mod admin_reads;
+pub mod admin_search;
 pub mod admin_stats;
 pub mod admin_talks;
 pub mod admin_writes;
@@ -138,6 +139,7 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/v1/me/board/{id}", delete(me::delete_my_board))
         // Admin aggregated reads
         .route("/api/v1/admin/overview", get(admin_reads::overview))
+        .route("/api/v1/admin/search", get(admin_search::search_all))
         .route("/api/v1/admin/diagnostics", get(admin_reads::diagnostics))
         .route("/api/v1/admin/reports", get(admin_reads::reports))
         .route(

@@ -1,4 +1,4 @@
-import { createBrowserRouter, Navigate, useParams } from "react-router-dom";
+import { createBrowserRouter, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { lazy, Suspense, useEffect } from "react";
 import { routePage } from "./RoutePage";
 import { AuthRouter } from "../components/AuthRouter.tsx";
@@ -51,15 +51,25 @@ const NewNotesRoute = () => {
     return <NewNotes key={id ?? 'new'} />;
 };
 
+const VALID_PROFILE_TABS = new Set(['settings', 'favorites', 'talks', 'notices', 'mailbox', 'quota']);
+
 const ProfileRedirect = () => {
+    const [searchParams] = useSearchParams();
+    const rawTab = searchParams.get('tab') || '';
+    const tab = VALID_PROFILE_TABS.has(rawTab) ? rawTab : '';
     useEffect(() => {
         try {
             sessionStorage.setItem('saudade_open_user_center', '1');
+            if (tab) {
+                sessionStorage.setItem('saudade_open_user_center_tab', tab);
+            } else {
+                sessionStorage.removeItem('saudade_open_user_center_tab');
+            }
         } catch {
             // Private browsing may disallow sessionStorage.
         }
-        window.dispatchEvent(new Event('saudade-open-user-center'));
-    }, []);
+        window.dispatchEvent(new CustomEvent('saudade-open-user-center', { detail: tab ? { tab } : undefined }));
+    }, [tab]);
     return <Navigate to="/" replace />;
 };
 

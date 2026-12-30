@@ -58,6 +58,7 @@ LOAD = [
     "0051_fishing_bait_allow_overcap.sql",
     "0052_inbox_important_flags.sql",
     "0053_note_cover_overlay.sql",
+    "0054_perf_search_indexes.sql",
 ]
 
 EXCLUDED = {

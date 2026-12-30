@@ -8,6 +8,7 @@ import type { AppDispatch } from "../../../store";
 import { v1Request } from "../../../apis/v1Adapter";
 import { adminApi, useAdminBoardQuery, useWebSettingsQuery, type BoardAdminItem as BoardItem } from "../../../apis/adminApi";
 import { BOARD_REJECT_PRESETS, REJECT_REASON_MAX, aiTip } from "../ContentManage/shared";
+import { useOptionalQueryParam } from "../../../utils/useOptionalQueryParam";
 
 const CATS = ['愿', '寄', '忆', '诉'];
 const LAMP_NAMES = ['莲花灯', '八角灯', '圆笼灯'];
@@ -17,11 +18,19 @@ const QUERY_DEBOUNCE_MS = 400;
 
 const BoardManage = () => {
     const dispatch = useDispatch<AppDispatch>();
+    const urlQuery = useOptionalQueryParam('q');
     const [catFilter, setCatFilter] = useState(''); // 类型筛选（空 = 全部）
-    const [query, setQuery] = useState(''); // 检索框里**显示**的那个词（每次击键都变）
-    const [applied, setApplied] = useState(''); // 真正发给服务端的那个关键词（防抖之后）
+    const [query, setQuery] = useState(urlQuery); // 检索框里**显示**的那个词（每次击键都变）
+    const [applied, setApplied] = useState(urlQuery); // 真正发给服务端的那个关键词（防抖之后）
     const [asc, setAsc] = useState(false); // 时序正序/倒序
     const [page, setPage] = useState(1);
+
+    useEffect(() => {
+        if (!urlQuery) return;
+        setQuery(urlQuery);
+        setApplied(urlQuery);
+        setPage(1);
+    }, [urlQuery]);
     const boardQuery = useAdminBoardQuery({ page, pageSize: PAGE_SIZE, asc, catFilter, applied });
     const settingsQuery = useWebSettingsQuery();
     const pageData = boardQuery.data;

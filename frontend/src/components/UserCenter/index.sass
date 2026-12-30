@@ -26,10 +26,114 @@
     display: flex
     align-items: center
     gap: 10px
+    padding-right: 36px
+    flex-wrap: wrap
 
     .ucTitleText
       font-size: 16px
       font-weight: 600
+      flex: none
+
+    .ucSearchInput
+      margin-left: auto
+      width: 240px
+      max-width: 100%
+      border-radius: 999px
+
+  .ucSearchResults
+    display: flex
+    flex-direction: column
+    gap: 12px
+
+    .ucSearchScopeBar
+      display: flex
+      align-items: center
+      justify-content: space-between
+      gap: 8px
+      flex-wrap: wrap
+
+    .ucSearchList
+      display: flex
+      flex-direction: column
+      gap: 8px
+
+    .ucSearchRow
+      width: 100%
+      text-align: left
+      padding: 10px 12px
+      border-radius: 10px
+      border: 1px solid var(--washi-line-2, rgba(198, 152, 192, 0.28))
+      background: var(--washi-paper-2, rgba(255, 246, 250, 0.72))
+      color: var(--washi-ink, #4a3550)
+      cursor: pointer
+      transition: border-color 160ms ease, background-color 160ms ease
+
+      &:hover
+        border-color: var(--washi-pink-deep, #d94f9a)
+        background: var(--washi-tape, rgba(255, 222, 238, 0.36))
+
+      mark
+        background: #f5dba3
+        color: #493018
+        border-radius: 3px
+        padding: 0 2px
+
+    .ucSearchRowTop
+      display: flex
+      align-items: center
+      gap: 8px
+      flex-wrap: wrap
+      margin-bottom: 4px
+
+    .ucSearchBadge
+      font-size: 11px
+      font-weight: 600
+      padding: 1px 7px
+      border-radius: 999px
+      background: rgba(217, 79, 154, 0.14)
+      color: var(--washi-pink-deep, #b83d82)
+      flex: none
+
+      &.is-favorites
+        background: rgba(230, 162, 60, 0.16)
+        color: #b46a10
+
+      &.is-talks
+        background: rgba(91, 143, 249, 0.16)
+        color: #3264c8
+
+      &.is-mailbox
+        background: rgba(82, 196, 26, 0.14)
+        color: #388e14
+
+      &.is-drafts
+        background: rgba(130, 110, 150, 0.16)
+        color: #6c5a7e
+
+    .ucSearchRowTitle
+      font-weight: 600
+      font-size: 14px
+      flex: 1
+      min-width: 120px
+      overflow: hidden
+      text-overflow: ellipsis
+      white-space: nowrap
+
+    .ucSearchRowMeta
+      font-size: 12px
+      opacity: 0.65
+      flex: none
+
+    .ucSearchRowBody
+      font-size: 13px
+      color: var(--washi-ink-2, #6f5b78)
+      overflow: hidden
+      text-overflow: ellipsis
+      white-space: nowrap
+
+      &.isSensitive
+        font-style: italic
+        opacity: 0.72
 
   .ant-modal-header
     margin-bottom: 0

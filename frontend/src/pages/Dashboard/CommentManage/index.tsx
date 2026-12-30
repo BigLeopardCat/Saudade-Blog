@@ -14,6 +14,7 @@ import {useAuthToken} from '../../../utils/useAuthToken'
 import {getUidFromToken} from '../../../utils/auth'
 import {COMMENT_PAGE_SIZE as PAGE_SIZE, useAdminCommentsQuery, useAuditCommentMutation,
     useDeleteCommentMutation, type CommentAdminItem, type CommentFilter} from '../../../apis/commentAdminApi'
+import { useOptionalQueryParam } from '../../../utils/useOptionalQueryParam'
 
 const STATUS_FILTERS: {key: CommentFilter; label: string}[] = [
     {key: 'all', label: '全部'},
@@ -55,8 +56,13 @@ const CommentManage = () => {
     const dispatch = useDispatch<AppDispatch>();
     const token = useAuthToken();
     const ownerUserId = getUidFromToken(token);
+    const urlQuery = useOptionalQueryParam('q');
     const [filters, setFilters] = useState<{status: CommentFilter; query: string; sort: 'asc' | 'desc'; page: number}>(
-        {status: 'all', query: '', sort: 'desc', page: 1});
+        {status: 'all', query: urlQuery, sort: 'desc', page: 1});
+    useEffect(() => {
+        if (!urlQuery) return;
+        setFilters(prev => (prev.query === urlQuery ? prev : { ...prev, query: urlQuery, page: 1 }));
+    }, [urlQuery]);
     const {status: statusFilter, query, sort, page} = filters;
     const {data, currentData, isFetching: loading, isError, error, refetch} = useAdminCommentsQuery(
         ownerUserId ? {ownerUserId, ...filters} : skipToken);
