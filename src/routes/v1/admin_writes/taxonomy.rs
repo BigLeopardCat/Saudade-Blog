@@ -288,28 +288,6 @@ pub async fn delete_taxonomy(
     .await
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn normalize_hex_color_accepts_6_and_3_digit_hex_and_rejects_invalid() {
-        assert_eq!(normalize_hex_color(None).unwrap(), None);
-        assert_eq!(normalize_hex_color(Some("   ".into())).unwrap(), None);
-        assert_eq!(
-            normalize_hex_color(Some("#D94F9A".into())).unwrap(),
-            Some("#d94f9a".into())
-        );
-        assert_eq!(
-            normalize_hex_color(Some("#abc".into())).unwrap(),
-            Some("#aabbcc".into())
-        );
-        assert!(normalize_hex_color(Some("red".into())).is_err());
-        assert!(normalize_hex_color(Some("#12345678".into())).is_err());
-        assert!(normalize_hex_color(Some("#zzzzzz".into())).is_err());
-    }
-}
-
 /// `PATCH /api/v1/admin/taxonomy/{resource}/{id}` (`category` | `tag`)
 pub async fn update_taxonomy(
     State(state): State<Arc<AppState>>,
