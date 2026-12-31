@@ -31,6 +31,8 @@ use super::envelope;
 pub struct CategoryRef {
     pub id: i32,
     pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -259,6 +261,7 @@ pub fn build_card(
         categories.get(&id).map(|name| CategoryRef {
             id,
             name: name.clone(),
+            color: None,
         })
     });
     ArticleCard {
@@ -324,6 +327,7 @@ pub(crate) fn build_card_from_summary(
         categories.get(&id).map(|name| CategoryRef {
             id,
             name: name.clone(),
+            color: None,
         })
     });
     ArticleCard {
@@ -636,6 +640,8 @@ pub struct TaxonomyTree {
 pub struct TagGroup {
     pub id: i32,
     pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
     pub children: Vec<CategoryRef>,
 }
 
@@ -735,6 +741,7 @@ pub async fn site_overview(
                 .map(|c| CategoryRef {
                     id: c.id,
                     name: c.name,
+                    color: c.color.filter(|s| !s.trim().is_empty()),
                 })
                 .collect(),
             Err(error) => return envelope::db_err("v1_site_categories", &error),
@@ -761,6 +768,7 @@ pub async fn site_overview(
                 children_map.entry(pid).or_default().push(CategoryRef {
                     id: t.id,
                     name: t.name,
+                    color: t.color.filter(|s| !s.trim().is_empty()),
                 });
             }
         }
@@ -770,6 +778,7 @@ pub async fn site_overview(
                 children: children_map.remove(&t.id).unwrap_or_default(),
                 id: t.id,
                 name: t.name,
+                color: t.color.filter(|s| !s.trim().is_empty()),
             })
             .collect();
         Some(TaxonomyTree { categories, tags })

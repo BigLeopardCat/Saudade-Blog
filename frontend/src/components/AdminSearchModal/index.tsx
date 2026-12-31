@@ -193,6 +193,7 @@ export default function AdminSearchModal({
             onCancel={onClose}
             footer={null}
             closable={false}
+            focusTriggerAfterClose={false}
             width="min(92vw, 760px)"
             rootClassName={`adminSearchModal${isDark ? ' isDark' : ''}`}
             styles={{ body: { padding: 0 } }}

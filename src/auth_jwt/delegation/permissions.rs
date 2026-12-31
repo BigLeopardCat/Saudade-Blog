@@ -301,6 +301,8 @@ const PATCHES: &[&str] = &[
     "/api/v1/admin/announcements/:id",
     "/api/v1/admin/todos/:id",
     "/api/v1/admin/talks/:id",
+    "/api/v1/admin/taxonomy/category/:id",
+    "/api/v1/admin/taxonomy/tag/:id",
 ];
 const PUTS: &[&str] = &[
     "/api/protect/gallery/images/:id",
@@ -599,12 +601,19 @@ mod tests {
             (Method::DELETE, "/api/v1/me/messages"),
             (Method::DELETE, "/api/v1/admin/taxonomy/tag"),
             (Method::DELETE, "/api/v1/admin/taxonomy/category"),
+            (Method::PATCH, "/api/v1/admin/taxonomy/tag/7"),
+            (Method::PATCH, "/api/v1/admin/taxonomy/category/3"),
         ] {
             assert!(
                 allows(Scope::Tools, &method, path),
                 "Tools must allow {method} {path}"
             );
         }
+        assert!(!allows(
+            Scope::Background,
+            &Method::PATCH,
+            "/api/v1/admin/taxonomy/tag/7"
+        ));
         // Legacy unmasked mailbox/notification reads must be blocked for Scope::Tools.
         for path in [
             "/api/protected/messages",

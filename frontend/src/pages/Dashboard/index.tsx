@@ -94,7 +94,7 @@ const Dashboard = () => {
         const onGlobalKeyDown = (e: KeyboardEvent) => {
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
                 e.preventDefault();
-                setSearchModalOpen(true);
+                setSearchModalOpen(prev => !prev);
             }
         };
         window.addEventListener('darkmode-change', onDarkModeChange);
@@ -182,6 +182,8 @@ const Dashboard = () => {
     /* 点搜索框打开后台全站聚合搜索面板（支持 Ctrl/Cmd+K）。 */
     const searchInputRef = useRef<HTMLInputElement>(null);
     const handleSearchClick = () => {
+        searchInputRef.current?.blur();
+        setSearchFocused(false);
         setNavOpen(false);
         setSearchModalOpen(true);
     };
@@ -274,11 +276,14 @@ const Dashboard = () => {
                                                 aria-label="后台全局搜索"
                                                 placeholder="全后台搜索 (Ctrl+K)"
                                                 value=""
-                                                onFocus={() => {
-                                                    setSearchFocused(true);
-                                                    setSearchModalOpen(true);
-                                                }}
+                                                onFocus={() => setSearchFocused(true)}
                                                 onBlur={() => setSearchFocused(false)}
+                                                onKeyDown={(e) => {
+                                                    if (e.key === 'Enter' || e.key === ' ') {
+                                                        e.preventDefault();
+                                                        handleSearchClick();
+                                                    }
+                                                }}
                                             />
                                         </li>
 
@@ -364,7 +369,10 @@ const Dashboard = () => {
             <AdminSearchModal
                 open={searchModalOpen}
                 isDark={isDarkMode}
-                onClose={() => setSearchModalOpen(false)}
+                onClose={() => {
+                    setSearchModalOpen(false);
+                    setSearchFocused(false);
+                }}
                 onNavigate={(route) => {
                     closeNav();
                     startTransition(() => {

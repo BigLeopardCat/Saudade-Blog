@@ -54,3 +54,22 @@ describe('UserCenterSearch', () => {
         expect(screen.queryByText(/SECRET_RECOVERY_TOKEN_999/)).toBeNull();
     });
 });
+
+
+describe('AdminSearchModal focus-restore regression guard', () => {
+    it('Dashboard search trigger never opens modal on focus and AdminSearchModal disables focusTriggerAfterClose', async () => {
+        const fs = await import('node:fs');
+        const path = await import('node:path');
+        const dashSrc = fs.readFileSync(
+            path.resolve(__dirname, '../../src/pages/Dashboard/index.tsx'),
+            'utf8',
+        );
+        const modalSrc = fs.readFileSync(
+            path.resolve(__dirname, '../../src/components/AdminSearchModal/index.tsx'),
+            'utf8',
+        );
+        // Must not call setSearchModalOpen(true) inside onFocus of sidebar search input (causes close -> focus restore -> reopen loop).
+        expect(dashSrc).not.toMatch(/onFocus=\{\(\)\s*=>\s*\{[\s\S]{0,120}setSearchModalOpen\(true\)/);
+        expect(modalSrc).toContain('focusTriggerAfterClose={false}');
+    });
+});
