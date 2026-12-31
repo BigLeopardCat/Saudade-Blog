@@ -42,12 +42,12 @@ Use suggested prompts to explore the site or read articles together. Signed-in r
 
 | Area | Highlights |
 | --- | --- |
-| **Publishing & Taxonomy** | Markdown editor, version-aware drafts/publish flows, cover focal cropping, categories, and two-level tags |
+| **Publishing & Reading** | Markdown editor, version-aware drafts/publish flows, cover focal cropping & text overlay, taxonomy color picker, immersive reading mode, interactive zoom/pan fullscreen Mermaid canvas |
 | **Dynamic SEO & GEO** | Runtime DB-backed `index.html` metadata & JSON bootstrap (`GET /_site/index.html`, editable in Dashboard without rebuilds), canonical `Link` headers, `/rss.xml`, `/llms.txt`, `/article/{id}.md`, and Schema.org JSON-LD |
 | **Media & Gallery** | Local persistent storage or optional Cloudflare R2, nested folders, reference-fenced safe deletion, and two-stage approved AI image generation |
-| **Reading & Community** | Full-text search, comments (with admin reply), guestbook (River Board), talks, announcements, reader accounts, notifications, and private messages |
-| **Optional Agent v2.1** | Unified `/api/v1/*` BFF, async `/api/v1/chat/runs*` resumable SSE gateway, Outbox `/api/v1/internal/events` for incremental `pgvector` RAG, scoped delegation & MCP minting, and DBOS schedule controls |
-| **Performance & Ops** | Weak-ETag `304 Not Modified` public read cache, lazy-split charts & Mermaid bundles, route-inventory contract tests, isolated service accounts, and `Idempotency-Key` deduplication |
+| **Search & Community** | PostgreSQL 16 `pg_trgm` GIN + composite indexes for public, UserCenter, and unified 12-domain Admin search, comments (with admin reply), redesigned River Board guestbook, talks, Markdown announcements, and inbox |
+| **Optional Agent v2.2** | Unified `/api/v1/*` BFF, async `/api/v1/chat/runs*` resumable SSE gateway, Outbox `/api/v1/internal/events` for incremental `pgvector` RAG, scoped delegation & MCP minting, and DBOS schedule controls |
+| **Performance & Ops** | **Rust Edition 2024**, weak-ETag `304` public read cache, `React.lazy` + Vite 8 Rolldown vendor splitting (`index.js 71.6 kB`), atomic symlink/binary rollback deploys, pinned SSH `known_hosts`, and `Idempotency-Key` deduplication |
 
 The core blog runs standalone with zero AI dependencies. Agent, R2, moderation, image generation, DBOS scheduling, and IoT are strictly opt-in.
 

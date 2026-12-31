@@ -42,12 +42,12 @@
 
 | 领域 | 能力说明 |
 | --- | --- |
-| **写作与分类体系** | Markdown 编辑器、草稿/发布版本保护、封面焦点裁剪、分类及主/子二级标签 |
+| **写作与阅读体验** | Markdown 编辑器、草稿/发布版本保护、封面焦点裁剪与文字叠加、分类/二级标签选色盘、沉浸阅读模式、原生可拖拽缩放全屏 Mermaid 画布 |
 | **动态 SEO 与 GEO** | 请求期由 PostgreSQL `web_info` 动态注入 `index.html` 元信息与 JSON 引导（`GET /_site/index.html`，后台修改即时生效）、规范 `Link` 响应头、`/rss.xml`、`/llms.txt`、`/article/{id}.md` 与 Schema.org JSON-LD |
 | **图床与相册管理** | 本地持久化存储或可选 Cloudflare R2、多级相册目录、引用栅栏防误删、两阶段审阅 AI 生图 |
-| **阅读与社区互动** | 站内检索、文章评论（含管理员直复）、河灯留言板、说说动态、全站公告、读者账号、站内通知与私信 |
-| **可选 Agent v2.1 协同** | 统一 `/api/v1/*` BFF、异步 `/api/v1/chat/runs*` 可续传 SSE 网关、Outbox `/api/v1/internal/events` 增量索引源、分作用域委托与 MCP 令牌签发、DBOS 定时任务面板 |
-| **性能与交付保障** | `/api/public/*` 弱 ETag `304 Not Modified` 缓存、图表与 Mermaid 按需分包、路由快照契约测试、独立最小权限服务账号与标准 `Idempotency-Key` 幂等 |
+| **检索与社区互动** | PostgreSQL 16 `pg_trgm` GIN + 复合索引加速全站/个人中心/后台 12 域聚合检索、文章评论（含管理员直复）、河灯留言板、说说动态、Markdown 公告弹窗、读者账号与站内信箱 |
+| **可选 Agent v2.2 协同** | 统一 `/api/v1/*` BFF、异步 `/api/v1/chat/runs*` 可续传 SSE 网关、Outbox `/api/v1/internal/events` 增量索引源、分作用域委托与 MCP 令牌签发、DBOS 定时任务面板 |
+| **性能与交付保障** | **Rust Edition 2024**、`/api/public/*` 弱 ETag `304` 缓存、前端 `React.lazy` + Vite 8 Rolldown 稳定分包（`index.js 71.6 kB`）、原子软链/双二进制自动回滚发布、固定 SSH 主机指纹与 `Idempotency-Key` 幂等 |
 
 核心博客可**零 AI 依赖独立运行**；Agent、R2 图床、AI 审核、生图、DBOS 定时任务与 IoT 设备均为按需开关。
 

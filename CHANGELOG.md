@@ -4,6 +4,9 @@
 
 ## 未发布
 
+- **Rust Edition 2024、前端首屏瘦身与依赖安全**：后端迁移至 Rust Edition 2024（`clippy -D warnings` 零告警）；前端对个人中心、聚合搜索、聊天 Markdown 解析器、钓鱼舞台与引导引擎全面实施 `React.lazy` 懒加载与 Vite 8 Rolldown 稳定分包（`index.js 71.6 kB`），修复 `minimatch ^11.0.25` 安全漏洞并同步锁定 Agent v2.2 看板娘挂件（新增可点击来源引用胶囊）。
+- **PostgreSQL 16 索引加速与全域检索**：新增迁移 `0054_perf_search_indexes.sql`（14 个 `pg_trgm` GIN + 12 个复合/局部 B-tree 索引），上线个人中心消息检索与后台 12 域统一搜索。
+- **阅读、编辑与社区体验重设计**：文章详情页新增沉浸阅读模式、原生可拖拽/缩放/全屏 Mermaid 画布与封面文字叠加；分类/标签接入选色盘；河灯留言板深度重设计；公告弹窗支持 Markdown 渲染与轻量通知详情交互；CI/CD 落地原子软链与上一版二进制自动回滚及固定 SSH 主机密钥校验。
 - **安全纵深与边缘防护加固**：拆分独立 `RUN_SETTLE_SECRET` 隔离内部结算与身份断言密钥；按 `Scope::Background` / `Scope::Steward` 收窄后台委托白名单并缩短有效期至 14 天；内部升级/预审端点升级为带时间戳防重放的端点级 HMAC-SHA256；全量收敛 IP 提取至可信代理校验 `client_ip_from_connect`；Nginx 模板补齐 `limit_req` / `limit_conn` 边缘限速与慢连接超时。
 - **异步运营协作与 0-Token 预审底座（ADR-0043）**：新增 `/api/v1/internal/escalations/*` 内部预审与超时归档接口，支撑低风险额度申请的确定性白名单自动化流转与完整审计回执。
 - **交互式微聚光灯引导与渔帆暗涌式钓鱼玩法**：重构全站导览为 `useSpotlightTracker` + 声明式显形协议（`site-tours.json` 单真源）；钓鱼小游戏升级为 3–5 环同心圆盘（防剧透随机环数、加速指针、缩短窗口与高对比度鱼篓/猫顺走面板）。

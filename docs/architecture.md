@@ -64,7 +64,7 @@ sequenceDiagram
     end
 ```
 
-登录用户的对话采用流式交付，涉及业务写入时由对应契约检查人工确认和执行结果。[宿主聊天持久化](chat-persistence.md)说明保存顺序，[Agent 架构](https://github.com/BigLeopardCat/saudade-blog-agent/blob/main/docs/agent-architecture.md)说明模型循环、执行状态与暂停接续。
+登录用户的对话采用流式交付，涉及业务写入时由对应契约检查人工确认和执行结果。[宿主聊天持久化](chat-persistence.md)说明保存顺序，[Agent 架构与 ADR-0041](https://github.com/BigLeopardCat/saudade-blog-agent/blob/main/docs/adr/adr-0041-v2.1-runtime-convergence.md)与[Agent 代码导读](https://github.com/BigLeopardCat/saudade-blog-agent/blob/main/docs/code-reading.md)说明模型循环、执行状态与暂停接续。
 
 ## 数据流与一致性
 
@@ -74,7 +74,7 @@ sequenceDiagram
 | 编辑器工作副本与草稿 | 浏览器维护工作副本，宿主区分草稿与发布版本。[协作编辑](article-collaboration.md) |
 | 业务变更与浏览器动作 | 数据库或业务回执证明事务结果，浏览器回报证明页面动作。[安全边界](security-boundary.md) |
 | 聊天与执行状态 | 博客保存对话原文和展示回执。Agent 持有运行 checkpoint、预算及执行账。[聊天持久化](chat-persistence.md) |
-| 公开语料与索引 | 博客发布带修订的语料快照。Agent 核验完整语料后更新检索索引，两者独立推进。[语料接口](rag-corpus-api.md) |
+| 公开语料与索引 | 博客在文章写事务中发布 `domain_event` Outbox 事件与 HMAC Webhook 驱动 Agent 增量更新单轨 PostgreSQL `article_chunk`，并保留[语料快照接口](rag-corpus-api.md)用于全量重建。 |
 
 ## 可选能力
 
