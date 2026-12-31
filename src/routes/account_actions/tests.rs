@@ -121,7 +121,8 @@ async fn complete_router_requires_administrator_for_both_new_endpoints() {
         http::{Request, StatusCode},
     };
     // Fixed test-only key, matching the repository's API fixture convention.
-    std::env::set_var("JWT_SECRET", "test-secret-not-used-for-anything-real");
+    // SAFETY: test-only process-wide JWT secret setup before token signing.
+    unsafe { std::env::set_var("JWT_SECRET", "test-secret-not-used-for-anything-real") };
     for path in [
         "/api/protected/account-actions",
     ] {

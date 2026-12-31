@@ -160,7 +160,7 @@ console.log('\n⑥ 跨语言守卫：前端的判据/键名/单位必须与 Rust
         'Rust 的 `target` 认 `local` / `r2` 两个字面量');
     ok(/Some\(_\)\s*=>\s*None/.test(upload),
         '认不出的 target 返回 None ⇒ 调用方**报错**（不是按缺省处理）');
-    ok(/if target != UploadTarget::Local \{[\s\S]*?try_r2_upload\(/.test(upload),
+    ok(/if target != UploadTarget::Local\s*(?:\{|&&)[\s\S]*?try_r2_upload(?:_detailed)?\(/.test(upload),
         '`target=local` 时不走 try_r2_upload（R2 开着也照样存本机盘）');
     ok(/formData\.append\('target'/.test(api) && /'local' \| 'r2'/.test(api),
         '前端只在 ImageMethods 一处拼 `target` 字段名，取值就是那两个（改名漏一处 = 静默走缺省）');

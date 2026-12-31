@@ -406,8 +406,8 @@ pub async fn create_run(
             quota::try_refund(&state.db, actor.id).await;
         }
     } else {
-        if !run_id.is_empty() {
-            if let Err(err) = record_quota_reservation(
+        if !run_id.is_empty()
+            && let Err(err) = record_quota_reservation(
                 &state.db,
                 &run_id,
                 actor.id,
@@ -422,7 +422,6 @@ pub async fn create_run(
                 }
                 return envelope::db_err("run_quota_reservation", &err);
             }
-        }
         let stored_user_text = if text.is_empty() {
             format!("[图片 x{}]", image_count)
         } else {
@@ -654,8 +653,8 @@ pub async fn resume_run(
             let status =
                 StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
             let raw = resp.bytes().await.unwrap_or_default();
-            if status.is_success() {
-                if let Ok(parsed) = serde_json::from_slice::<serde_json::Value>(&raw) {
+            if status.is_success()
+                && let Ok(parsed) = serde_json::from_slice::<serde_json::Value>(&raw) {
                     let new_run_id = parsed
                         .get("run")
                         .and_then(|r| r.get("run_id"))
@@ -667,16 +666,14 @@ pub async fn resume_run(
                         .and_then(|v| v.as_str())
                         .and_then(parse_conversation_from_thread_id)
                         .unwrap_or(0);
-                    if !new_run_id.is_empty() {
-                        if let Err(e) =
+                    if !new_run_id.is_empty()
+                        && let Err(e) =
                             record_quota_reservation(&state.db, new_run_id, actor.id, cid, false)
                                 .await
                         {
                             tracing::warn!(error = %e, run_id = new_run_id, "failed to record resume run settlement row");
                         }
-                    }
                 }
-            }
             (
                 status,
                 [(axum::http::header::CONTENT_TYPE, "application/json")],
@@ -853,15 +850,14 @@ pub async fn list_messages(
         Ok(tok) => tok,
         Err(resp) => return resp,
     };
-    if let Some(cursor) = before {
-        if cursor.len() > 64
+    if let Some(cursor) = before
+        && (cursor.len() > 64
             || !cursor
                 .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
         {
             return envelope::err(StatusCode::BAD_REQUEST, "invalid_cursor", "无效的分页游标");
         }
-    }
     let mut url = format!(
         "{}/v1/threads/{}/messages?limit={}",
         agent_base_url(),
@@ -883,14 +879,14 @@ pub async fn list_messages(
             let status =
                 StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
             let body = resp.bytes().await.unwrap_or_default();
-            if status.is_success() && before.is_none() {
-                if let Ok(parsed) = serde_json::from_slice::<serde_json::Value>(&body) {
+            if status.is_success() && before.is_none()
+                && let Ok(parsed) = serde_json::from_slice::<serde_json::Value>(&body) {
                     let is_empty = parsed
                         .get("messages")
                         .and_then(|v| v.as_array())
                         .is_some_and(Vec::is_empty);
-                    if is_empty {
-                        if let Ok((legacy_msgs, has_more)) = load_legacy_thread_messages(
+                    if is_empty
+                        && let Ok((legacy_msgs, has_more)) = load_legacy_thread_messages(
                             &state.db,
                             actor.id,
                             conversation_id,
@@ -898,8 +894,7 @@ pub async fn list_messages(
                             limit,
                         )
                         .await
-                        {
-                            if !legacy_msgs.is_empty() {
+                            && !legacy_msgs.is_empty() {
                                 return (
                                     StatusCode::OK,
                                     Json(serde_json::json!({
@@ -910,10 +905,7 @@ pub async fn list_messages(
                                 )
                                     .into_response();
                             }
-                        }
-                    }
                 }
-            }
             (
                 status,
                 [(axum::http::header::CONTENT_TYPE, "application/json")],

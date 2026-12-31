@@ -345,7 +345,8 @@ async fn test_匿名点赞靠访客标识开门而不是放宽鉴权() {
     }
 
     // Invalid tokens may use an explicit visitor identity; the public lookup still succeeds.
-    std::env::set_var("JWT_SECRET", "test-secret-not-used-for-anything-real");
+    // SAFETY: test-only process-wide JWT secret setup before token signing.
+    unsafe { std::env::set_var("JWT_SECRET", "test-secret-not-used-for-anything-real") };
     let (status, _, msg) = {
         let res = missing_article_app()
             .oneshot(

@@ -25,11 +25,10 @@ pub(crate) async fn bind(
 }
 async fn rewrite(db: &DatabaseTransaction, from: &str, to: &str) -> Result<(), DbErr> {
     let mut aliases = vec![from.to_owned()];
-    if let Ok(url) = reqwest::Url::parse(from) {
-        if url.as_str() != from {
+    if let Ok(url) = reqwest::Url::parse(from)
+        && url.as_str() != from {
             aliases.push(url.to_string());
         }
-    }
     for old in aliases {
         // Literal URL migration is confined to stored content fields, under the same fence as reference writes.
         for (table, column) in [

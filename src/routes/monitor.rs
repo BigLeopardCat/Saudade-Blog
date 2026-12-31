@@ -54,15 +54,14 @@ fn diagnostic_url(value: &str) -> String {
             _ => "[invalid-url]".to_string(),
         };
     }
-    if let Some((scheme, _)) = value.split_once(':') {
-        if scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+    if let Some((scheme, _)) = value.split_once(':')
+        && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
             && scheme
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
         {
             return "[unsupported-url]".to_string();
         }
-    }
     value.split(['?', '#']).next().unwrap_or("").to_string()
 }
 
@@ -282,12 +281,10 @@ async fn append_line(path: &str, line: &str) {
     if let Some(parent) = std::path::Path::new(path)
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
-    {
-        if let Err(error) = tokio::fs::create_dir_all(parent).await {
+        && let Err(error) = tokio::fs::create_dir_all(parent).await {
             warn_write_failed(path, &error);
             return;
         }
-    }
 
     match tokio::fs::OpenOptions::new()
         .create(true)

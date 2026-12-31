@@ -213,16 +213,14 @@ pub async fn update_talk(
             "至少需要提供 title 或 content 之一",
         );
     }
-    if let Some(ref raw_title) = body.title {
-        if let Err(msg) = validate_title(raw_title.trim()) {
+    if let Some(ref raw_title) = body.title
+        && let Err(msg) = validate_title(raw_title.trim()) {
             return envelope::err(StatusCode::BAD_REQUEST, "invalid_talk", msg);
         }
-    }
-    if let Some(ref raw_content) = body.content {
-        if let Err(msg) = validate_content(raw_content.trim()) {
+    if let Some(ref raw_content) = body.content
+        && let Err(msg) = validate_content(raw_content.trim()) {
             return envelope::err(StatusCode::BAD_REQUEST, "invalid_talk", msg);
         }
-    }
     let idem_key = match idempotency::parse_key(&headers) {
         Ok(k) => k,
         Err(resp) => return *resp,

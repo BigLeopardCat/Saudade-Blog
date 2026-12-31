@@ -142,11 +142,10 @@ pub(crate) fn normalize_rating(
     rating: Option<i16>,
     comment: Option<String>,
 ) -> Result<(Option<i16>, Option<String>)> {
-    if let Some(r) = rating {
-        if !(1..=5).contains(&r) {
+    if let Some(r) = rating
+        && !(1..=5).contains(&r) {
             return Err(bad("评分须为 1 至 5 星"));
         }
-    }
     let clean_comment = match comment {
         Some(raw) => {
             let trimmed = raw.trim();
@@ -417,13 +416,11 @@ pub(crate) async fn load_topics() -> Vec<TopicItem> {
         .ok()
         .and_then(|meta| meta.modified().ok());
 
-    if let Ok(guard) = CACHE.read() {
-        if let Some(cached) = guard.as_ref() {
-            if cached.path == file_path && cached.mtime == mtime {
+    if let Ok(guard) = CACHE.read()
+        && let Some(cached) = guard.as_ref()
+            && cached.path == file_path && cached.mtime == mtime {
                 return cached.items.clone();
             }
-        }
-    }
 
     let merged = load_topics_from_path(Some(&file_path)).await;
     if let Ok(mut guard) = CACHE.write() {

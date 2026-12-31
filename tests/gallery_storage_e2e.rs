@@ -213,12 +213,14 @@ impl Fixture {
                 .with_state(s3.clone()),
         )
         .await;
-        // This integration binary owns its process environment and runs one sequential scenario.
-        std::env::set_var("UPLOAD_DIR", &root);
-        std::env::set_var("JWT_SECRET", "storage-e2e-isolated-test-secret");
-        std::env::set_var("R2_IMAGE_ENDPOINT", &provider.url);
-        std::env::set_var("R2_IMAGE_ACCESS_KEY", "storage-e2e");
-        std::env::set_var("R2_IMAGE_SECRET_KEY", "storage-e2e-synthetic-secret");
+        // SAFETY: This integration binary owns its process environment and runs one sequential scenario.
+        unsafe {
+            std::env::set_var("UPLOAD_DIR", &root);
+            std::env::set_var("JWT_SECRET", "storage-e2e-isolated-test-secret");
+            std::env::set_var("R2_IMAGE_ENDPOINT", &provider.url);
+            std::env::set_var("R2_IMAGE_ACCESS_KEY", "storage-e2e");
+            std::env::set_var("R2_IMAGE_SECRET_KEY", "storage-e2e-synthetic-secret");
+        }
         for (key, value) in [
             ("r2ImageBucket", "images".to_owned()),
             ("r2ImagePrefix", "gallery".to_owned()),

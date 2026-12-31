@@ -133,20 +133,17 @@ fn is_public_ip(ip: IpAddr) -> bool {
 }
 
 pub fn extract_public_client_ip(headers: &HeaderMap) -> Option<IpAddr> {
-    if let Some(raw) = headers.get("x-real-ip").and_then(|v| v.to_str().ok()) {
-        if let Ok(ip) = raw.trim().parse::<IpAddr>() {
-            if is_public_ip(ip) {
+    if let Some(raw) = headers.get("x-real-ip").and_then(|v| v.to_str().ok())
+        && let Ok(ip) = raw.trim().parse::<IpAddr>()
+            && is_public_ip(ip) {
                 return Some(ip);
             }
-        }
-    }
     if let Some(raw) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
         for part in raw.split(',').rev() {
-            if let Ok(ip) = part.trim().parse::<IpAddr>() {
-                if is_public_ip(ip) {
+            if let Ok(ip) = part.trim().parse::<IpAddr>()
+                && is_public_ip(ip) {
                     return Some(ip);
                 }
-            }
         }
     }
     None
@@ -242,8 +239,8 @@ pub async fn lookup_by_client_ip(headers: &HeaderMap) -> Option<WeatherSnapshot>
     let now = Instant::now();
     {
         let cache = IP_WEATHER_CACHE.read().await;
-        if let Some((expires_at, cached)) = cache.get(&ip) {
-            if *expires_at > now {
+        if let Some((expires_at, cached)) = cache.get(&ip)
+            && *expires_at > now {
                 if let Some(snap) = cached {
                     if snap.valid() {
                         return Some(snap.clone());
@@ -252,7 +249,6 @@ pub async fn lookup_by_client_ip(headers: &HeaderMap) -> Option<WeatherSnapshot>
                     return None;
                 }
             }
-        }
     }
 
     let fetched = fetch_weather_for_ip(ip).await;

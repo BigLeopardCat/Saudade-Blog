@@ -88,12 +88,11 @@ pub(super) async fn save_result_reply<C: ConnectionTrait + TransactionTrait>(
     if !lock_turn(&txn, uid, conversation_id, turn_id).await? {
         return Err(DbErr::Custom("turn_discarded".into()));
     }
-    if let Some(event) = event {
-        if !event.claim(&txn, uid, conversation_id).await? {
+    if let Some(event) = event
+        && !event.claim(&txn, uid, conversation_id).await? {
             txn.commit().await?;
             return Ok(());
         }
-    }
 
     chat_history::Entity::insert(chat_history::ActiveModel {
         user_id: Set(uid),

@@ -75,12 +75,14 @@ async fn request(router: Router, body: Value, authenticated: bool) -> axum::resp
 
 #[tokio::test]
 async fn confirmation_status_authenticates_ownership_and_proxies_without_executing() {
-    // This integration target has one test: its private endpoint cannot race other targets' env.
-    std::env::set_var("JWT_SECRET", "task-confirmation-isolated-fixture-secret");
-    std::env::set_var(
-        "AGENT_ASSERTION_SECRET",
-        "task-assertion-isolated-fixture-secret",
-    );
+    // SAFETY: This integration target has one test: its private endpoint cannot race other targets' env.
+    unsafe {
+        std::env::set_var("JWT_SECRET", "task-confirmation-isolated-fixture-secret");
+        std::env::set_var(
+            "AGENT_ASSERTION_SECRET",
+            "task-assertion-isolated-fixture-secret",
+        );
+    }
     let calls = Arc::new(Mutex::new(Vec::new()));
     let received = calls.clone();
     let agent = Router::new().route("/tasks/confirmation", post(move |headers: HeaderMap, Json(body): Json<Value>| {
@@ -95,10 +97,13 @@ async fn confirmation_status_authenticates_ownership_and_proxies_without_executi
         }
     }));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    std::env::set_var(
-        "AGENT_URL",
-        format!("http://{}/chat", listener.local_addr().unwrap()),
-    );
+    // SAFETY: isolated integration binary setting local mock agent URL.
+    unsafe {
+        std::env::set_var(
+            "AGENT_URL",
+            format!("http://{}/chat", listener.local_addr().unwrap()),
+        );
+    }
     let server = tokio::spawn(async move {
         axum::serve(listener, agent).await.unwrap();
     });

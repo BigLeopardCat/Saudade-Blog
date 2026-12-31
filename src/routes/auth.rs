@@ -50,14 +50,13 @@ fn forwarded_ip_from_headers(headers: &HeaderMap) -> Option<String> {
             return Some(ip.to_string());
         }
     }
-    if let Some(val) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
-        if let Some(last) = val.rsplit(',').next() {
+    if let Some(val) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok())
+        && let Some(last) = val.rsplit(',').next() {
             let ip = last.trim();
             if !ip.is_empty() {
                 return Some(ip.to_string());
             }
         }
-    }
     None
 }
 

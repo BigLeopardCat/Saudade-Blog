@@ -42,7 +42,9 @@ fn state(db: sea_orm::DatabaseConnection) -> Arc<AppState> {
 }
 fn headers(uid: i32) -> HeaderMap {
     static INIT: std::sync::Once = std::sync::Once::new();
-    INIT.call_once(|| std::env::set_var("JWT_SECRET", "audit-priority-test-signing-key-32-bytes"));
+    INIT.call_once(|| unsafe {
+        std::env::set_var("JWT_SECRET", "audit-priority-test-signing-key-32-bytes");
+    });
     let mut headers = HeaderMap::new();
     headers.insert(
         "authorization",

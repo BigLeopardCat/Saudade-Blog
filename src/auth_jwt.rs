@@ -26,14 +26,13 @@ pub fn extract_cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str>
     let raw = headers.get(header::COOKIE)?.to_str().ok()?;
     for pair in raw.split(';') {
         let trimmed = pair.trim();
-        if let Some((k, v)) = trimmed.split_once('=') {
-            if k.trim() == name {
+        if let Some((k, v)) = trimmed.split_once('=')
+            && k.trim() == name {
                 let val = v.trim();
                 if !val.is_empty() {
                     return Some(val);
                 }
             }
-        }
     }
     None
 }

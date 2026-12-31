@@ -433,12 +433,11 @@ pub async fn like_note(
         Ok(who) => who,
         Err(resp) => return *resp,
     };
-    if !liked_by(&state.db, id, Some(&who)).await {
-        if let Err(e) = insert_like(&state.db, id, &who).await {
+    if !liked_by(&state.db, id, Some(&who)).await
+        && let Err(e) = insert_like(&state.db, id, &who).await {
             tracing::error!("[note_stats] 点赞失败 note={} who={}: {}", id, who.tag(), e);
             return Json(ApiResponse::<LikeDto>::error("点赞失败，请稍后再试")).into_response();
         }
-    }
     like_dto(&state.db, id, true).await.into_response()
 }
 

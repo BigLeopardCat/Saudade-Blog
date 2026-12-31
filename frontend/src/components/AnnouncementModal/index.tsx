@@ -1,9 +1,9 @@
 import {t as tr, useLocale} from '../../i18n';
 import { Modal } from 'antd'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useIsDarkMode } from '../../theme'
 import { Z } from '../../zIndex'
-import AnnouncementMarkdown from '../AnnouncementMarkdown'
+const AnnouncementMarkdown = lazy(() => import('../AnnouncementMarkdown'))
 import {
     fetchPendingAnnouncement,
     markAnnouncementRead,
@@ -118,7 +118,9 @@ const AnnouncementModal = () => {
             <div className="washiScroll" tabIndex={0} aria-label={tr("公告内容")}>
 
                 <div className="washiText">
-                    <AnnouncementMarkdown text={pending?.content || ''} />
+                    <Suspense fallback={<div>{pending?.content || ''}</div>}>
+                        <AnnouncementMarkdown text={pending?.content || ''} />
+                    </Suspense>
                 </div>
                 <div className="washiTime" style={{ marginTop: 14, fontSize: 12, textAlign: 'right' }}>
                     {fmtCnTime(pending?.time || '')}

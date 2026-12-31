@@ -360,8 +360,8 @@ pub async fn upload_image_detailed(
         return Err(ApiResponse::error("图片文件名不能超过 255 个字符"));
     }
     let object = object_name("", sniffed);
-    if target != UploadTarget::Local {
-        if let Some(res) = try_r2_upload_detailed(
+    if target != UploadTarget::Local
+        && let Some(res) = try_r2_upload_detailed(
             &state,
             &file_name,
             &object,
@@ -373,7 +373,6 @@ pub async fn upload_image_detailed(
         {
             return res;
         }
-    }
     let result = async {
         let url = write_local(&upload_dir, &object, &data).await?;
         let (id, final_url) = register(&state, &url, Some(&file_name)).await?;

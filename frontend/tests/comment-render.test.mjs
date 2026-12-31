@@ -204,7 +204,7 @@ ok(rustComments.includes('super::talks::talk_brief('),
         '复核路径只在"本次真的从不可见变成可见"时发（重复点按钮不重复通知）');
     ok(/\(1, Some\(t\)\) if t != uid/.test(create),
         '创建路径只在"已公开 + 是回复 + 不是回自己"时发');
-    ok(audit.includes('if t != owner'), '复核路径同样挡掉自我回复');
+    ok(/(?:if|&&)\s+t != owner/.test(audit), '复核路径同样挡掉自我回复');
     for (const [needle, why] of [
         ['review_notice_text', '留言板那条"审核结果"通知的文案映射'],
         ['guestbook?lid=', '留言板的深链'],

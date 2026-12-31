@@ -51,13 +51,11 @@ pub(super) fn sanitize_page_context(raw: Option<serde_json::Value>) -> Option<se
         Some(serde_json::Value::Object(map)) => map,
         _ => return None,
     };
-    if let Some(weather_val) = obj.remove("weather") {
-        if let Some(valid) = crate::routes::chat::weather::parse_value(weather_val) {
-            if let Ok(projected) = serde_json::to_value(valid) {
+    if let Some(weather_val) = obj.remove("weather")
+        && let Some(valid) = crate::routes::chat::weather::parse_value(weather_val)
+            && let Ok(projected) = serde_json::to_value(valid) {
                 obj.insert("weather".to_owned(), projected);
             }
-        }
-    }
     Some(serde_json::Value::Object(obj))
 }
 

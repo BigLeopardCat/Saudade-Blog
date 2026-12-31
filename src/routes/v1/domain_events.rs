@@ -136,15 +136,14 @@ pub async fn list_events(
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty());
-    if let Some(p) = prefix {
-        if !valid_prefix(p) {
+    if let Some(p) = prefix
+        && !valid_prefix(p) {
             return envelope::err(
                 StatusCode::BAD_REQUEST,
                 "invalid_prefix",
                 "事件前缀格式无效",
             );
         }
-    }
 
     let stmt = match prefix {
         Some(p) => Statement::from_sql_and_values(

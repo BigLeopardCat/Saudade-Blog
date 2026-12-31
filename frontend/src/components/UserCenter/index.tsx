@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import {t as tr, useLocale} from '../../i18n';
 import {
     ArrowLeftOutlined,
@@ -19,9 +19,9 @@ import { resolveApiAssetUrl } from '../../utils/runtimeApi'
 import { Z } from '../../zIndex'
 import {applyQuotaReset, errMsg, getMyQuota, ok} from "../../apis/ProfileMethods.tsx";
 
-import AvatarCropModal from '../AvatarCropModal'
+const AvatarCropModal = lazy(() => import('../AvatarCropModal'))
 import StickerText from '../StickerText'
-import AnnouncementMarkdown from '../AnnouncementMarkdown'
+const AnnouncementMarkdown = lazy(() => import('../AnnouncementMarkdown'))
 import { RoleBadge } from '../RoleBadge'
 import { DEFAULT_AVATAR_URL } from './identity'
 
@@ -450,7 +450,9 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
             </div>
             <div className="ucNoticeDetailTitle">{sensitiveTitle(n.title, n.isSensitive)}</div>
             <div className="ucNoticeDetailBody">
-                <AnnouncementMarkdown text={n.content} />
+                <Suspense fallback={<div>{n.content}</div>}>
+                    <AnnouncementMarkdown text={n.content} />
+                </Suspense>
             </div>
             <div className="ucDetailReturnRow">
                 <Button
@@ -1016,19 +1018,23 @@ const UserCenterContent = ({open,onClose}: UserCenterProps) => {
                 </div>
             </Modal>
 
-            <AvatarCropModal
-                open={cropOpen}
-                file={cropFile}
-                uploading={uploading}
-                dark={isDark}
-                zIndex={Z.panel + 1}
-                onPickFile={handlePickFile}
-                onConfirm={handleCropConfirm}
-                onCancel={() => {
-                    setCropOpen(false)
-                    setCropFile(null)
-                }}
-            />
+            {cropOpen && (
+                <Suspense fallback={null}>
+                    <AvatarCropModal
+                        open={cropOpen}
+                        file={cropFile}
+                        uploading={uploading}
+                        dark={isDark}
+                        zIndex={Z.panel + 1}
+                        onPickFile={handlePickFile}
+                        onConfirm={handleCropConfirm}
+                        onCancel={() => {
+                            setCropOpen(false)
+                            setCropFile(null)
+                        }}
+                    />
+                </Suspense>
+            )}
         </ConfigProvider>
     )
 

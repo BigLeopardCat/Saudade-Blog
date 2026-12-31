@@ -199,7 +199,7 @@ async fn used_of(db: &DatabaseConnection, uid: i32) -> i32 {
 /// `OnceLock` 保证只写一次——多个用例并发时后来的直接复用，不会互相覆盖。
 fn jwt_secret() {
     static ONCE: std::sync::OnceLock<()> = std::sync::OnceLock::new();
-    ONCE.get_or_init(|| {
+    ONCE.get_or_init(|| unsafe {
         std::env::set_var(
             "JWT_SECRET",
             "pg-integration-test-secret-not-for-production",

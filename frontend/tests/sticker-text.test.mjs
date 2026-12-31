@@ -130,7 +130,7 @@ console.log('\n── 接线 ──');
     const css = readFileSync(path.join(root, 'src/index.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 
     ok(/<StickerText text=\{n\.content\} \/>/.test(uc), '个人中心通知列表：正文过 StickerText');
-    ok(/className="ucNoticeDetailBody">\s*<AnnouncementMarkdown text=\{n\.content\}/.test(uc),
+    ok(/className="ucNoticeDetailBody">[\s\S]{0,120}<AnnouncementMarkdown text=\{n\.content\}/.test(uc),
         '个人中心通知详情：正文过 AnnouncementMarkdown（含 Markdown + 贴纸渲染）');
     ok(/<AnnouncementMarkdown text=\{pending\?\.content \|\| ''\} \/>/.test(ann),
         '公告弹窗：正文过 AnnouncementMarkdown（含 Markdown + 贴纸渲染）');

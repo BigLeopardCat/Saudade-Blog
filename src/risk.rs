@@ -144,13 +144,12 @@ pub async fn screen(
 
     // ① 禁言是硬闸（也最便宜：主键查一次）
     let row = user::Entity::find_by_id(uid).one(&state.db).await.unwrap_or(None);
-    if let Some(u) = &row {
-        if crate::authz::is_muted(u.muted_until, now) {
+    if let Some(u) = &row
+        && crate::authz::is_muted(u.muted_until, now) {
             return Err(RiskReject::AlreadyMuted {
                 until: u.muted_until.expect("is_muted 为真必有到期时刻"),
             });
         }
-    }
 
     // 非正间隔由 check_and_mark 解释为关闭；计数器仅保存在当前进程。
     if let Err(retry_after_secs) = state.post_limiter.check_and_mark(uid, cfg.min_interval_secs) {

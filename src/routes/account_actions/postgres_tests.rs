@@ -109,7 +109,8 @@ async fn postgres_plans_conflicts_policies_and_legacy_effects_are_atomic() {
         eprintln!("account-actions PostgreSQL test skipped: TEST_PG_URL is not set");
         return;
     };
-    std::env::set_var("JWT_SECRET", "test-secret-not-used-for-anything-real");
+    // SAFETY: test-only process-wide JWT secret setup before token signing.
+    unsafe { std::env::set_var("JWT_SECRET", "test-secret-not-used-for-anything-real") };
     let ctx = PgContext::new(url).await;
     let db = &ctx.state.db;
     let mut freeze = intent("freeze");

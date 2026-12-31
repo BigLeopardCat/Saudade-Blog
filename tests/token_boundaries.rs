@@ -60,9 +60,12 @@ async fn keys_audiences_expiry_and_scope_are_independent() {
     let login = "isolated-session-signing-key-at-least-32";
     let assertion = "isolated-assertion-signing-key-at-least-32";
     let delegated = "isolated-delegation-signing-key-at-least-32";
-    std::env::set_var("JWT_SECRET", login);
-    std::env::set_var("AGENT_ASSERTION_SECRET", assertion);
-    std::env::set_var("BLOG_DELEGATION_SECRET", delegated);
+    // SAFETY: isolated integration test setting test-only signing secrets.
+    unsafe {
+        std::env::set_var("JWT_SECRET", login);
+        std::env::set_var("AGENT_ASSERTION_SECRET", assertion);
+        std::env::set_var("BLOG_DELEGATION_SECRET", delegated);
+    }
     let now = chrono::Utc::now().timestamp() as usize;
     let session = auth_jwt::create_token(7, "user", 4);
     assert_eq!(auth_jwt::verify_token(&session).unwrap().ver, Some(4));

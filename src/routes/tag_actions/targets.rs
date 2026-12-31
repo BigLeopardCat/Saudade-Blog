@@ -217,15 +217,14 @@ pub(super) async fn snapshot<C: ConnectionTrait>(
         } else if a.parent_id.is_none() {
             return Err(failure("创建或移动到二级标签需指定一级父标签"));
         }
-        if let Some(b) = &before {
-            if b.level != a.level {
+        if let Some(b) = &before
+            && b.level != a.level {
                 if b.level == 1 && (!children.is_empty() || a.parent_id == b.id) {
                     return Err(failure("带子标签的一级标签不能降级，也不能挂到自身"));
                 }
                 // Cross-table moves may allocate a new id; the receipt returns the actual identity.
                 a.id = None;
             }
-        }
     }
     let refs = if let Some(b) = &before {
         references(db, b, &children).await?

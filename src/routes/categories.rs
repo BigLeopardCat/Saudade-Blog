@@ -109,35 +109,30 @@ pub async fn update_category(
     if let Some(c) = cat {
         let mut active: category::ActiveModel = c.into();
         
-        if let Some(ref v) = payload.category_title {
-            if !v.is_empty() {
+        if let Some(ref v) = payload.category_title
+            && !v.is_empty() {
                 active.name = Set(v.clone());
             }
-        }
 
-        if let Some(ref v) = payload.path_name {
-            if !v.is_empty() {
+        if let Some(ref v) = payload.path_name
+            && !v.is_empty() {
                 active.path_name = Set(Some(v.clone()));
             }
-        }
         
-        if let Some(ref v) = payload.introduce {
-            if !v.is_empty() {
+        if let Some(ref v) = payload.introduce
+            && !v.is_empty() {
                 active.introduce = Set(Some(v.clone()));
             }
-        }
 
-        if let Some(ref v) = payload.icon {
-             if !v.is_empty() {
+        if let Some(ref v) = payload.icon
+             && !v.is_empty() {
                 active.icon = Set(Some(v.clone()));
             }
-        }
 
-        if let Some(ref v) = payload.color {
-             if !v.is_empty() {
+        if let Some(ref v) = payload.color
+             && !v.is_empty() {
                 active.color = Set(Some(v.clone()));
             }
-        }
         
         match active.update(&state.db).await {
             Ok(_) => Json(ApiResponse::success("Updated".to_string())),

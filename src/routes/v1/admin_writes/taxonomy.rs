@@ -341,21 +341,18 @@ pub async fn update_taxonomy(
                         active.name = Set(trimmed.to_owned());
                     }
                 }
-                if let Some(ref v) = body.path_name {
-                    if !v.is_empty() {
+                if let Some(ref v) = body.path_name
+                    && !v.is_empty() {
                         active.path_name = Set(Some(v.clone()));
                     }
-                }
-                if let Some(ref v) = body.introduce {
-                    if !v.is_empty() {
+                if let Some(ref v) = body.introduce
+                    && !v.is_empty() {
                         active.introduce = Set(Some(v.clone()));
                     }
-                }
-                if let Some(ref v) = body.icon {
-                    if !v.is_empty() {
+                if let Some(ref v) = body.icon
+                    && !v.is_empty() {
                         active.icon = Set(Some(v.clone()));
                     }
-                }
                 if let Some(ref v) = normalized_color {
                     active.color = Set(Some(v.clone()));
                 }

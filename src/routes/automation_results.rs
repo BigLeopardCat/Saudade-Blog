@@ -168,16 +168,15 @@ async fn saved_conversation<C: ConnectionTrait>(
         "SELECT conversation_id,content,status FROM chat_task_result WHERE owner_id=$1 AND run_id=$2",
         [owner.into(), value.run_id.clone().into()])).await.map_err(storage_error)?;
     let Some(row) = row else { return Ok(None) };
-    if let Some(text) = &value.result_text {
-        if row
+    if let Some(text) = &value.result_text
+        && (row
             .try_get::<String>("", "content")
             .map_err(storage_error)?
             != *text
-            || row.try_get::<String>("", "status").map_err(storage_error)? != value.status
+            || row.try_get::<String>("", "status").map_err(storage_error)? != value.status)
         {
             return Err(failure(StatusCode::CONFLICT, "执行编号已对应其他完整结果"));
         }
-    }
     row.try_get("", "conversation_id")
         .map(Some)
         .map_err(storage_error)

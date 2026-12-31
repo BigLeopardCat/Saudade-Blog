@@ -121,11 +121,9 @@ pub(crate) async fn store<C: ConnectionTrait>(
             }
             if let Ok(meta) =
                 tokio::fs::symlink_metadata(std::path::Path::new(&loc.scope).join(&loc.key)).await
-            {
-                if !meta.is_file() || meta.file_type().is_symlink() {
+                && (!meta.is_file() || meta.file_type().is_symlink()) {
                     return Err(error());
                 }
-            }
             Ok(Arc::new(
                 LocalFileSystem::new_with_prefix(&loc.scope)
                     .map_err(|_| error())?

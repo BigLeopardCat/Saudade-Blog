@@ -368,11 +368,10 @@ fn parse_move(
     if !from_two && to_two && father_id == Some(id) {
         return Err("不能把标签挂到它自己下面".to_string());
     }
-    if let Some(t) = title {
-        if t.trim().is_empty() {
+    if let Some(t) = title
+        && t.trim().is_empty() {
             return Err("标签名不能为空".to_string());
         }
-    }
     Ok(MoveSpec {
         from_two,
         to_two,
@@ -563,8 +562,8 @@ async fn do_move<C: ConnectionTrait>(db: &C, spec: &MoveSpec) -> Result<MoveTagR
     }
 
     let mut warnings = Vec::new();
-    if spec.to_two {
-        if let Some(f) = father.as_ref() {
+    if spec.to_two
+        && let Some(f) = father.as_ref() {
             if f.name == new_title {
                 warnings.push(format!(
                     "目标父标签与它同名，标签会显示成「{} / {}」",
@@ -588,7 +587,6 @@ async fn do_move<C: ConnectionTrait>(db: &C, spec: &MoveSpec) -> Result<MoveTagR
                 Err(e) => tracing::warn!("移动标签：检查同名兄弟失败: {e}"),
             }
         }
-    }
 
     Ok(MoveTagResult {
         from_level: spec.from_code().to_string(),
@@ -650,11 +648,10 @@ pub async fn move_tag(
                 tracing::error!("移动标签：提交失败: {e}");
                 return Json(ApiResponse::error("移动失败（提交事务出错，改动已回滚）"));
             }
-            if result.id_changed {
-                if let Ok(left) =
+            if result.id_changed
+                && let Ok(left) =
                     note_tags::note_ids_with_tag(&state.db, spec.id, spec.from_two).await
-                {
-                    if !left.is_empty() {
+                    && !left.is_empty() {
                         tracing::error!(
                             "移动标签：提交后仍有 {} 行引用旧 id={}",
                             left.len(),
@@ -665,8 +662,6 @@ pub async fn move_tag(
                             left.len()
                         ));
                     }
-                }
-            }
             tracing::info!(
                 "移动标签：{}#{} → {}#{}｜父={:?}｜引用 {} 行、改写 {} 行｜警告 {}",
                 result.from_level,

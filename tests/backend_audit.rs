@@ -7,7 +7,8 @@ use tower::ServiceExt;
 
 async fn connect() -> Option<DatabaseConnection> {
     let url = std::env::var("TEST_PG_URL").ok()?;
-    std::env::set_var("JWT_SECRET", "isolated-backend-audit-test-secret");
+    // SAFETY: test-only secret setup for isolated audit integration test.
+    unsafe { std::env::set_var("JWT_SECRET", "isolated-backend-audit-test-secret") };
     Some(Database::connect(url).await.expect("TEST_PG_URL 无法连接"))
 }
 
@@ -265,7 +266,8 @@ async fn avatar_replacements_keep_new_file_and_use_distinct_names() {
     let Some(db) = connect().await else { return };
     user(&db, 910000031, "user").await;
     let root = std::env::temp_dir().join(format!("saudade-avatar-test-{}", uuid::Uuid::new_v4()));
-    std::env::set_var("UPLOAD_DIR", &root);
+    // SAFETY: isolated test temp upload dir setup.
+    unsafe { std::env::set_var("UPLOAD_DIR", &root) };
     let router = app(Database::connect(std::env::var("TEST_PG_URL").unwrap())
         .await
         .unwrap());

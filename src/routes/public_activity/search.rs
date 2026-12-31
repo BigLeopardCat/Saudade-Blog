@@ -58,13 +58,12 @@ impl SearchData {
                     ("content", "contentTruncated", content_limit),
                     ("displayName", "displayNameTruncated", content_limit / 3),
                 ] {
-                    if let Some(text) = item.get(key).and_then(Value::as_str) {
-                        if text.chars().count() > limit {
+                    if let Some(text) = item.get(key).and_then(Value::as_str)
+                        && text.chars().count() > limit {
                             let visible: String = text.chars().take(limit).collect();
                             item[key] = json!(visible);
                             item[flag] = json!(true);
                         }
-                    }
                 }
             }
             let encoded = serde_json::to_string(&self)

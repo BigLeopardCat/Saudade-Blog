@@ -2,7 +2,7 @@ import {t as tr, useLocale} from '../../i18n';
 import {Avatar, ConfigProvider, Modal, theme as antTheme} from 'antd'
 import {useTourReveal} from "../../components/Live2dAgent/GuidedTour/tourReveal";
 import './index.sass'
-import {Key, ReactElement, ReactNode, ReactPortal, useEffect, useRef, useState} from "react";
+import {Key, lazy, ReactElement, ReactNode, ReactPortal, Suspense, useEffect, useRef, useState} from "react";
 import {useLocation, useNavigate} from "react-router-dom";
 import {useAutoHideHeader} from './useAutoHideHeader';
 import ScenePicker from "../../components/ScenePicker";
@@ -15,13 +15,13 @@ import {useDispatch, useSelector} from "react-redux";
 import type {AppDispatch, RootState} from "../../store";
 import {fetchTags} from "../../store/components/tags.tsx";
 import {fetchSocial, fetchUserInfo} from "../../store/components/user.tsx";
-import AggregateSearch from '../../components/AggregateSearch';
+const AggregateSearch = lazy(() => import('../../components/AggregateSearch'));
 import { hitTarget } from './aggregate';
 import type { AggregateTarget } from './aggregate';
 import '../main.css'
 import MoonToSun from "../MoonToSun";
 import { recordUserChoice } from "../../theme";
-import UserCenter from "../../components/UserCenter";
+const UserCenter = lazy(() => import("../../components/UserCenter"));
 import { useUnread } from "../../components/UserCenter/unread";
 import { useViewerAvatar } from "../../components/UserCenter/identity";
 import getToken from "../../apis/getToken.tsx";
@@ -41,6 +41,11 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
     const [isHovered, setIsHovered] = useState(false);
     const [isLogin, setLogin] = useState(() => (getToken() ? 1 : 0))
     const [centerOpen, setCenterOpen] = useState(false)
+    const [centerMounted, setCenterMounted] = useState(false)
+    const openCenterModal = () => {
+        setCenterMounted(true);
+        setCenterOpen(true);
+    };
     const { counts: unreadCounts } = useUnread(isLogin === 1)
     const [showMobileCategory, setShowMobileCategory] = useState(false);
     const dispatch = useDispatch<AppDispatch>()
@@ -91,7 +96,7 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
                 sessionStorage.removeItem('saudade_open_user_center_tab');
             } catch { /* ignore */ }
             if (getToken()) {
-                setCenterOpen(true);
+                openCenterModal();
                 const detail = ev instanceof CustomEvent ? (ev.detail as {tab?: string} | undefined) : undefined;
                 const targetTab = detail?.tab || storedTab;
                 if (targetTab) {
@@ -385,12 +390,20 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
                        rootClassName={isDark ? 'aggregateSearchModal washiDark' : 'aggregateSearchModal'}
                        classNames={{ mask: 'search-mask' }} >
                     <div style={{height:'80vh'}} className='searchModal'>
-                        {isModalOpen && <AggregateSearch onOpen={openHit} />}
+                        {isModalOpen && (
+                            <Suspense fallback={null}>
+                                <AggregateSearch onOpen={openHit} />
+                            </Suspense>
+                        )}
                     </div>
                 </Modal>
             </ConfigProvider>
             {animation !== '' && <MoonToSun status={animation} />}
-            <UserCenter open={centerOpen} onClose={() => setCenterOpen(false)} />
+            {(centerMounted || centerOpen) && (
+                <Suspense fallback={null}>
+                    <UserCenter open={centerOpen} onClose={() => setCenterOpen(false)} />
+                </Suspense>
+            )}
         </header>
         <TopMao currentScrollHeight={scrollHeight}/>
         </>

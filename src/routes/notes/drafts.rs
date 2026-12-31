@@ -214,11 +214,10 @@ pub async fn autosave_note(
     };
     let mut am: note::ActiveModel = target.into();
 
-    if author_missing {
-        if let Ok(uid) = crate::auth_jwt::auth_uid(&state.db, &headers).await {
+    if author_missing
+        && let Ok(uid) = crate::auth_jwt::auth_uid(&state.db, &headers).await {
             am.user_id = Set(Some(uid));
         }
-    }
 
     if let Some(v) = payload.title {
         am.title = Set(v);

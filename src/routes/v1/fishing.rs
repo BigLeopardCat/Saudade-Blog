@@ -231,13 +231,11 @@ fn parse_counts_map(val: &JsonValue) -> BTreeMap<String, i32> {
     let mut out = BTreeMap::new();
     if let Some(obj) = val.as_object() {
         for (k, v) in obj {
-            if is_fish_id(k) {
-                if let Some(n) = v.as_i64() {
-                    if n > 0 {
+            if is_fish_id(k)
+                && let Some(n) = v.as_i64()
+                    && n > 0 {
                         out.insert(k.clone(), n.min(i32::MAX as i64) as i32);
                     }
-                }
-            }
         }
     }
     out
@@ -247,11 +245,10 @@ fn parse_discovered(val: &JsonValue) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     if let Some(arr) = val.as_array() {
         for item in arr {
-            if let Some(id) = item.as_str() {
-                if is_fish_id(id) || is_trash_id(id) || id == CRAB_ID {
+            if let Some(id) = item.as_str()
+                && (is_fish_id(id) || is_trash_id(id) || id == CRAB_ID) {
                     out.insert(id.to_owned());
                 }
-            }
         }
     }
     out
@@ -401,7 +398,7 @@ fn apply_server_outcome(stats: &mut FishingStatsDto, cast: &PendingCast) -> Sett
                 let pool: Vec<String> = stats
                     .stolen_counts
                     .iter()
-                    .filter(|(_, &cnt)| cnt > 0)
+                    .filter(|&(_, &cnt)| cnt > 0)
                     .map(|(k, _)| k.clone())
                     .collect();
                 if pool.is_empty() {
@@ -1218,13 +1215,11 @@ pub async fn public_leaderboard(
     let limit = query.limit.unwrap_or(20).clamp(1, 50) as i64;
     let cache_key = (sort.to_owned(), limit);
 
-    if let Ok(cache) = leaderboard_cache().lock() {
-        if let Some(hit) = cache.get(&cache_key) {
-            if Instant::now() < hit.expires_at {
+    if let Ok(cache) = leaderboard_cache().lock()
+        && let Some(hit) = cache.get(&cache_key)
+            && Instant::now() < hit.expires_at {
                 return envelope::ok(hit.payload.clone());
             }
-        }
-    }
 
     let (where_metric, order_clause) = match sort {
         "stolen" => (

@@ -556,13 +556,11 @@ pub async fn audit_comment(
         Ok(_) => {
             let new_approved = if reject { 2 } else { 1 };
             // 仅首次公开时发通知，重复审核不重复通知。
-            if was_approved != 1 && new_approved == 1 {
-                if let Some(t) = reply_target {
-                    if t != owner {
+            if was_approved != 1 && new_approved == 1
+                && let Some(t) = reply_target
+                    && t != owner {
                         notify_comment_reply(&state.db, t, note_id, id, owner, &brief_src).await;
                     }
-                }
-            }
             Json(ApiResponse::success("Audited".to_string()))
         }
         Err(e) => {

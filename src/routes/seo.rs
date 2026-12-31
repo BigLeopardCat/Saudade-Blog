@@ -165,11 +165,10 @@ fn resolve_site_meta_from_map(
 async fn load_site_meta(db: &sea_orm::DatabaseConnection) -> SiteMeta {
     {
         let guard = site_meta_cache().read().await;
-        if let Some((fetched_at, meta)) = guard.as_ref() {
-            if fetched_at.elapsed() < SITE_META_TTL {
+        if let Some((fetched_at, meta)) = guard.as_ref()
+            && fetched_at.elapsed() < SITE_META_TTL {
                 return meta.clone();
             }
-        }
     }
 
     let info: HashMap<String, String> = web_info::Entity::find()
@@ -396,11 +395,10 @@ async fn load_index_template() -> Result<String, std::io::Error> {
 
     {
         let guard = index_template_cache().read().await;
-        if let Some((cached_path, cached_mtime, cached_html)) = guard.as_ref() {
-            if cached_path == &path && cached_mtime.is_some() && cached_mtime == &mtime {
+        if let Some((cached_path, cached_mtime, cached_html)) = guard.as_ref()
+            && cached_path == &path && cached_mtime.is_some() && cached_mtime == &mtime {
                 return Ok(cached_html.clone());
             }
-        }
     }
 
     let html = tokio::fs::read_to_string(&path).await?;
@@ -452,9 +450,9 @@ fn strip_inline_html_tags(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut chars = input.chars().peekable();
     while let Some(ch) = chars.next() {
-        if ch == '<' {
-            if let Some(&next) = chars.peek() {
-                if next.is_ascii_alphabetic() || next == '/' || next == '!' {
+        if ch == '<'
+            && let Some(&next) = chars.peek()
+                && (next.is_ascii_alphabetic() || next == '/' || next == '!') {
                     for inner in chars.by_ref() {
                         if inner == '>' {
                             break;
@@ -462,8 +460,6 @@ fn strip_inline_html_tags(input: &str) -> String {
                     }
                     continue;
                 }
-            }
-        }
         out.push(ch);
     }
     out

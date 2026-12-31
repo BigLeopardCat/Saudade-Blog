@@ -95,11 +95,10 @@ fn sniff_content_type(bytes: &[u8]) -> &'static str {
 async fn read_cached_thumb(dir: &std::path::Path, key: &str) -> Option<(Vec<u8>, &'static str)> {
     for (ext, ct) in [("jpg", "image/jpeg"), ("png", "image/png")] {
         let path = dir.join(format!("{key}.{ext}"));
-        if let Ok(bytes) = tokio::fs::read(&path).await {
-            if !bytes.is_empty() {
+        if let Ok(bytes) = tokio::fs::read(&path).await
+            && !bytes.is_empty() {
                 return Some((bytes, ct));
             }
-        }
     }
     None
 }
@@ -169,8 +168,8 @@ pub(crate) async fn serve_resized_media(
         &image.version[..image.version.len().min(16)]
     );
 
-    if let Some(h) = headers {
-        if etag_matches(h, &etag) {
+    if let Some(h) = headers
+        && etag_matches(h, &etag) {
             return Ok((
                 StatusCode::NOT_MODIFIED,
                 [
@@ -187,7 +186,6 @@ pub(crate) async fn serve_resized_media(
             )
                 .into_response());
         }
-    }
 
     let dir = thumbs_dir();
     if let Some((cached, ct)) = read_cached_thumb(&dir, &variant_key).await {
@@ -312,12 +310,11 @@ pub async fn serve_thumb(
             .ok()
             .flatten();
 
-        if let Some((thumb_bytes, ext, ct)) = encoded {
-            if thumb_bytes.len() < raw.len() {
+        if let Some((thumb_bytes, ext, ct)) = encoded
+            && thumb_bytes.len() < raw.len() {
                 write_cached_thumb(&dir, &key, ext, &thumb_bytes).await;
                 return Ok(response_with_headers(thumb_bytes, ct, &etag, IMMUTABLE_CACHE_CONTROL));
             }
-        }
 
         let ct = sniff_content_type(&raw);
         Ok(response_with_headers(raw.to_vec(), ct, &etag, "public, max-age=300"))

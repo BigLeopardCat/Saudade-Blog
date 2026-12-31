@@ -41,16 +41,19 @@ fn application(status: i16, version: i32, role: &str) -> Router {
 
 #[tokio::test]
 async fn gateway_uses_current_actor_and_device_key_after_revocation_check() {
-    std::env::set_var(
-        "JWT_SECRET",
-        "gateway-session-fixture-key-at-least-32-bytes",
-    );
-    std::env::set_var(
-        "BLOG_DELEGATION_SECRET",
-        "gateway-delegation-fixture-key-at-least-32-bytes",
-    );
+    // SAFETY: isolated integration binary test setting fixture env vars.
+    unsafe {
+        std::env::set_var(
+            "JWT_SECRET",
+            "gateway-session-fixture-key-at-least-32-bytes",
+        );
+        std::env::set_var(
+            "BLOG_DELEGATION_SECRET",
+            "gateway-delegation-fixture-key-at-least-32-bytes",
+        );
+    }
     let key = "gateway-device-fixture-key-at-least-32-bytes";
-    std::env::set_var("DEVICE_SIGNING_SECRET", key);
+    unsafe { std::env::set_var("DEVICE_SIGNING_SECRET", key) };
     let calls = Arc::new(AtomicUsize::new(0));
     let received = calls.clone();
     let roles = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -85,10 +88,13 @@ async fn gateway_uses_current_actor_and_device_key_after_revocation_check() {
         }),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    std::env::set_var(
-        "DEVICE_SERVICE_URL",
-        format!("http://{}", listener.local_addr().unwrap()),
-    );
+    // SAFETY: isolated integration binary test setting local mock endpoint URL.
+    unsafe {
+        std::env::set_var(
+            "DEVICE_SERVICE_URL",
+            format!("http://{}", listener.local_addr().unwrap()),
+        );
+    }
     let server = tokio::spawn(async move { axum::serve(listener, device).await.unwrap() });
     let session = auth_jwt::create_token(7, "superadmin", 4);
     let grant = auth_jwt::delegation::issue(

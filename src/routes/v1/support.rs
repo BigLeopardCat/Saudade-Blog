@@ -480,11 +480,10 @@ pub async fn open_my_case(
         Ok(s) => s,
         Err(err) => return map_failure(err),
     };
-    if !is_staff {
-        if let Err(err) = support::limit_open(actor.id) {
+    if !is_staff
+        && let Err(err) = support::limit_open(actor.id) {
             return map_failure(err);
         }
-    }
     let key = match parse_key(&headers) {
         Ok(k) => k,
         Err(resp) => return *resp,
@@ -806,8 +805,8 @@ async fn apply_case_action(
     .map_err(map_failure)?;
     support::annotate_case(&mut updated, &approvable_cats);
 
-    if !desk.staff() {
-        if let Some(score) = rating {
+    if !desk.staff()
+        && let Some(score) = rating {
             let tid = updated.source_trace_id.clone().or_else(|| {
                 current
                     .events
@@ -825,7 +824,6 @@ async fn apply_case_action(
                 );
             }
         }
-    }
 
     if desk.staff() {
         let outbox_event = match action.as_str() {
@@ -1362,8 +1360,8 @@ pub async fn auto_approve_pretriage(
         Ok(c) => c,
         Err(err) => return map_failure(err),
     };
-    if updated.category.as_deref() == Some("quota_adjust") {
-        if let Err(msg) =
+    if updated.category.as_deref() == Some("quota_adjust")
+        && let Err(msg) =
             crate::routes::quota_actions::service::reset(&state.db, updated.owner_id, None).await
         {
             tracing::warn!(
@@ -1373,7 +1371,6 @@ pub async fn auto_approve_pretriage(
                 "pretriage quota reset skipped or already clean"
             );
         }
-    }
     super::domain_events::record(
         &state.db,
         super::domain_events::EV_SUPPORT_CASE_APPROVED,

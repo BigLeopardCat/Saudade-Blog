@@ -449,13 +449,12 @@ pub fn build_support_stats(
                 *daily_resolved.entry(res_date).or_insert(0) += 1;
             }
         }
-        if let Some(stars) = row.rating {
-            if (1..=5).contains(&stars) {
+        if let Some(stars) = row.rating
+            && (1..=5).contains(&stars) {
                 rated_count += 1;
                 rating_sum += i64::from(stars);
                 rating_buckets[(stars - 1) as usize] += 1;
             }
-        }
         let category = normalize_category(row.category.as_deref());
         let entry = cat_map.entry(category.clone()).or_insert((0, 0, 0));
         entry.0 += 1;

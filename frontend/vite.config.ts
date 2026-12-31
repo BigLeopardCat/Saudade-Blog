@@ -102,12 +102,24 @@ export default defineConfig(() => ({
                 chunkFileNames: 'vendor/[name]-[hash].js',
                 entryFileNames: 'js/[name]-[hash].js',
                 assetFileNames: '[ext]/[name]-[hash].[ext]',
-                // Rolldown groups keep React and its scheduler in a shared cacheable chunk.
+                // Rolldown groups keep stable framework libraries in shared cacheable chunks.
                 codeSplitting: {
                     groups: [
                         {
                             name: 'react-vendor',
-                            test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+                            test: /[\\/]node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom)[\\/]/,
+                        },
+                        {
+                            name: 'antd-vendor',
+                            test: /[\\/]node_modules[\\/](antd|@ant-design\/icons|@ant-design\/cssinjs|rc-)[\\/]/,
+                        },
+                        {
+                            name: 'markdown-vendor',
+                            test: /[\\/]node_modules[\\/](unified|remark-|rehype-|hast-|mdast-|micromark)[\\/]/,
+                        },
+                        {
+                            name: 'motion-vendor',
+                            test: /[\\/]node_modules[\\/](framer-motion|motion-)[\\/]/,
                         },
                     ],
                 },

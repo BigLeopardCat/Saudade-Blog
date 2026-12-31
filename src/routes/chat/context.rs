@@ -252,9 +252,9 @@ pub(super) async fn prepare_chat(
     };
 
     // Signed confirmations have their own durable replay ledger.
-    if is_confirm {
-        if let Some(tok) = payload.confirm_token.as_deref() {
-            if let Some(reason) = claim_confirm_token(&state.db, uid, tok).await {
+    if is_confirm
+        && let Some(tok) = payload.confirm_token.as_deref()
+            && let Some(reason) = claim_confirm_token(&state.db, uid, tok).await {
                 info!(
                     user_id = uid,
                     conversation_id, "chat: 确认令牌已被用掉，零转发：{}", reason
@@ -268,8 +268,6 @@ pub(super) async fn prepare_chat(
                     }),
                 ));
             }
-        }
-    }
     let stored_content = match payload.image.as_deref() {
         None | Some([]) => payload.message.clone(),
         Some([_]) => format!("{}\n[图片]", payload.message),
@@ -315,8 +313,8 @@ pub(super) async fn prepare_chat(
 
     // 图片按消息批量原子写入；失败保留已保存的用户文本并告警。
     // 删除随消息外键级联，确认请求没有新消息可挂靠。
-    if let (Some(mid), Some(imgs)) = (user_msg_id, payload.image.as_deref()) {
-        if !imgs.is_empty() {
+    if let (Some(mid), Some(imgs)) = (user_msg_id, payload.image.as_deref())
+        && !imgs.is_empty() {
             let rows: Vec<chat_image::ActiveModel> = imgs
                 .iter()
                 .enumerate()
@@ -338,11 +336,10 @@ pub(super) async fn prepare_chat(
                 );
             }
         }
-    }
 
     // 会话标题守卫 + 最后活动时间（列表排序）
-    if user_msg_id.is_some() {
-        if let Some(title) = derive_conv_title(&stored_content) {
+    if user_msg_id.is_some()
+        && let Some(title) = derive_conv_title(&stored_content) {
             let _ = conversation::Entity::update_many()
                 .col_expr(conversation::Column::Title, Expr::value(title))
                 .filter(conversation::Column::Id.eq(conversation_id))
@@ -354,7 +351,6 @@ pub(super) async fn prepare_chat(
                 .exec(&state.db)
                 .await;
         }
-    }
     // Confirmation and continuation are activity without new user messages.
     if user_msg_id.is_some() || is_confirm || !payload.resume_task.is_empty() {
         let _ = conversation::Entity::update_many()

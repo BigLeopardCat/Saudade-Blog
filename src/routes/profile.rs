@@ -481,13 +481,11 @@ pub(crate) async fn save_uploaded_avatar(
             "保存失败，请稍后再试".to_owned(),
         ));
     }
-    if let Some(old_url) = old {
-        if let Some(name) = old_url.strip_prefix(AVATAR_URL_PREFIX) {
-            if old_url != url && !name.contains('/') && name.starts_with(&format!("{}_", uid)) {
+    if let Some(old_url) = old
+        && let Some(name) = old_url.strip_prefix(AVATAR_URL_PREFIX)
+            && old_url != url && !name.contains('/') && name.starts_with(&format!("{}_", uid)) {
                 let _ = tokio::fs::remove_file(upload_dir().join("avatars").join(name)).await;
             }
-        }
-    }
     Ok(AvatarDto { avatar: url })
 }
 
@@ -728,11 +726,10 @@ pub async fn send_message(
         .map(str::trim)
         .filter(|t| !t.is_empty())
         .map(str::to_string);
-    if let Some(t) = title.as_deref() {
-        if t.chars().count() > MESSAGE_TITLE_MAX_CHARS {
+    if let Some(t) = title.as_deref()
+        && t.chars().count() > MESSAGE_TITLE_MAX_CHARS {
             return Json(ApiResponse::error("标题过长（最多 60 字）"));
         }
-    }
     // Reserve before target lookup: concurrent sends and changing recipients share one budget.
     static SEND_LIMITER: std::sync::OnceLock<crate::rate_limiter::LoginRateLimiter> =
         std::sync::OnceLock::new();
@@ -754,15 +751,14 @@ pub async fn send_message(
         .unwrap_or(None);
     if target.is_none() {
         // UID 通道：只在账号没命中、且这串字确实是正整数时才走（见函数头注的顺序理由）
-        if let Ok(id) = who.parse::<i32>() {
-            if id > 0 {
+        if let Ok(id) = who.parse::<i32>()
+            && id > 0 {
                 target = user::Entity::find()
                     .filter(user::Column::Id.eq(id))
                     .one(&state.db)
                     .await
                     .unwrap_or(None);
             }
-        }
     }
     let Some(t) = target else {
         return Json(ApiResponse::error("找不到这个用户（请填对方账号或 UID）"));
@@ -991,19 +987,16 @@ pub async fn save_draft(
     {
         return Json(ApiResponse::error("草稿保存过于频繁，请稍后再试"));
     }
-    if payload.id.is_none() {
-        if let Ok(existing_count) = user_message_draft::Entity::find()
+    if payload.id.is_none()
+        && let Ok(existing_count) = user_message_draft::Entity::find()
             .filter(user_message_draft::Column::UserId.eq(uid))
             .count(&state.db)
             .await
-        {
-            if existing_count >= 100 {
+            && existing_count >= 100 {
                 return Json(ApiResponse::error(
                     "草稿数量已达上限（最多 100 条），请先清理旧草稿",
                 ));
             }
-        }
-    }
     if payload.content.chars().count() > MESSAGE_MAX_CHARS {
         return Json(ApiResponse::error("内容过长（最多 500 字）"));
     }
@@ -1020,11 +1013,10 @@ pub async fn save_draft(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
-    if let Some(t) = title.as_deref() {
-        if t.chars().count() > MESSAGE_TITLE_MAX_CHARS {
+    if let Some(t) = title.as_deref()
+        && t.chars().count() > MESSAGE_TITLE_MAX_CHARS {
             return Json(ApiResponse::error("标题过长（最多 60 字）"));
         }
-    }
     let content = payload.content.trim();
     // 三个字段全空 ⇒ 没有东西可存。空手点「存草稿」不该在草稿箱里多出一行空壳。
     if to_username.is_none() && title.is_none() && content.is_empty() {
