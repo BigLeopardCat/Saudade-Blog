@@ -219,6 +219,7 @@
 /api/v1/admin/articles  [src/routes/v1/mod.rs]
 /api/v1/admin/articles/actions  [src/routes/v1/mod.rs]
 /api/v1/admin/articles/{id}  [src/routes/v1/mod.rs]
+/api/v1/admin/automation-actions  [src/routes/v1/mod.rs]
 /api/v1/admin/automation-results  [src/routes/v1/mod.rs]
 /api/v1/admin/board  [src/routes/v1/mod.rs]
 /api/v1/admin/comments  [src/routes/v1/mod.rs]
