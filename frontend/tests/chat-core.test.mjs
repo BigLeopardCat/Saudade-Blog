@@ -44,9 +44,12 @@ console.log('== 时间标签 formatTimeLabel ==');
   if (dayDiffJan1 <= 0) assert.eq(core.formatTimeLabel(jan1.getTime()), '09:04', '当年 1/1 且今天是 1/1 → HH:mm');
   else if (dayDiffJan1 === 1) assert.eq(core.formatTimeLabel(jan1.getTime()), '昨天 09:04', '当年 1/1 且今天是 1/2 → 昨天 HH:mm');
   else assert.eq(core.formatTimeLabel(jan1.getTime()), '1月1日 09:04', '当年 1/1 → M月D日 HH:mm');
-  // 跨年份（去年 12/31 → 必然不同年）
+  // 跨年份：去年 12/30 永远早于昨天且必然不同年；去年 12/31 在每年 1/1 会命中「昨天 HH:mm」优先级
+  const dec30 = new Date(now.getFullYear() - 1, 11, 30, 9, 4);
+  assert.eq(core.formatTimeLabel(dec30.getTime()), (now.getFullYear() - 1) + '年12月30日 09:04', '去年 12/30 → YYYY年M月D日 HH:mm');
   const dec31 = new Date(now.getFullYear() - 1, 11, 31, 9, 4);
-  assert.eq(core.formatTimeLabel(dec31.getTime()), (now.getFullYear() - 1) + '年12月31日 09:04', '去年 12/31 → YYYY年M月D日 HH:mm');
+  const expectedDec31 = dayDiffJan1 === 0 ? '昨天 09:04' : (now.getFullYear() - 1) + '年12月31日 09:04';
+  assert.eq(core.formatTimeLabel(dec31.getTime()), expectedDec31, '去年 12/31 → 1/1 时为昨天，其余日期为 YYYY年M月D日 HH:mm');
 }
 
 console.log('== 时间标签 shouldShowTime（5 分钟间隔阈值）==');
