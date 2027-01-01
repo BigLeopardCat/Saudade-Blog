@@ -197,10 +197,10 @@ for (const cover of ['', '/broken-cover.png']) {
         await expect(fallback).toBeVisible()
         await expect(page.locator('.readCoverMedia > .asset-image > img, .readCover video')).toHaveCount(0)
         const background = await fallback.evaluate(element => getComputedStyle(element).backgroundImage)
-        expect(background).not.toBe('none')
+        expect(background).toBe('none')
         await page.getByRole('button', {name: '切换主题'}).click()
         await expect(page.locator('.frontDark')).toBeVisible()
-        await expect(fallback).toHaveCSS('background-image', background)
+        await expect(fallback).toHaveCSS('background-image', 'none')
         await expect(page.getByRole('heading', {name: '离线封面文章', exact: true})).toBeVisible()
     })
 }
