@@ -2,98 +2,127 @@
 
 # Saudade Blog
 
+**A self-hosted personal blog & content platform engineered for long-term single-host reliability**
+
+Rust Edition 2024 + React 18 + PostgreSQL 16 · Optional LangGraph Agent & OAuth 2.1 MCP integration
+
 **English** · [简体中文](README.zh-CN.md)
 
-[![Build and checks](https://github.com/BigLeopardCat/Saudade-Blog/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/BigLeopardCat/Saudade-Blog/actions/workflows/deploy.yml)
-[![Rust 1.100+ / React 18](https://img.shields.io/badge/Rust_1.100%2B-React_18-CE422B?style=flat&logo=rust&logoColor=white)](Cargo.toml)
-[![License: GPL-2.0+](https://img.shields.io/badge/license-GPL--2.0%2B-64748B?style=flat)](LICENSE)
+[![Build and Deploy](https://github.com/BigLeopardCat/Saudade-Blog/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/BigLeopardCat/Saudade-Blog/actions/workflows/deploy.yml)
+[![Rust 2024](https://img.shields.io/badge/Rust-Edition_2024-CE422B?style=flat&logo=rust&logoColor=white)](Cargo.toml)
+[![React 18 · Vite 8](https://img.shields.io/badge/React_18-Vite_8-61DAFB?style=flat&logo=react&logoColor=0f172a)](frontend/package.json)
+[![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat&logo=postgresql&logoColor=white)](docs/en/architecture.md)
+[![License: GPL-2.0+](https://img.shields.io/badge/License-GPL--2.0%2B-64748B?style=flat)](LICENSE)
 
-[Live Demo](https://saudade.site/) · [Documentation](docs/en/README.md) · [Engineering Cases](docs/en/engineering-cases.md) · [Wiki](https://github.com/BigLeopardCat/Saudade-Blog/wiki)
+[Live Demo](https://saudade.site/) · [Quick Start](#quick-start) · [Architecture](#architecture) · [Docs](docs/en/README.md) · [Engineering Cases](docs/en/engineering-cases.md) · [Companion Agent](https://github.com/BigLeopardCat/saudade-blog-agent)
 
 </div>
 
-A self-hosted personal blog and content platform built for single-host production reliability — combining version-aware publishing, media & album management, database-backed dynamic SEO/GEO, public read caching, reader interactions, and optional **LangGraph v2.1** agent & MCP workflows.
+---
 
-The backend uses **Rust / Axum / SeaORM / PostgreSQL**; the frontend uses **React / TypeScript / Vite / Ant Design**. The blog owns all business data, authentication, RBAC, and database transactions; the companion [Saudade Blog Agent](https://github.com/BigLeopardCat/saudade-blog-agent) supplies the async Run runtime, Hybrid RAG, OAuth 2.1 MCP server, DBOS background scheduling, and Live2D chat widget.
+## Preview
 
-> **Runtime single source of truth**: Site title, description, and author live in PostgreSQL (`web_info`) and are injected dynamically into `index.html`, `/rss.xml`, and `/llms.txt` at request time (with `SITE_*` / `VITE_SITE_*` fallbacks), keeping source code free of hardcoded branding.
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/assets/readme/blog-home-en.jpg" alt="Saudade Blog Homepage" />
+      <br />
+      <sub><b>Homepage</b> · Article feed, two-level tags, search, and EN/ZH switch</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/assets/readme/lingyue-chat-en.jpg" alt="Lingyue Chat Widget" />
+      <br />
+      <sub><b>Optional AI Assistant</b> · Grounded RAG citations, spotlight tours & HITL cards</sub>
+    </td>
+  </tr>
+</table>
+
+> Live screenshots from [saudade.site](https://saudade.site/). The core blog runs standalone with **zero AI dependencies**; Agent, Cloudflare R2, moderation, image generation, DBOS scheduling, and IoT are strictly opt-in.
 
 ---
 
-## Interface preview
+## Highlights
 
-### Blog homepage
-
-![Saudade Blog homepage with navigation, article browsing and the Lingyue mascot](docs/assets/readme/blog-home-en.jpg)
-
-Browse articles, categories, and nested tags, search content, switch English/Chinese UI with cross-tab sync, and open Lingyue from the mascot toolbar in the lower left.
-
-### Lingyue chat
-
-![Lingyue chat with conversation controls, suggested prompts and the message composer](docs/assets/readme/lingyue-chat-en.jpg)
-
-Use suggested prompts to explore the site or read articles together. Signed-in readers can inspect their inbox and favorites; administrators can draft/polish articles, organize the gallery, manage moderation/todos/announcements, and schedule DBOS background checks with native confirmation cards.
-
-> Screenshots show the live public interface at [saudade.site](https://saudade.site/). Articles and user content retain their original language; see the [Wiki tutorials (中文)](docs/wiki/Home.md) for task-by-task guides.
+- **Immersive Reading & Modern Authoring**: Version-aware Markdown drafts/publishing, cover focal cropping with text overlay, taxonomy color picker, one-click immersive reading mode, and interactive zoom/pan fullscreen Mermaid diagrams.
+- **Database-Backed Dynamic SEO/GEO & Lean First Paint**: Site title, description, and author live in PostgreSQL (`web_info`) and are injected dynamically into `index.html`, `/rss.xml`, `/llms.txt`, and `/article/{id}.md` at request time with zero rebuilds. Public reads use weak-ETag `304` caching; `React.lazy` + Vite 8 Rolldown vendor splitting keeps the entry bundle at **71.6 kB**.
+- **Fast Full-Site Search & Safe Media Gallery**: PostgreSQL 16 `pg_trgm` GIN + composite indexes power public aggregate search, UserCenter inbox search, and unified 12-domain Admin search. Supports local storage or optional Cloudflare R2, nested folders, and reference-fenced deletion.
+- **Community & Interactive Polish**: Article comments (with admin direct replies and anchor offset protection), redesigned River Board guestbook, talks, Markdown announcement modals, reader inbox/favorites, and a Dredge-inspired fishing minigame.
+- **Defense-in-Depth Security & Atomic Deploys**: Unified `/api/v1/*` contract with `Idempotency-Key` deduplication, domain-isolated HMAC secrets, trusted-proxy IP checks, and Nginx edge rate limits. CI runs Rust 2024 strict Clippy, real PG16 integration tests, 3-shard Playwright E2E, 8 cross-repo contract drills, and atomic symlink/binary rollback deployment.
 
 ---
 
-## Core capabilities
+## Architecture
 
-| Area | Highlights |
-| --- | --- |
-| **Publishing & Reading** | Markdown editor, version-aware drafts/publish flows, cover focal cropping & text overlay, taxonomy color picker, immersive reading mode, interactive zoom/pan fullscreen Mermaid canvas |
-| **Dynamic SEO & GEO** | Runtime DB-backed `index.html` metadata & JSON bootstrap (`GET /_site/index.html`, editable in Dashboard without rebuilds), canonical `Link` headers, `/rss.xml`, `/llms.txt`, `/article/{id}.md`, and Schema.org JSON-LD |
-| **Media & Gallery** | Local persistent storage or optional Cloudflare R2, nested folders, reference-fenced safe deletion, and two-stage approved AI image generation |
-| **Search & Community** | PostgreSQL 16 `pg_trgm` GIN + composite indexes for public, UserCenter, and unified 12-domain Admin search, comments (with admin reply), redesigned River Board guestbook, talks, Markdown announcements, and inbox |
-| **Optional Agent v2.2** | Unified `/api/v1/*` BFF, async `/api/v1/chat/runs*` resumable SSE gateway, Outbox `/api/v1/internal/events` for incremental `pgvector` RAG, scoped delegation & MCP minting, and DBOS schedule controls |
-| **Performance & Ops** | **Rust Edition 2024**, weak-ETag `304` public read cache, `React.lazy` + Vite 8 Rolldown vendor splitting (`index.js 71.6 kB`), atomic symlink/binary rollback deploys, pinned SSH `known_hosts`, and `Idempotency-Key` deduplication |
-
-The core blog runs standalone with zero AI dependencies. Agent, R2, moderation, image generation, DBOS scheduling, and IoT are strictly opt-in.
+The blog host exclusively owns all business data, RBAC, and transactions. The companion [Saudade Blog Agent](https://github.com/BigLeopardCat/saudade-blog-agent) integrates strictly through `/api/v1/*` and short-lived scoped delegation tokens.
 
 ```mermaid
 flowchart LR
-    Browser["React + Ant Design"] --> Proxy["nginx / TLS"]
-    Proxy --> Host["Rust BFF (/api/v1/* + SEO/GEO)"]
-    Host <--> DB[("PostgreSQL")]
-    Host --> Media["Local Uploads / Optional R2"]
-    Host <-->|"X-Agent-Assertion + Scoped Delegation"| Agent["Optional Python Agent v2"]
-    Agent <-->|"DBOS Schedules"| Scheduler["Optional DBOS Worker"]
+    UI["React 18 + Ant Design"] --> Nginx["Nginx · TLS · Rate Limit"]
+    Nginx --> Rust["Rust 2024 / Axum Host Gateway"]
+    Rust <--> PG[("PostgreSQL 16")]
+    Rust --> Media["Local Gallery / Optional R2"]
+    Rust <-->|"HMAC Assertion + Scoped Delegation"| Agent["Optional LangGraph Agent"]
+    Agent <-->|"Outbox Incremental Events"| PG
+```
+
+| Repository | Ownership | Stack |
+| :--- | :--- | :--- |
+| **`Saudade-Blog`** (this repo) | Business data, auth & RBAC, `/api/v1/*` BFF, dynamic SEO/GEO, web UI, atomic deploy | Rust 2024 · Axum · SeaORM · React 18 · Vite 8 |
+| **[`saudade-blog-agent`](https://github.com/BigLeopardCat/saudade-blog-agent)** (optional) | LangGraph async Run runtime, single-track Hybrid RAG, OAuth 2.1 MCP Server, DBOS scheduler, Live2D widget | Python 3.12 · FastAPI · LangGraph · `pgvector` · MCP |
+
+---
+
+## Project Structure
+
+```text
+Saudade-Blog/
+├── src/
+│   ├── routes/v1/          # Unified /api/v1/* domain endpoints, search, Run proxy & Outbox
+│   ├── auth_jwt/           # JWT/HttpOnly auth and per-scope delegation allowlists
+│   └── entity/             # SeaORM database entities
+├── frontend/
+│   ├── src/                # React 18 + TypeScript app (route & heavy-modal lazy loading)
+│   ├── tests/              # 60 contract suites + 50 Vitest files + Playwright E2E
+│   └── widget.lock.json    # Pinned chat widget revision & subtree tree-hash lock
+├── scripts/
+│   ├── migration/pg/       # Numbered PostgreSQL 16 migrations (incl. 0054 search indexes)
+│   ├── deploy/             # R2 packaging & atomic symlink/binary rollback scripts
+│   └── dev/verify.sh       # Unified local verification entrypoint
+├── deploy/                 # Docker Compose installer, Nginx templates & systemd sandboxing
+└── docs/                   # Architecture, ADRs, Runbooks, OpenAPI 3.1 spec & Wiki
 ```
 
 ---
 
-## Unified `/api/v1/*` contract & cross-repo verification
+## Quick Start
 
-The Rust backend exposes a consistent REST & SSE surface shared by the web app and [Saudade Blog Agent v2](https://github.com/BigLeopardCat/saudade-blog-agent) (see [v2-api-contract.md](docs/v2-api-contract.md)):
+### Option 1: Docker One-Command Install (Recommended)
 
-- **Aggregated single-hop reads**: `/api/v1/public/{articles,site-overview}`, `/api/v1/me/{inbox,activity}`, and `/api/v1/admin/{overview,diagnostics,reports,articles,gallery,moderation,accounts,todos,announcements}`.
-- **Idempotent writes & transactional safety**: All `/api/v1/*` writes enforce `Idempotency-Key` deduplication ([0042_api_idempotency.sql](scripts/migration/pg/0042_api_idempotency.sql)), RBAC, scoped delegation checks (`src/auth_jwt/delegation/permissions.rs`), and reference-fenced gallery deletion.
-- **Async Run SSE & Outbox events**: `/api/v1/chat/runs*` proxy the ADR-0041 decoupled Run lifecycle (`202 Accepted`, `Last-Event-ID` replay, `/cancel`, `/resume`) and settle completed turns via `/api/v1/internal/runs/{id}/settle`; public article changes emit Outbox events (`/api/v1/internal/events`) for incremental `pgvector` indexing.
-- **8-contract cross-repo E2E gate**: Every CI run builds both services against disposable PostgreSQL 16 and verifies chat streaming, HITL approve/reject, RBAC, idempotency replay/409, concurrency backpressure, RAG HMAC webhooks, article draft/edit, and gallery reference protection.
-
----
-
-## Quick start (local development)
-
-Requires **Rust 1.100+**, Node (**see [.node-version](.node-version)**), and **PostgreSQL 16**:
+Requires Linux, Git, Docker Engine, and Docker Compose 2.30+:
 
 ```sh
+git clone --branch main https://github.com/BigLeopardCat/Saudade-Blog.git
+cd Saudade-Blog
+bash deploy/install.sh --site-url http://localhost:8080
+```
+
+> Binds `127.0.0.1:8080` by default. See [deploy/README.md](deploy/README.md) and [docs/en/getting-started.md](docs/en/getting-started.md) for optional Agent, scheduler, and TLS options.
+
+### Option 2: Local Development
+
+Requires **Rust 1.100+ (Edition 2024)**, Node (see [.node-version](.node-version)), and **PostgreSQL 16**:
+
+```sh
+# 1. Clone and configure environment
 git clone https://github.com/BigLeopardCat/Saudade-Blog.git
 cd Saudade-Blog
 cp .env.example .env
-```
+# Fill DATABASE_URL, random JWT_SECRET, SITE_URL and apply migrations per docs/en/getting-started.md
 
-1. Create a development PostgreSQL database and apply schema migrations per the [English setup guide](docs/en/getting-started.md).
-2. Configure `DATABASE_URL`, a random `JWT_SECRET`, and `SITE_URL` in `.env`, then run the backend:
-
-```sh
+# 2. Start Rust backend
 cargo run
-```
 
-3. In another terminal, fetch the pinned chat widget and start Vite:
-
-```sh
+# 3. Fetch pinned chat widget and start Vite dev server
 cd frontend
 npm ci
 npm run fetch:widget
@@ -101,21 +130,31 @@ npm run vendor:live2d
 npm run dev
 ```
 
-For production installation (Docker Compose 2.30+ or prebuilt Linux amd64 packages), start at [deploy/README.md](deploy/README.md) or the [English setup guide](docs/en/getting-started.md).
+<details>
+<summary><b>Local verification & cross-repo contract checks</b></summary>
+
+```sh
+./scripts/dev/verify.sh --frontend
+```
+
+- **API Contract SSOT**: [docs/v2-api-contract.md](docs/v2-api-contract.md), [docs/openapi.yaml](docs/openapi.yaml), and [docs/route-inventory.txt](docs/route-inventory.txt).
+- **8-Contract Cross-Repo E2E**: Every CI run boots both repositories against disposable PostgreSQL 16 to verify streaming, HITL approve/reject, RBAC, idempotency replay/409, backpressure, RAG HMAC webhooks, draft authoring, and gallery reference protection.
+
+</details>
 
 ---
 
-## Documentation & community
+## Documentation
 
-- **Start here**: [English Guide](docs/en/README.md) · [中文文档导航](docs/README.md) · [Wiki Tutorials (中文)](https://github.com/BigLeopardCat/Saudade-Blog/wiki)
-- **Architecture & Contracts**: [Architecture](docs/en/architecture.md) · [Unified `/api/v1/*` Contract](docs/v2-api-contract.md) · [Engineering Cases](docs/en/engineering-cases.md)
-- **Companion Agent**: [Saudade Blog Agent v2](https://github.com/BigLeopardCat/saudade-blog-agent) · [Agent ADR-0040](https://github.com/BigLeopardCat/saudade-blog-agent/blob/main/docs/adr/adr-0040-v2-architecture.md) · [Agent Wiki](https://github.com/BigLeopardCat/saudade-blog-agent/wiki)
-- **Contribute**: [CONTRIBUTING.md](CONTRIBUTING.md) · [ROADMAP.md](ROADMAP.md) · [CHANGELOG.md](CHANGELOG.md) · [SECURITY.md](SECURITY.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
-
-Both repositories use `main` as their primary branch. Issues, discussions, and pull requests in English or Chinese are welcome.
+| Looking for | Start here |
+| :--- | :--- |
+| English guides & setup | [English Docs](docs/en/README.md) · [Getting Started](docs/en/getting-started.md) · [Architecture](docs/en/architecture.md) · [Engineering Cases](docs/en/engineering-cases.md) |
+| Operations & deployment | [Deploy Hub](deploy/README.md) · [Configuration](docs/configuration.md) · [Runbooks](docs/runbooks/README.md) · [Troubleshooting](docs/troubleshooting.md) |
+| API & security specs | [Unified `/api/v1/*` Contract](docs/v2-api-contract.md) · [Security Boundary](docs/security-boundary.md) · [ADRs](docs/adr/README.md) |
+| Contributing & releases | [CONTRIBUTING.md](CONTRIBUTING.md) · [ROADMAP.md](ROADMAP.md) · [CHANGELOG.md](CHANGELOG.md) · [SECURITY.md](SECURITY.md) |
 
 ---
 
 ## License
 
-Blog code is licensed under [GPL-2.0-or-later](LICENSE); see [THIRD-PARTY.md](THIRD-PARTY.md) for bundled notices. The Live2D chat widget code is MIT licensed, while character artwork is governed separately by the [Agent asset license](https://github.com/BigLeopardCat/saudade-blog-agent/blob/main/frontend/ASSETS-LICENSE.md).
+Blog code is licensed under [GPL-2.0-or-later](LICENSE); see [THIRD-PARTY.md](THIRD-PARTY.md) for bundled notices. The optional Live2D chat widget code is MIT licensed, while character artwork is governed by the [Agent asset license](https://github.com/BigLeopardCat/saudade-blog-agent/blob/main/frontend/ASSETS-LICENSE.md).
