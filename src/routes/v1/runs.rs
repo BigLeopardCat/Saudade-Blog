@@ -7,14 +7,14 @@
 
 use async_stream::stream;
 use axum::{
+    Json,
     body::Bytes,
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{
-        sse::{Event, KeepAlive, Sse},
         IntoResponse, Response,
+        sse::{Event, KeepAlive, Sse},
     },
-    Json,
 };
 use eventsource_stream::Eventsource;
 use futures::StreamExt;
@@ -33,7 +33,7 @@ use crate::{
     auth_jwt,
     entity::{chat_history, conversation, user},
     quota,
-    routes::{conversation::resolve_conversation_id, AppState},
+    routes::{AppState, conversation::resolve_conversation_id},
 };
 
 use super::{
@@ -77,6 +77,8 @@ pub struct CreateChatRunRequest {
     pub page_context: Option<serde_json::Value>,
     #[serde(default)]
     pub images: Option<Vec<String>>,
+    #[serde(default)]
+    pub session_allow: Option<Vec<String>>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -298,11 +300,18 @@ pub async fn create_run(
         .map(str::trim)
         .filter(|s| !s.is_empty() && s.len() <= 64)
         .map(ToOwned::to_owned);
+    let approval_policy = super::chat_preferences::load_user_approval_policy(
+        &state.db,
+        &actor,
+        req.session_allow.as_deref(),
+    )
+    .await;
     let mut upstream_body = serde_json::json!({
         "message": text,
         "page_context": page_context,
         "chat_quota": chat_quota,
         "images": if images.is_empty() { None } else { Some(images) },
+        "approval_policy": approval_policy,
     });
     if let Some(ref tid) = turn_id {
         upstream_body["client_turn_id"] = serde_json::Value::String(tid.clone());
@@ -415,13 +424,13 @@ pub async fn create_run(
                 reserved_quota,
             )
             .await
-            {
-                tracing::error!(run_id, error = %err, "failed to record run quota reservation; aborting");
-                if reserved_quota {
-                    quota::try_refund(&state.db, actor.id).await;
-                }
-                return envelope::db_err("run_quota_reservation", &err);
+        {
+            tracing::error!(run_id, error = %err, "failed to record run quota reservation; aborting");
+            if reserved_quota {
+                quota::try_refund(&state.db, actor.id).await;
             }
+            return envelope::db_err("run_quota_reservation", &err);
+        }
         let stored_user_text = if text.is_empty() {
             format!("[图片 x{}]", image_count)
         } else {
@@ -654,26 +663,26 @@ pub async fn resume_run(
                 StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
             let raw = resp.bytes().await.unwrap_or_default();
             if status.is_success()
-                && let Ok(parsed) = serde_json::from_slice::<serde_json::Value>(&raw) {
-                    let new_run_id = parsed
-                        .get("run")
-                        .and_then(|r| r.get("run_id"))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("");
-                    let cid = parsed
-                        .get("run")
-                        .and_then(|r| r.get("thread_id"))
-                        .and_then(|v| v.as_str())
-                        .and_then(parse_conversation_from_thread_id)
-                        .unwrap_or(0);
-                    if !new_run_id.is_empty()
-                        && let Err(e) =
-                            record_quota_reservation(&state.db, new_run_id, actor.id, cid, false)
-                                .await
-                        {
-                            tracing::warn!(error = %e, run_id = new_run_id, "failed to record resume run settlement row");
-                        }
+                && let Ok(parsed) = serde_json::from_slice::<serde_json::Value>(&raw)
+            {
+                let new_run_id = parsed
+                    .get("run")
+                    .and_then(|r| r.get("run_id"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let cid = parsed
+                    .get("run")
+                    .and_then(|r| r.get("thread_id"))
+                    .and_then(|v| v.as_str())
+                    .and_then(parse_conversation_from_thread_id)
+                    .unwrap_or(0);
+                if !new_run_id.is_empty()
+                    && let Err(e) =
+                        record_quota_reservation(&state.db, new_run_id, actor.id, cid, false).await
+                {
+                    tracing::warn!(error = %e, run_id = new_run_id, "failed to record resume run settlement row");
                 }
+            }
             (
                 status,
                 [(axum::http::header::CONTENT_TYPE, "application/json")],
@@ -855,9 +864,9 @@ pub async fn list_messages(
             || !cursor
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
-        {
-            return envelope::err(StatusCode::BAD_REQUEST, "invalid_cursor", "无效的分页游标");
-        }
+    {
+        return envelope::err(StatusCode::BAD_REQUEST, "invalid_cursor", "无效的分页游标");
+    }
     let mut url = format!(
         "{}/v1/threads/{}/messages?limit={}",
         agent_base_url(),
@@ -879,33 +888,36 @@ pub async fn list_messages(
             let status =
                 StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
             let body = resp.bytes().await.unwrap_or_default();
-            if status.is_success() && before.is_none()
-                && let Ok(parsed) = serde_json::from_slice::<serde_json::Value>(&body) {
-                    let is_empty = parsed
-                        .get("messages")
-                        .and_then(|v| v.as_array())
-                        .is_some_and(Vec::is_empty);
-                    if is_empty
-                        && let Ok((legacy_msgs, has_more)) = load_legacy_thread_messages(
-                            &state.db,
-                            actor.id,
-                            conversation_id,
-                            None,
-                            limit,
-                        )
-                        .await
-                            && !legacy_msgs.is_empty() {
-                                return (
-                                    StatusCode::OK,
-                                    Json(serde_json::json!({
-                                        "thread_id": thread_id,
-                                        "messages": legacy_msgs,
-                                        "has_more": has_more,
-                                    })),
-                                )
-                                    .into_response();
-                            }
+            if status.is_success()
+                && before.is_none()
+                && let Ok(parsed) = serde_json::from_slice::<serde_json::Value>(&body)
+            {
+                let is_empty = parsed
+                    .get("messages")
+                    .and_then(|v| v.as_array())
+                    .is_some_and(Vec::is_empty);
+                if is_empty
+                    && let Ok((legacy_msgs, has_more)) = load_legacy_thread_messages(
+                        &state.db,
+                        actor.id,
+                        conversation_id,
+                        None,
+                        limit,
+                    )
+                    .await
+                    && !legacy_msgs.is_empty()
+                {
+                    return (
+                        StatusCode::OK,
+                        Json(serde_json::json!({
+                            "thread_id": thread_id,
+                            "messages": legacy_msgs,
+                            "has_more": has_more,
+                        })),
+                    )
+                        .into_response();
                 }
+            }
             (
                 status,
                 [(axum::http::header::CONTENT_TYPE, "application/json")],

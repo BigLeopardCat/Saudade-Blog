@@ -15,6 +15,7 @@ pub mod admin_talks;
 pub mod admin_writes;
 pub mod auth;
 pub mod chat;
+pub mod chat_preferences;
 pub mod domain_events;
 pub mod envelope;
 pub mod fishing;
@@ -28,9 +29,9 @@ pub mod runs;
 pub mod support;
 
 use axum::{
+    Router,
     extract::DefaultBodyLimit,
     routing::{delete, get, patch, post, put},
-    Router,
 };
 use std::sync::Arc;
 
@@ -51,6 +52,10 @@ pub fn router() -> Router<Arc<AppState>> {
         .route(
             "/api/v1/me/profile",
             get(me::get_profile).patch(me::update_profile),
+        )
+        .route(
+            "/api/v1/me/chat-preferences",
+            get(chat_preferences::get_preferences).put(chat_preferences::put_preferences),
         )
         .route("/api/v1/me/password", put(me::change_password))
         .route(

@@ -200,9 +200,13 @@ console.log('\n④ 防 ping-pong：本模块自己会写的那两把键，不许
     await tick();
     eq(ctl.calls.length, n, '  lastUser / knownUsers 的改动**不**触发重拉');
 
-    fireWin('storage', { key: 'saudade.isDarkMode' });   // 别的键照拉
+    fireWin('storage', { key: 'saudade.isDarkMode' });
+    fireWin('storage', { key: 'saudade-chat-approvals:1:12336' });
     await tick();
-    eq(ctl.calls.length, n + 1, '  其余键的改动照常重拉一次');
+    eq(ctl.calls.length, n, '  主题/聊天等无关键的改动**不**触发重拉（防跨标签页 429 风暴）');
+    fireWin('storage', { key: 'tokenKey' });
+    await tick();
+    eq(ctl.calls.length, n + 1, '  tokenKey 改动照常重拉一次');
     fireWin('storage', { key: null });                    // localStorage.clear()
     await tick();
     eq(ctl.calls.length, n + 2, '  clear()（key=null）也算一次改动');
@@ -243,7 +247,7 @@ console.log('\n⑥ 在途读数作废：退登/换账号之后，姗姗来迟的
     eq(ctl.calls.length, 1, '起点：拉过一次');
 
     ctl.hold = true;                                   // 慢网络：这一次按在手里
-    fireWin('storage', { key: 'saudade.isDarkMode' });
+    fireWin('storage', { key: 'tokenKey' });
     await tick();
     eq(ctl.calls.length, 2, '第二次拉取已在途（还没回来）');
 
@@ -273,7 +277,7 @@ console.log('\n⑦ 同一刻 storage 与 visibility 一起到 → 只发一个�
     const n = ctl.calls.length;
 
     ctl.hold = true;
-    fireWin('storage', { key: 'saudade.isDarkMode' });
+    fireWin('storage', { key: 'tokenKey' });
     fireDoc('visibilitychange');
     await tick();
     eq(ctl.calls.length, n + 1, '两个事件落在同一刻 ⇒ 复用同一个在途请求');

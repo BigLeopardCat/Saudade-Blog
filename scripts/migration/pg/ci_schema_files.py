@@ -59,6 +59,7 @@ LOAD = [
     "0052_inbox_important_flags.sql",
     "0053_note_cover_overlay.sql",
     "0054_perf_search_indexes.sql",
+    "0055_user_chat_preferences.sql",
 ]
 
 EXCLUDED = {

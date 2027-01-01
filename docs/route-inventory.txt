@@ -292,6 +292,7 @@
 /api/v1/me/avatar  [src/routes/v1/mod.rs]
 /api/v1/me/board  [src/routes/v1/mod.rs]
 /api/v1/me/board/{id}  [src/routes/v1/mod.rs]
+/api/v1/me/chat-preferences  [src/routes/v1/mod.rs]
 /api/v1/me/favorites  [src/routes/v1/mod.rs]
 /api/v1/me/favorites/{article_id}  [src/routes/v1/mod.rs]
 /api/v1/me/fishing  [src/routes/v1/mod.rs]

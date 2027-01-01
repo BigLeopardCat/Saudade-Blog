@@ -214,12 +214,11 @@ if (typeof window !== 'undefined') {
     const onOwnChange = () => { refreshViewer() }   // 本标签页里登录/退出/改资料
     window.addEventListener('auth-change', onOwnChange)
     window.addEventListener('profile-change', onOwnChange)
-    // ★ 别的标签页换了账号 —— 本标签页唯一的感知通道（见上面那段 store 说明）。
-    // ⚠️ **必须把本模块自己会写的那两把键排除掉**：`refreshViewer` 里的 `rememberUser`
-    // 每次都回写 `lastUser`（`at` 是秒级钟面，隔一秒写两次就是"值变了"）⇒ 不排除的话
-    // 两个标签页会互相触发，ping-pong 永不停。
+    // ★ 别的标签页换了账号 —— 仅响应认证相关键（tokenKey / clear），忽略本模块自身缓存
+    // 以及聊天确认卡、主题等无关写入，避免跨标签页高频触发 /api/v1/me/profile 引发 429。
     window.addEventListener('storage', (e) => {
         if (e.key === LAST_USER_KEY || e.key === KNOWN_USERS_KEY) return
+        if (e.key !== null && e.key !== 'tokenKey') return
         refreshViewer()
     })
     // 回到本标签页时补一次（后台标签页里事件可能被降频/迟到；也顺带补上
