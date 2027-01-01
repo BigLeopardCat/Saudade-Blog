@@ -106,6 +106,16 @@ console.log('渲染管线 —— 危险输入被剥掉：');
     const external = renderBlogMarkdown('![图](https://example.test/:贴贴:)');
     ok(external.includes('https://example.test/') && !external.includes('/stickers/v2/'),
         '外部图片路径不按子串重写', external);
+    const misplacedMedia = renderBlogMarkdown(
+        '![私房照](https://img.cat0.qzz.io/api/public/media/3faf1353-e1db-4b1c-9ef9-7d078836cf67)\n' +
+        '[查看原图](https://img.cat0.qzz.io/api/public/media/3faf1353-e1db-4b1c-9ef9-7d078836cf67)\n' +
+        '![真实CDN](https://img.cat0.qzz.io/gallery/abc123.jpg)'
+    );
+    ok(misplacedMedia.includes('src="/api/public/media/3faf1353-e1db-4b1c-9ef9-7d078836cf67"')
+        && misplacedMedia.includes('href="/api/public/media/3faf1353-e1db-4b1c-9ef9-7d078836cf67"')
+        && !misplacedMedia.includes('img.cat0.qzz.io/api/public/media/')
+        && misplacedMedia.includes('src="https://img.cat0.qzz.io/gallery/abc123.jpg"'),
+        '误拼外域的 /api/public/media/<uuid> 归一为同源路径，真实 R2 图床路径不受影响', misplacedMedia);
 }
 {
     // 未知的 :xx: 原样保留（stickers.ts 的既定语义），不该被当成表情

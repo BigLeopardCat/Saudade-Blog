@@ -81,9 +81,16 @@ export const escapeHtmlText = (s: string): string =>
   s.replace(/[&<>"']/g, (c) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string))
 
+// 修复历史或模型误把同源 `/api/public/media/<uuid>` 拼到外部 CDN 域名（如 img.cat0.qzz.io）的链接
+const MISPLACED_PUBLIC_MEDIA_RE =
+  /https?:\/\/[^/\s"'<>]+(\/api\/public\/media\/[0-9a-fA-F-]{8,64})/g
+
+export const normalizeChatMediaUrls = (text: string): string =>
+  text.replace(MISPLACED_PUBLIC_MEDIA_RE, '$1')
+
 export const renderBlogMarkdown = (text: string): string => {
   try {
-    return String(processor.processSync(text))
+    return String(processor.processSync(normalizeChatMediaUrls(text)))
   } catch (e) {
     console.error('[chatMarkdown] render failed:', e)
     return escapeHtmlText(String(text))
