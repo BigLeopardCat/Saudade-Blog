@@ -4,6 +4,7 @@
 #![deny(clippy::all)]
 #![allow(clippy::result_large_err)]
 
+pub mod admin_automation;
 pub mod admin_gallery;
 pub mod admin_gallery_console;
 pub mod admin_image_generation;
@@ -29,9 +30,9 @@ pub mod runs;
 pub mod support;
 
 use axum::{
-    Router,
     extract::DefaultBodyLimit,
     routing::{delete, get, patch, post, put},
+    Router,
 };
 use std::sync::Arc;
 
@@ -273,6 +274,10 @@ pub fn router() -> Router<Arc<AppState>> {
         .route(
             "/api/v1/admin/automation-results",
             post(admin_image_generation::deliver_automation_result),
+        )
+        .route(
+            "/api/v1/admin/automation-actions",
+            post(admin_automation::execute_automation_action),
         )
         .route(
             "/api/v1/admin/uploads",

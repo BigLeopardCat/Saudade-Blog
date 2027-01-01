@@ -6,7 +6,7 @@
 //! - Immutable high-blast-radius tools (`IMMUTABLE_CONFIRM_TOOLS`) are server-side locked and
 //!   can never be persisted or forwarded as `auto`.
 
-use axum::{Json, extract::State, http::HeaderMap, response::Response};
+use axum::{extract::State, http::HeaderMap, response::Response, Json};
 use sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseConnection, FromQueryResult, Statement};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
@@ -14,7 +14,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use crate::routes::AppState;
 
 use super::{
-    auth::{Actor, require_user},
+    auth::{require_user, Actor},
     envelope,
 };
 
@@ -199,6 +199,15 @@ const TOOL_CATALOG: &[ToolPolicySpec] = &[
         label: "永久取消定时任务",
         group: "admin_ops",
         description: "终止并移除已注册的后台定时任务",
+        base_tier: 2,
+        admin_only: true,
+        locked: false,
+    },
+    ToolPolicySpec {
+        name: "schedule_action",
+        label: "创建定时执行动作",
+        group: "admin_ops",
+        description: "创建定时发公告、清理通知、发说说或公开文章任务",
         base_tier: 2,
         admin_only: true,
         locked: false,
@@ -526,24 +535,18 @@ mod tests {
                 .map(String::as_str),
             Some("auto")
         );
-        assert!(
-            !user_out
-                .approval
-                .overrides
-                .contains_key("admin_manage_article")
-        );
-        assert!(
-            !user_out
-                .approval
-                .overrides
-                .contains_key("admin_delete_records")
-        );
-        assert!(
-            !user_out
-                .approval
-                .overrides
-                .contains_key("unknown_external_tool")
-        );
+        assert!(!user_out
+            .approval
+            .overrides
+            .contains_key("admin_manage_article"));
+        assert!(!user_out
+            .approval
+            .overrides
+            .contains_key("admin_delete_records"));
+        assert!(!user_out
+            .approval
+            .overrides
+            .contains_key("unknown_external_tool"));
 
         // Superadmin: keeps admin_manage_article=auto, still refuses to relax immutable floor tools.
         let admin_out = sanitize_preferences(input, "superadmin");
@@ -555,18 +558,14 @@ mod tests {
                 .map(String::as_str),
             Some("auto")
         );
-        assert!(
-            !admin_out
-                .approval
-                .overrides
-                .contains_key("admin_delete_records")
-        );
-        assert!(
-            !admin_out
-                .approval
-                .overrides
-                .contains_key("admin_sanction_account")
-        );
+        assert!(!admin_out
+            .approval
+            .overrides
+            .contains_key("admin_delete_records"));
+        assert!(!admin_out
+            .approval
+            .overrides
+            .contains_key("admin_sanction_account"));
     }
 
     #[test]

@@ -204,6 +204,8 @@ pub async fn cancel(
 pub struct ScheduleControl {
     schedule_id: String,
     version: String,
+    #[serde(default)]
+    action: Option<String>,
 }
 pub async fn cancel_schedule(
     State(state): State<Arc<AppState>>,
@@ -216,6 +218,10 @@ pub async fn cancel_schedule(
     };
     if !crate::authz::can_access_console(&role) {
         return failure(StatusCode::FORBIDDEN, "administrator_required");
+    }
+    let action = req.action.as_deref().unwrap_or("cancel");
+    if !matches!(action, "cancel" | "pause" | "resume" | "trigger") {
+        return failure(StatusCode::BAD_REQUEST, "invalid_schedule_action");
     }
     if req.schedule_id.len() != 35
         || !req.schedule_id.starts_with("sc_")
@@ -230,7 +236,7 @@ pub async fn cancel_schedule(
         uid,
         &role,
         version,
-        Some(json!({"schedule_id":req.schedule_id,"action":"cancel","version":req.version})),
+        Some(json!({"schedule_id":req.schedule_id,"action":action,"version":req.version})),
     )
     .await
     {

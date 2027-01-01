@@ -307,10 +307,12 @@ html
         border-radius: 6px
         font-weight: 500
       mark
-        background: rgba(251, 191, 36, 0.34)
+        background: rgba(251, 191, 36, 0.38)
         color: #422006
         padding: 1px 5px
         border-radius: 4px
+        box-decoration-break: clone
+        -webkit-box-decoration-break: clone
       pre code
         font-family: 'JetBrains Mono', Consolas, monospace
         background: transparent
@@ -399,29 +401,20 @@ html
           background: #334155 !important
           color: #f8fafc !important
           font-weight: 600 !important
-        tr:nth-child(2n), tr:nth-child(even)
+        tr, tr:nth-child(2n), tr:nth-child(even)
           background-color: #1e293b !important
-        tr
-          background-color: #1e293b !important
-        border-collapse: collapse !important
-        width: 100% !important
-        margin: 1rem 0 !important
-
-        background: #1e293b !important
-        color: #e2e8f0 !important
-        border: 1px solid #334155 !important
-        th, td
-          border: 1px solid #334155 !important
-          padding: 8px 12px !important
-          text-align: left !important
-        th, td, p, span, div
-          color: #e2e8f0 !important
-        th
-          background: #334155 !important
-          color: #f8fafc !important
-          font-weight: 600 !important
-        tr:nth-child(even)
-          background: #1e293b !important
+        mark
+          background: rgba(250, 204, 21, 0.30) !important
+          color: #fef08a !important
+          border: 1px solid rgba(250, 204, 21, 0.48)
+          padding: 1px 5px
+          border-radius: 4px
+          strong, em, span
+            color: #fef9c3 !important
+        :not(pre) > code
+          background: rgba(244, 114, 182, 0.20) !important
+          color: #fbcfe8 !important
+          border: 1px solid rgba(244, 114, 182, 0.44) !important
     .navigation
       height: 100%
       position: absolute
@@ -865,8 +858,16 @@ html
     border: 1px solid rgba(236, 114, 177, 0.42)
     box-shadow: none
   mark
-    background: rgba(250, 204, 21, 0.24)
-    color: #fef08a
+    background: rgba(250, 204, 21, 0.32) !important
+    color: #fef9c3 !important
+    border: 1px solid rgba(250, 204, 21, 0.50)
+    box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.12)
+    strong, em, span
+      color: #fefce8 !important
+  table mark
+    background: rgba(250, 204, 21, 0.34) !important
+    color: #fef9c3 !important
+    border-color: rgba(250, 204, 21, 0.55) !important
   // Soften bright white diagrams/screenshots in dark mode without distorting colors.
   img:not(.sticker):not([src^="/stickers/"])
     filter: brightness(0.86) contrast(1.04)

@@ -12,6 +12,7 @@ pub(super) fn allows(scope: Scope, method: &Method, path: &str) -> bool {
                 path,
                 "/api/protected/automation-results"
                     | "/api/v1/admin/automation-results"
+                    | "/api/v1/admin/automation-actions"
                     | "/api/protected/automation-announcements"
                     | "/api/protected/automation-changes"
                     | "/api/protected/catalog/search"
@@ -484,7 +485,12 @@ mod tests {
         ] {
             assert!(allows(Scope::Tools, &method, path), "{method} {path}");
         }
-        // Background scope remains read-only + explicit automation-results delivery.
+        // Background scope allows read-only digests + explicit pre-approved automation delivery/actions.
+        assert!(allows(
+            Scope::Background,
+            &Method::POST,
+            "/api/v1/admin/automation-actions"
+        ));
         for (method, path) in [
             (Method::POST, "/api/v1/admin/articles"),
             (Method::PATCH, "/api/v1/admin/articles/42"),
