@@ -25,7 +25,11 @@ window.addEventListener('vite:preloadError', (e) => {
 const stopAuthExpiry = startAuthExpiry();
 if (import.meta.hot) import.meta.hot.dispose(stopAuthExpiry);
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
+const rootEl = document.getElementById('root')!;
+rootEl.replaceChildren();
+document.documentElement.classList.remove('saudade-booting');
+
+ReactDOM.createRoot(rootEl).render(
         <LocaleBoundary><ErrorBoundary scope="app">
             <HelmetProvider>
                 <Provider store={store}>
