@@ -34,10 +34,10 @@
 | 端点前缀 | 方法 | 说明 |
 | :--- | :---: | :--- |
 | `/api/v1/me/profile` · `/password` · `/avatar` | `GET`/`PATCH`/`PUT`/`POST` | 个人资料读写、密码修改与头像上传 |
-| `/api/v1/me/inbox` · `/activity` · `/quota` · `/quota/apply` | `GET`/`POST` | 收件箱概览、个人活动、对话额度查询与申请 |
+| `/api/v1/me/inbox` · `/activity` · `/quota` · `/quota/apply` | `GET`/`POST` | 收件箱概览（分页上限 `100`）、个人活动、对话额度查询与申请 |
 | `/api/v1/me/favorites` · `/favorites/{article_id}` | `GET`/`POST`/`DELETE` | 收藏列表、单篇状态查询、收藏与取消收藏 |
-| `/api/v1/me/notifications` · `/{id}` · `/announcement` · `/summary` · `/read` · `/state` | `GET`/`POST`/`DELETE` | 通知分页/详情、待弹公告、未读汇总、标记已读、批量状态与删除本人通知副本 |
-| `/api/v1/me/messages` · `/{id}` · `/read` · `/state` · `/drafts` · `/drafts/{id}` | `GET`/`POST`/`DELETE` | 站内信读写、批量状态、草稿管理与删除 |
+| `/api/v1/me/notifications` · `/{id}` · `/announcement` · `/summary` · `/read` · `/state` | `GET`/`POST`/`DELETE` | 通知分页/详情、待弹公告、未读汇总、标记已读、批量状态与批量删除本人通知副本（单次上限 `100`） |
+| `/api/v1/me/messages` · `/{id}` · `/read` · `/state` · `/drafts` · `/drafts/{id}` | `GET`/`POST`/`DELETE` | 站内信读写、批量状态、草稿管理与批量删除（单次上限 `100`） |
 | `/api/v1/me/talks` · `/board` · `/board/{id}` | `GET`/`DELETE` | 个人说说与河灯留言查看/撤回 |
 | `/api/v1/me/support/{cases,cases/{id},cases/{id}/action,escalations,attachments*}` | `GET`/`POST` | 客服工单、附件上传读取与 ADR-0043 异步升级提交 |
 | `/api/v1/me/fishing` · `/fishing/cast` · `/fishing/reel` | `GET`/`POST` | 服务端权威钓鱼状态、抛竿签发与收杆结算（防作弊 + 追加账本） |
@@ -62,7 +62,7 @@
   - `POST /api/v1/admin/quota-requests/{id}/review`、`POST /api/v1/admin/accounts/{id}/action`
   - `GET/PATCH /api/v1/admin/settings`
 - **图库、上传与 AI 生图**：
-  - Agent 聚合图库轨：`GET /api/v1/admin/gallery`、`POST /api/v1/admin/gallery/actions`
+  - Agent 聚合图库轨：`GET /api/v1/admin/gallery`（单次上限 `100`）、`POST /api/v1/admin/gallery/actions`（支持事务级 `batch_move` 多目标批量移图与 `merge_folder` 目录合并，含递归防环与重名冲突校验）
   - 后台图库控制台与上传：`POST /api/v1/admin/uploads`、`GET /api/v1/admin/images/r2`、`GET /api/v1/admin/gallery/images`、`PUT /images/{id}`、`GET/POST/DELETE /folders*`、`GET/POST /transfers*`、`POST /image-actions*`
   - AI 生图工作台：`GET /api/v1/admin/image-generation/{options,articles/{id},jobs,jobs/{id}}`、`POST /jobs`、`DELETE /jobs/{id}`、`POST /jobs/{id}/{approve,accept,reject,retry}`
 - **后台定时任务回执与受控执行**：
