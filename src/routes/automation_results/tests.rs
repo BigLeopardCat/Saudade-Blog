@@ -3,42 +3,36 @@ use sea_orm::{ColumnTrait, Database, PaginatorTrait, QueryFilter};
 
 #[test]
 fn requests_cannot_choose_recipient_or_overflow_notification() {
-    assert!(
-        serde_json::from_value::<Delivery>(serde_json::json!({
-            "runId":"run", "title":"test", "content":"result", "userId":2
-        }))
-        .is_err()
-    );
+    assert!(serde_json::from_value::<Delivery>(serde_json::json!({
+        "runId":"run", "title":"test", "content":"result", "userId":2
+    }))
+    .is_err());
     for (run, title, content) in [
         ("../run", "title", "body"),
         ("run", " ", "body"),
         ("run", "title", ""),
     ] {
-        assert!(
-            validate(&Delivery {
-                run_id: run.into(),
-                title: title.into(),
-                result_text: None,
-                conversation_id: None,
-                schedule_id: None,
-                status: completed(),
-                content: content.into()
-            })
-            .is_err()
-        );
-    }
-    assert!(
-        validate(&Delivery {
-            run_id: "run".into(),
-            title: "title".into(),
+        assert!(validate(&Delivery {
+            run_id: run.into(),
+            title: title.into(),
             result_text: None,
             conversation_id: None,
             schedule_id: None,
             status: completed(),
-            content: "x".repeat(1001)
+            content: content.into()
         })
-        .is_err()
-    );
+        .is_err());
+    }
+    assert!(validate(&Delivery {
+        run_id: "run".into(),
+        title: "title".into(),
+        result_text: None,
+        conversation_id: None,
+        schedule_id: None,
+        status: completed(),
+        content: "x".repeat(1001)
+    })
+    .is_err());
 }
 
 #[tokio::test]
@@ -64,10 +58,10 @@ async fn postgres_delivery_replays_atomically_and_rechecks_authority() {
     };
     let first = apply(&txn, owner, &value)
         .await
-        .unwrap_or_else(|e| panic!("{}", e.1.0.message));
+        .unwrap_or_else(|e| panic!("{}", e.1 .0.message));
     let replay = apply(&txn, owner, &value)
         .await
-        .unwrap_or_else(|e| panic!("{}", e.1.0.message));
+        .unwrap_or_else(|e| panic!("{}", e.1 .0.message));
     assert!(!first.replayed);
     assert!(replay.replayed);
     assert_eq!(first.notification_id, replay.notification_id);

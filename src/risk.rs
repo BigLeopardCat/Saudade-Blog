@@ -3,8 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use chrono::{Duration, NaiveDateTime};
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
-    Set,
+    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter, Set,
 };
 
 use crate::entity::{note_comment, talk, user};
@@ -75,7 +74,8 @@ pub async fn load_config(db: &DatabaseConnection) -> RiskConfig {
         .all(db)
         .await
         .unwrap_or_default();
-    let map: HashMap<String, String> = rows.into_iter().map(|r| (r.key_name, r.value)).collect();
+    let map: HashMap<String, String> =
+        rows.into_iter().map(|r| (r.key_name, r.value)).collect();
     parse_config(|k| map.get(k).cloned())
 }
 
@@ -103,9 +103,10 @@ impl RiskReject {
     /// 评论和留言共用拒绝说明；禁言期限由 authz 格式化。
     pub fn message(&self) -> String {
         match self {
-            RiskReject::AlreadyMuted { until } => {
-                crate::authz::mute_denial_message(*until, chrono::Local::now().naive_local())
-            }
+            RiskReject::AlreadyMuted { until } => crate::authz::mute_denial_message(
+                *until,
+                chrono::Local::now().naive_local(),
+            ),
             RiskReject::TooSoon { retry_after_secs } => {
                 format!("发得太快了，{retry_after_secs} 秒后再试。")
             }
@@ -142,23 +143,16 @@ pub async fn screen(
     let now = chrono::Local::now().naive_local();
 
     // ① 禁言是硬闸（也最便宜：主键查一次）
-    let row = user::Entity::find_by_id(uid)
-        .one(&state.db)
-        .await
-        .unwrap_or(None);
+    let row = user::Entity::find_by_id(uid).one(&state.db).await.unwrap_or(None);
     if let Some(u) = &row
-        && crate::authz::is_muted(u.muted_until, now)
-    {
-        return Err(RiskReject::AlreadyMuted {
-            until: u.muted_until.expect("is_muted 为真必有到期时刻"),
-        });
-    }
+        && crate::authz::is_muted(u.muted_until, now) {
+            return Err(RiskReject::AlreadyMuted {
+                until: u.muted_until.expect("is_muted 为真必有到期时刻"),
+            });
+        }
 
     // 非正间隔由 check_and_mark 解释为关闭；计数器仅保存在当前进程。
-    if let Err(retry_after_secs) = state
-        .post_limiter
-        .check_and_mark(uid, cfg.min_interval_secs)
-    {
+    if let Err(retry_after_secs) = state.post_limiter.check_and_mark(uid, cfg.min_interval_secs) {
         return Err(RiskReject::TooSoon { retry_after_secs });
     }
 
@@ -303,7 +297,9 @@ impl PostRateLimiter {
             map.entry(secs)
                 .or_insert_with(|| {
                     let quota = governor::Quota::with_period(std::time::Duration::from_secs(secs))
-                        .unwrap_or_else(|| governor::Quota::per_second(std::num::NonZeroU32::MIN))
+                        .unwrap_or_else(|| {
+                            governor::Quota::per_second(std::num::NonZeroU32::MIN)
+                        })
                         .allow_burst(std::num::NonZeroU32::MIN);
                     Arc::new(governor::RateLimiter::keyed(quota))
                 })
@@ -395,10 +391,8 @@ mod tests {
     #[test]
     fn 配置键清单不许少项() {
         assert_eq!(RISK_KEYS.len(), 5);
-        assert!(
-            RISK_KEYS.iter().all(|k| k.starts_with("content")),
-            "前缀是 content（评论与留言两种内容共用），不是 comment：{RISK_KEYS:?}"
-        );
+        assert!(RISK_KEYS.iter().all(|k| k.starts_with("content")),
+            "前缀是 content（评论与留言两种内容共用），不是 comment：{RISK_KEYS:?}");
         let d = RiskConfig::default();
         let all = cfg_from(&[
             (RISK_KEYS[0], &d.window_secs.to_string()),
@@ -430,23 +424,14 @@ mod tests {
         let until =
             NaiveDateTime::parse_from_str("2026-10-04 12:00:00", "%Y-%m-%d %H:%M:%S").unwrap();
         let mine = RiskReject::AlreadyMuted { until }.message();
-        assert!(
-            mine.starts_with("你已被禁言，至 2026-10-04 12:00"),
-            "{mine}"
-        );
+        assert!(mine.starts_with("你已被禁言，至 2026-10-04 12:00"), "{mine}");
         assert!(mine.contains("不能发布评论与留言"), "{mine}");
         // 永久禁言不展示哨兵日期。
-        let forever = RiskReject::AlreadyMuted {
-            until: crate::authz::mute_forever_at(),
-        }
-        .message();
+        let forever = RiskReject::AlreadyMuted { until: crate::authz::mute_forever_at() }.message();
         assert!(forever.contains("永久"), "{forever}");
         assert!(!forever.contains("9999"), "{forever}");
 
-        let soon = RiskReject::TooSoon {
-            retry_after_secs: 3,
-        }
-        .message();
+        let soon = RiskReject::TooSoon { retry_after_secs: 3 }.message();
         assert!(soon.contains('3'), "{soon}");
         assert!(soon.contains("秒后再试"), "{soon}");
     }
@@ -461,8 +446,7 @@ mod tests {
     /// 禁言通知正文：三种时长都要说清"还能做什么"
     #[test]
     fn 禁言通知正文说清还能登录() {
-        let now =
-            NaiveDateTime::parse_from_str("2026-10-03 12:00:00", "%Y-%m-%d %H:%M:%S").unwrap();
+        let now = NaiveDateTime::parse_from_str("2026-10-03 12:00:00", "%Y-%m-%d %H:%M:%S").unwrap();
         let until =
             NaiveDateTime::parse_from_str("2026-10-04 12:00:00", "%Y-%m-%d %H:%M:%S").unwrap();
         let body = mute_notice_body(21, until, now);

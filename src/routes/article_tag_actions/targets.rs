@@ -53,10 +53,7 @@ pub(super) async fn named<C: ConnectionTrait>(
         } else {
             ("tag_two", "tag_one_id")
         };
-        let sql = format!(
-            "SELECT id,name,color,{parent_column} AS parent_id FROM {table} WHERE name=$1 AND ($2::integer IS NULL OR {parent_column}=$2) ORDER BY id LIMIT 2{}",
-            if lock { " FOR SHARE" } else { "" }
-        );
+        let sql = format!("SELECT id,name,color,{parent_column} AS parent_id FROM {table} WHERE name=$1 AND ($2::integer IS NULL OR {parent_column}=$2) ORDER BY id LIMIT 2{}", if lock { " FOR SHARE" } else { "" });
         let values: Vec<Value> = vec![name.into(), parent.into()];
         for r in db
             .query_all(Statement::from_sql_and_values(

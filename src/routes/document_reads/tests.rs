@@ -199,12 +199,10 @@ async fn postgres_public_reads_keep_source_type_and_visibility_without_private_m
     ))
     .await
     .unwrap();
-    assert!(
-        document(&tx, Kind::Note, article_id)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(document(&tx, Kind::Note, article_id)
+        .await
+        .unwrap()
+        .is_none());
     for (kind, src) in [(Kind::Board, "board"), (Kind::Talk, "talk")] {
         for approved in [1i16, 0, 2] {
             let row=tx.query_one(Statement::from_sql_and_values(DatabaseBackend::Postgres,

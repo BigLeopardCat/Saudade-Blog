@@ -10,9 +10,9 @@ use axum::{
 };
 use pulldown_cmark::{Event, HeadingLevel, Parser, Tag, TagEnd};
 use sea_orm::{
+    sea_query::{extension::postgres::PgExpr, Expr},
     ColumnTrait, Condition, ConnectionTrait, DatabaseBackend, DbErr, EntityTrait, FromQueryResult,
     PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait, Statement,
-    sea_query::{Expr, extension::postgres::PgExpr},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -22,7 +22,7 @@ use std::{
 
 use crate::{
     entity::{announcement, category, note, note_tag, tag_one, tag_two, talk, web_info},
-    routes::{AppState, notes::public_condition},
+    routes::{notes::public_condition, AppState},
 };
 
 use super::envelope;
@@ -537,8 +537,7 @@ pub async fn list_articles(
         Err(error) => return envelope::db_err("v1_public_articles_list", &error),
     };
     if let Some(ref id_list) = requested_ids {
-        let rank: HashMap<i32, usize> =
-            id_list.iter().enumerate().map(|(i, &id)| (id, i)).collect();
+        let rank: HashMap<i32, usize> = id_list.iter().enumerate().map(|(i, &id)| (id, i)).collect();
         rows.sort_by_key(|row| rank.get(&row.id).copied().unwrap_or(usize::MAX));
     }
 

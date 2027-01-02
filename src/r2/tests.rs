@@ -248,23 +248,21 @@ fn creds_prefer_image_token_with_per_key_fallback() {
     assert!(!c.image_token);
 
     // ⑤ 缺一格（两个来源都没有 secret）⇒ None = 没配 R2，回落到本地盘
-    assert!(
-        creds_from(map(&[
-            ("R2_ENDPOINT", "https://acc.r2.cloudflarestorage.com"),
-            ("R2_ACCESS_KEY", "d-ak"),
-        ]))
-        .is_none()
-    );
+    assert!(creds_from(map(&[
+        ("R2_ENDPOINT", "https://acc.r2.cloudflarestorage.com"),
+        ("R2_ACCESS_KEY", "d-ak"),
+    ]))
+    .is_none());
 }
 
 #[tokio::test]
 async fn sdk_handles_signed_upload_paginated_listing_and_missing_object_deletion() {
     use axum::{
-        Router,
         body::Body,
         http::{Request, StatusCode},
         response::IntoResponse,
         routing::any,
+        Router,
     };
     use std::sync::{Arc, Mutex};
     let seen = Arc::new(Mutex::new(Vec::new()));

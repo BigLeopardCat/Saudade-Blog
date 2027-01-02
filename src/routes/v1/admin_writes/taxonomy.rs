@@ -1,8 +1,8 @@
 use axum::{
-    Json,
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
     response::Response,
+    Json,
 };
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set, TransactionTrait};
 use serde::{Deserialize, Serialize};
@@ -10,13 +10,13 @@ use std::sync::Arc;
 
 use crate::{
     entity::{category, tag_one, tag_two},
-    routes::{AppState, note_tags},
+    routes::{note_tags, AppState},
 };
 
 use super::super::{
     auth::require_admin,
     envelope,
-    idempotency::{IdempotencyContext, hash_payload, parse_key, run_idempotent},
+    idempotency::{hash_payload, parse_key, run_idempotent, IdempotencyContext},
     me::AffectedResult,
 };
 
@@ -342,20 +342,17 @@ pub async fn update_taxonomy(
                     }
                 }
                 if let Some(ref v) = body.path_name
-                    && !v.is_empty()
-                {
-                    active.path_name = Set(Some(v.clone()));
-                }
+                    && !v.is_empty() {
+                        active.path_name = Set(Some(v.clone()));
+                    }
                 if let Some(ref v) = body.introduce
-                    && !v.is_empty()
-                {
-                    active.introduce = Set(Some(v.clone()));
-                }
+                    && !v.is_empty() {
+                        active.introduce = Set(Some(v.clone()));
+                    }
                 if let Some(ref v) = body.icon
-                    && !v.is_empty()
-                {
-                    active.icon = Set(Some(v.clone()));
-                }
+                    && !v.is_empty() {
+                        active.icon = Set(Some(v.clone()));
+                    }
                 if let Some(ref v) = normalized_color {
                     active.color = Set(Some(v.clone()));
                 }

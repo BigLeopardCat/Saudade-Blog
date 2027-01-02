@@ -1,7 +1,7 @@
 use crate::entity::{tag_one, tag_two};
-use crate::routes::{AppState, note_tags};
+use crate::routes::{note_tags, AppState};
 use crate::utils::ApiResponse;
-use axum::{Json, extract::State};
+use axum::{extract::State, Json};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QuerySelect, Set,
     TransactionTrait,
@@ -330,11 +330,19 @@ impl MoveSpec {
 
     #[allow(clippy::wrong_self_convention)]
     fn from_code(&self) -> &'static str {
-        if self.from_two { "two" } else { "one" }
+        if self.from_two {
+            "two"
+        } else {
+            "one"
+        }
     }
 
     fn to_code(&self) -> &'static str {
-        if self.to_two { "two" } else { "one" }
+        if self.to_two {
+            "two"
+        } else {
+            "one"
+        }
     }
 }
 
@@ -361,10 +369,9 @@ fn parse_move(
         return Err("不能把标签挂到它自己下面".to_string());
     }
     if let Some(t) = title
-        && t.trim().is_empty()
-    {
-        return Err("标签名不能为空".to_string());
-    }
+        && t.trim().is_empty() {
+            return Err("标签名不能为空".to_string());
+        }
     Ok(MoveSpec {
         from_two,
         to_two,
@@ -556,31 +563,30 @@ async fn do_move<C: ConnectionTrait>(db: &C, spec: &MoveSpec) -> Result<MoveTagR
 
     let mut warnings = Vec::new();
     if spec.to_two
-        && let Some(f) = father.as_ref()
-    {
-        if f.name == new_title {
-            warnings.push(format!(
-                "目标父标签与它同名，标签会显示成「{} / {}」",
-                f.name, new_title
-            ));
-        }
-        match tag_two::Entity::find()
-            .filter(tag_two::Column::TagOneId.eq(f.id))
-            .filter(tag_two::Column::Name.eq(new_title.clone()))
-            .all(db)
-            .await
-        {
-            Ok(sibs) => {
-                if sibs.iter().any(|s| s.id != to_id) {
-                    warnings.push(format!(
-                        "「{}」下已经有一个叫「{}」的二级标签，两者在选择器里会无法区分",
-                        f.name, new_title
-                    ));
-                }
+        && let Some(f) = father.as_ref() {
+            if f.name == new_title {
+                warnings.push(format!(
+                    "目标父标签与它同名，标签会显示成「{} / {}」",
+                    f.name, new_title
+                ));
             }
-            Err(e) => tracing::warn!("移动标签：检查同名兄弟失败: {e}"),
+            match tag_two::Entity::find()
+                .filter(tag_two::Column::TagOneId.eq(f.id))
+                .filter(tag_two::Column::Name.eq(new_title.clone()))
+                .all(db)
+                .await
+            {
+                Ok(sibs) => {
+                    if sibs.iter().any(|s| s.id != to_id) {
+                        warnings.push(format!(
+                            "「{}」下已经有一个叫「{}」的二级标签，两者在选择器里会无法区分",
+                            f.name, new_title
+                        ));
+                    }
+                }
+                Err(e) => tracing::warn!("移动标签：检查同名兄弟失败: {e}"),
+            }
         }
-    }
 
     Ok(MoveTagResult {
         from_level: spec.from_code().to_string(),
@@ -645,18 +651,17 @@ pub async fn move_tag(
             if result.id_changed
                 && let Ok(left) =
                     note_tags::note_ids_with_tag(&state.db, spec.id, spec.from_two).await
-                && !left.is_empty()
-            {
-                tracing::error!(
-                    "移动标签：提交后仍有 {} 行引用旧 id={}",
-                    left.len(),
-                    spec.id
-                );
-                result.warnings.push(format!(
-                    "有 {} 篇文章的标签引用没能改写（移动期间的并发写入），需要人工核对",
-                    left.len()
-                ));
-            }
+                    && !left.is_empty() {
+                        tracing::error!(
+                            "移动标签：提交后仍有 {} 行引用旧 id={}",
+                            left.len(),
+                            spec.id
+                        );
+                        result.warnings.push(format!(
+                            "有 {} 篇文章的标签引用没能改写（移动期间的并发写入），需要人工核对",
+                            left.len()
+                        ));
+                    }
             tracing::info!(
                 "移动标签：{}#{} → {}#{}｜父={:?}｜引用 {} 行、改写 {} 行｜警告 {}",
                 result.from_level,

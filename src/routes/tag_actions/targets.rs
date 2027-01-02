@@ -64,10 +64,7 @@ pub(super) async fn resolve<C: ConnectionTrait>(
         } else {
             ("tag_two", "tag_one_id")
         };
-        let sql = format!(
-            "SELECT id,name,color,{parent} AS parent_id FROM {table} WHERE ($1::integer IS NULL OR id=$1) AND ($2::text IS NULL OR name=$2) AND ($3::integer IS NULL OR {parent}=$3) ORDER BY id LIMIT 2{}",
-            if lock { " FOR UPDATE" } else { "" }
-        );
+        let sql=format!("SELECT id,name,color,{parent} AS parent_id FROM {table} WHERE ($1::integer IS NULL OR id=$1) AND ($2::text IS NULL OR name=$2) AND ($3::integer IS NULL OR {parent}=$3) ORDER BY id LIMIT 2{}",if lock {" FOR UPDATE"}else{""});
         for row in db
             .query_all(Statement::from_sql_and_values(
                 DatabaseBackend::Postgres,
@@ -123,7 +120,7 @@ async fn references<C: ConnectionTrait>(
     children: &[Tag],
 ) -> Result<Vec<(i32, i16, i16, i32, Option<i32>)>, DbErr> {
     let child_ids: Vec<i32> = children.iter().filter_map(|t| t.id).collect();
-    let sql = "SELECT r.note_id,r.seq,CASE WHEN r.tag_one_id IS NOT NULL THEN 1 ELSE 2 END::smallint AS level,COALESCE(r.tag_one_id,r.tag_two_id) AS tag_id,n.draft_of FROM note_tag r JOIN note n ON n.id=r.note_id WHERE ($1=1 AND r.tag_one_id=$2) OR ($1=2 AND r.tag_two_id=$2) OR r.tag_two_id=ANY($3::integer[]) ORDER BY r.note_id,r.seq";
+    let sql="SELECT r.note_id,r.seq,CASE WHEN r.tag_one_id IS NOT NULL THEN 1 ELSE 2 END::smallint AS level,COALESCE(r.tag_one_id,r.tag_two_id) AS tag_id,n.draft_of FROM note_tag r JOIN note n ON n.id=r.note_id WHERE ($1=1 AND r.tag_one_id=$2) OR ($1=2 AND r.tag_two_id=$2) OR r.tag_two_id=ANY($3::integer[]) ORDER BY r.note_id,r.seq";
     db.query_all(Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
         sql,
@@ -221,14 +218,13 @@ pub(super) async fn snapshot<C: ConnectionTrait>(
             return Err(failure("创建或移动到二级标签需指定一级父标签"));
         }
         if let Some(b) = &before
-            && b.level != a.level
-        {
-            if b.level == 1 && (!children.is_empty() || a.parent_id == b.id) {
-                return Err(failure("带子标签的一级标签不能降级，也不能挂到自身"));
+            && b.level != a.level {
+                if b.level == 1 && (!children.is_empty() || a.parent_id == b.id) {
+                    return Err(failure("带子标签的一级标签不能降级，也不能挂到自身"));
+                }
+                // Cross-table moves may allocate a new id; the receipt returns the actual identity.
+                a.id = None;
             }
-            // Cross-table moves may allocate a new id; the receipt returns the actual identity.
-            a.id = None;
-        }
     }
     let refs = if let Some(b) = &before {
         references(db, b, &children).await?

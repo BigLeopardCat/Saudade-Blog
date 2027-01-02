@@ -1,8 +1,8 @@
 use super::{
-    ActionError, Intent, Outcome,
     plan::{self, Planned},
+    ActionError, Intent, Outcome,
 };
-use crate::routes::gallery::{Image, deletions};
+use crate::routes::gallery::{deletions, Image};
 use sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseTransaction, Statement, Value};
 use serde::Serialize;
 
@@ -44,10 +44,7 @@ async fn favorite(
         return Ok(());
     }
     let sql = if value {
-        format!(
-            "INSERT INTO image_favorite(image_id,user_id) SELECT image_key,$1 FROM images WHERE image_key IN ({}) ON CONFLICT DO NOTHING",
-            crate::routes::gallery::placeholders(2, ids.len())
-        )
+        format!("INSERT INTO image_favorite(image_id,user_id) SELECT image_key,$1 FROM images WHERE image_key IN ({}) ON CONFLICT DO NOTHING",crate::routes::gallery::placeholders(2,ids.len()))
     } else {
         format!(
             "DELETE FROM image_favorite WHERE user_id=$1 AND image_id IN ({})",

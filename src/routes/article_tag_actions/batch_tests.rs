@@ -1,4 +1,4 @@
-use super::{Intent, batch, targets};
+use super::{batch, targets, Intent};
 use sea_orm::{ConnectionTrait, Database, DatabaseBackend, Statement, TransactionTrait};
 use serde_json::json;
 
@@ -9,18 +9,14 @@ fn batches_require_an_exact_bounded_set_and_closed_fields() {
         let request: batch::Selection = serde_json::from_value(value).unwrap();
         assert!(batch::validate_selection(&request.article_ids).is_err());
     }
-    assert!(
-        serde_json::from_value::<batch::Selection>(json!({
-            "article_ids": [1], "intent": {"add": ["x"]}, "all": true,
-        }))
-        .is_err()
-    );
-    assert!(
-        serde_json::from_value::<batch::Change>(json!({
-            "items": [{"id": true, "version": "a".repeat(64)}], "intent": {"add": ["x"]},
-        }))
-        .is_err()
-    );
+    assert!(serde_json::from_value::<batch::Selection>(json!({
+        "article_ids": [1], "intent": {"add": ["x"]}, "all": true,
+    }))
+    .is_err());
+    assert!(serde_json::from_value::<batch::Change>(json!({
+        "items": [{"id": true, "version": "a".repeat(64)}], "intent": {"add": ["x"]},
+    }))
+    .is_err());
 }
 
 async fn insert<C: ConnectionTrait>(db: &C, title: &str) -> i32 {

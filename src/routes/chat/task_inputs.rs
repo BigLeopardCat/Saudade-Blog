@@ -6,17 +6,17 @@ use crate::{
     routes::AppState,
 };
 use axum::{
-    Json,
     extract::State,
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
+    Json,
 };
 use sea_orm::{
     ActiveModelTrait, ConnectionTrait, DatabaseConnection, DbBackend, DbErr, EntityTrait, Set,
     Statement, TransactionTrait,
 };
 use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde_json::{json, Map, Value};
 use std::{sync::Arc, time::Duration};
 
 #[derive(Deserialize)]
@@ -470,33 +470,29 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(stale["status"], "applied");
-        assert!(
-            save(
-                &db,
-                actor.id,
-                conv.id,
-                "admin",
-                "task",
-                "fixture-turn",
-                &applied
-            )
-            .await
-            .is_err()
-        );
+        assert!(save(
+            &db,
+            actor.id,
+            conv.id,
+            "admin",
+            "task",
+            "fixture-turn",
+            &applied
+        )
+        .await
+        .is_err());
         let changed = json!({"id":"one","text":"另一个正文","status":"applied"});
-        assert!(
-            save(
-                &db,
-                actor.id,
-                conv.id,
-                "user",
-                "task",
-                "fixture-turn",
-                &changed
-            )
-            .await
-            .is_err()
-        );
+        assert!(save(
+            &db,
+            actor.id,
+            conv.id,
+            "user",
+            "task",
+            "fixture-turn",
+            &changed
+        )
+        .await
+        .is_err());
         assert_eq!(
             chat_history::Entity::find()
                 .filter(chat_history::Column::ConversationId.eq(conv.id))

@@ -1,17 +1,17 @@
 //! Admin AI image generation workbench and automation result delivery endpoints (`/api/v1/admin/*`).
 
 use axum::{
-    Json,
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
     response::Response,
+    Json,
 };
 use std::sync::Arc;
 
 use crate::routes::{
-    AppState,
     automation_results::Delivery as AutomationDelivery,
-    image_generation::{self, Acceptance, Approval, Draft, errors::JobError},
+    image_generation::{self, errors::JobError, Acceptance, Approval, Draft},
+    AppState,
 };
 
 use super::{auth::require_admin, envelope};

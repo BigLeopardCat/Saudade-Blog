@@ -2,7 +2,7 @@
 
 use axum::response::sse::Event;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{json, Map, Value};
 
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
 #[serde(tag = "event", content = "data", rename_all = "snake_case")]
@@ -142,14 +142,12 @@ mod tests {
             ("receipts", json!({})),
             ("done", json!({"extra": true})),
         ] {
-            assert!(
-                decode(&Incoming {
-                    event: name.into(),
-                    data: data.to_string(),
-                    ..Default::default()
-                })
-                .is_err()
-            );
+            assert!(decode(&Incoming {
+                event: name.into(),
+                data: data.to_string(),
+                ..Default::default()
+            })
+            .is_err());
         }
         for (name, data) in [
             (
@@ -163,14 +161,12 @@ mod tests {
             ("text_reset", json!({})),
             ("error", json!("不可用")),
         ] {
-            assert!(
-                decode(&Incoming {
-                    event: name.into(),
-                    data: data.to_string(),
-                    ..Default::default()
-                })
-                .is_ok()
-            );
+            assert!(decode(&Incoming {
+                event: name.into(),
+                data: data.to_string(),
+                ..Default::default()
+            })
+            .is_ok());
         }
     }
 
@@ -197,14 +193,12 @@ mod tests {
             json!({"text":"x","work":{"id":"a","stage":"generating"}}),
             json!({"text":"x","work":{},"command":"execute"}),
         ] {
-            assert!(
-                decode(&Incoming {
-                    event: "progress".into(),
-                    data: data.to_string(),
-                    ..Default::default()
-                })
-                .is_err()
-            );
+            assert!(decode(&Incoming {
+                event: "progress".into(),
+                data: data.to_string(),
+                ..Default::default()
+            })
+            .is_err());
         }
     }
 }

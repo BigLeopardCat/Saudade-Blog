@@ -1,11 +1,11 @@
 use crate::r2;
 use crate::routes::AppState;
 use crate::utils::{
-    ALLOWED_IMAGE_EXTS_TEXT, ApiResponse, image_ext_ok, sniff_image_ext, upload_dir,
+    image_ext_ok, sniff_image_ext, upload_dir, ApiResponse, ALLOWED_IMAGE_EXTS_TEXT,
 };
 use axum::{
-    Json,
     extract::{Multipart, Query, State},
+    Json,
 };
 use sea_orm::{ConnectionTrait, DatabaseBackend, DbErr, Statement};
 use sha2::{Digest, Sha256};
@@ -370,9 +370,9 @@ pub async fn upload_image_detailed(
             true,
         )
         .await
-    {
-        return res;
-    }
+        {
+            return res;
+        }
     let result = async {
         let url = write_local(&upload_dir, &object, &data).await?;
         let (id, final_url) = register(&state, &url, Some(&file_name)).await?;
@@ -595,11 +595,9 @@ mod tests {
         fs::write(dir.join("existing.png"), b"existing image")
             .await
             .unwrap();
-        assert!(
-            write_local(&dir, "existing.png", b"replacement")
-                .await
-                .is_err()
-        );
+        assert!(write_local(&dir, "existing.png", b"replacement")
+            .await
+            .is_err());
         assert_eq!(
             fs::read(dir.join("existing.png")).await.unwrap(),
             b"existing image"
@@ -646,18 +644,16 @@ mod tests {
         assert_ne!(response.code, 200);
         assert!(response.data.is_empty());
         assert_eq!(response.message, "R2 图库尚未完整配置，请检查存储设置");
-        assert!(
-            try_r2_upload(
-                &state(database()),
-                "original.png",
-                "fresh.png",
-                b"bytes",
-                false,
-                true,
-            )
-            .await
-            .is_none()
-        );
+        assert!(try_r2_upload(
+            &state(database()),
+            "original.png",
+            "fresh.png",
+            b"bytes",
+            false,
+            true,
+        )
+        .await
+        .is_none());
     }
 
     #[tokio::test]

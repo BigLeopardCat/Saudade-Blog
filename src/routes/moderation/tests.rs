@@ -69,15 +69,13 @@ fn invalid_groups_fail_instead_of_becoming_zero_or_partial_results() {
         ("comments", 0, Some("unknown"), 1),
         ("board", 0, None, -1),
     ] {
-        assert!(
-            aggregate(vec![GroupCount {
-                resource: resource.into(),
-                approved,
-                ai_result: ai.map(str::to_owned),
-                count,
-            }])
-            .is_err()
-        );
+        assert!(aggregate(vec![GroupCount {
+            resource: resource.into(),
+            approved,
+            ai_result: ai.map(str::to_owned),
+            count,
+        }])
+        .is_err());
     }
 }
 

@@ -109,7 +109,7 @@ pub async fn discard_handler(
     match discard(&state.db, uid, req.conversation_id, &req.turn_id).await {
         Ok(Discarded::NotLast) => return response(StatusCode::CONFLICT, "not_last_turn", false),
         Ok(Discarded::MissingConversation) => {
-            return response(StatusCode::NOT_FOUND, "conversation_not_found", false);
+            return response(StatusCode::NOT_FOUND, "conversation_not_found", false)
         }
         Err(error) => {
             warn!(%error,conversation_id=req.conversation_id,"turn discard was not committed");

@@ -36,13 +36,11 @@ fn server_filters_cover_title_identity_deletion_and_total_order() {
     assert!(sql.contains("username") && sql.contains("nickname") && sql.contains("title"));
     assert!(sql.contains("is_deleted") && sql.contains("approved"));
     assert!(sql.contains("\"created_at\" ASC, \"note_comment\".\"id\" ASC"));
-    assert!(
-        statement
-            .values
-            .unwrap()
-            .0
-            .contains(&Value::from("%A\\%\\_%"))
-    );
+    assert!(statement
+        .values
+        .unwrap()
+        .0
+        .contains(&Value::from("%A\\%\\_%")));
     let sql = comment_admin_filter(&query(json!({"deleted":true})))
         .build(DatabaseBackend::Postgres)
         .sql;

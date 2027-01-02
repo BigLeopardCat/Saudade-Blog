@@ -1,6 +1,6 @@
 use super::*;
 use crate::rate_limiter::LoginRateLimiter;
-use base64::{Engine, engine::general_purpose::STANDARD};
+use base64::{engine::general_purpose::STANDARD, Engine};
 use futures::StreamExt;
 use sea_orm::{Database, TransactionTrait};
 use std::time::Duration;
@@ -391,10 +391,9 @@ async fn saving_returns_without_storage_lock_and_commits_once_to_agent_gallery()
         .unwrap()
         .unwrap();
     let first = std::str::from_utf8(&first).unwrap();
-    assert!(first.lines().any(|line| {
-        line.strip_prefix("event:")
-            .is_some_and(|name| name.trim() == "image_job")
-    }));
+    assert!(first.lines().any(|line| line
+        .strip_prefix("event:")
+        .is_some_and(|name| name.trim() == "image_job")));
     assert!(first.contains("\"status\":\"saving\""));
     // Releasing the SSE reader must not own or cancel the independently accepted storage job.
     drop(reader);
@@ -569,11 +568,9 @@ async fn task_list_contains_only_owned_running_work_and_removes_terminal_states(
     }
     let owned = tasks::list(&fixture.state, fixture.uid).await.unwrap();
     let other = tasks::list(&fixture.state, fixture.uid + 1).await.unwrap();
-    assert!(
-        other
-            .iter()
-            .all(|row| owned.iter().all(|mine| mine.id != row.id))
-    );
+    assert!(other
+        .iter()
+        .all(|row| owned.iter().all(|mine| mine.id != row.id)));
     fixture.cleanup().await;
 }
 
@@ -595,13 +592,11 @@ async fn image_history_cannot_crowd_running_work_out_of_the_task_page() {
     let listed = tasks::list(&fixture.state, fixture.uid).await.unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].id, running);
-    assert!(
-        !tasks::list(&fixture.state, fixture.uid + 1)
-            .await
-            .unwrap()
-            .iter()
-            .any(|row| row.id == running)
-    );
+    assert!(!tasks::list(&fixture.state, fixture.uid + 1)
+        .await
+        .unwrap()
+        .iter()
+        .any(|row| row.id == running));
     fixture.cleanup().await;
 }
 
@@ -638,30 +633,22 @@ async fn completion_reports_are_owned_versioned_and_caught_up_from_the_durable_l
         version: job.event_version.clone(),
     };
     assert!(event.valid());
-    assert!(
-        chat::verify(&fixture.state, fixture.uid, cid, &event)
-            .await
-            .unwrap()
-    );
-    assert!(
-        chat::verify(&fixture.state, fixture.uid + 1, cid, &event)
-            .await
-            .is_err()
-    );
-    assert!(
-        chat::verify(&fixture.state, fixture.uid, cid + 1, &event)
-            .await
-            .is_err()
-    );
+    assert!(chat::verify(&fixture.state, fixture.uid, cid, &event)
+        .await
+        .unwrap());
+    assert!(chat::verify(&fixture.state, fixture.uid + 1, cid, &event)
+        .await
+        .is_err());
+    assert!(chat::verify(&fixture.state, fixture.uid, cid + 1, &event)
+        .await
+        .is_err());
     let changed = chat::ImageEvent {
         version: "f".repeat(64),
         ..event.clone()
     };
-    assert!(
-        chat::verify(&fixture.state, fixture.uid, cid, &changed)
-            .await
-            .is_err()
-    );
+    assert!(chat::verify(&fixture.state, fixture.uid, cid, &changed)
+        .await
+        .is_err());
     let list = chat::list(
         State(fixture.state.clone()),
         fixture.headers(),
@@ -683,11 +670,9 @@ async fn completion_reports_are_owned_versioned_and_caught_up_from_the_durable_l
         ))
         .await
         .unwrap();
-    assert!(
-        !chat::verify(&fixture.state, fixture.uid, cid, &event)
-            .await
-            .unwrap()
-    );
+    assert!(!chat::verify(&fixture.state, fixture.uid, cid, &event)
+        .await
+        .unwrap());
     let list = chat::list(
         State(fixture.state.clone()),
         fixture.headers(),
@@ -903,12 +888,10 @@ async fn postgres_sse_checks_owner_and_finishes_unchanged_jobs_at_its_deadline()
     .unwrap()
     .into_response();
     assert_eq!(response.status(), StatusCode::OK);
-    assert!(
-        response.headers()[header::CONTENT_TYPE]
-            .to_str()
-            .unwrap()
-            .starts_with("text/event-stream")
-    );
+    assert!(response.headers()[header::CONTENT_TYPE]
+        .to_str()
+        .unwrap()
+        .starts_with("text/event-stream"));
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     assert_eq!(response.headers()["x-accel-buffering"], "no");
     let started = tokio::time::Instant::now();
@@ -959,10 +942,9 @@ async fn postgres_sse_checks_owner_and_finishes_unchanged_jobs_at_its_deadline()
         .unwrap()
         .unwrap();
     let text = std::str::from_utf8(&error).unwrap();
-    assert!(text.lines().any(|line| {
-        line.strip_prefix("event:")
-            .is_some_and(|name| name.trim() == "image_job_error")
-    }));
+    assert!(text.lines().any(|line| line
+        .strip_prefix("event:")
+        .is_some_and(|name| name.trim() == "image_job_error")));
     let payload: JsonValue = serde_json::from_str(
         text.lines()
             .find_map(|line| line.strip_prefix("data:"))
@@ -1019,17 +1001,15 @@ async fn human_revision_freezes_new_version_and_rejects_old_or_cross_conversatio
             .await
             .is_err()
     );
-    assert!(
-        revisions::revise(
-            &fixture.state,
-            fixture.uid + 1,
-            &id,
-            revision.clone(),
-            &settings()
-        )
-        .await
-        .is_err()
-    );
+    assert!(revisions::revise(
+        &fixture.state,
+        fixture.uid + 1,
+        &id,
+        revision.clone(),
+        &settings()
+    )
+    .await
+    .is_err());
     let updated = revisions::revise(
         &fixture.state,
         fixture.uid,

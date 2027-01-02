@@ -3,7 +3,7 @@ use sea_orm::{
     ConnectOptions, ConnectionTrait, Database, DatabaseBackend, DatabaseConnection, Statement,
     TransactionTrait,
 };
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::time::Duration;
 
 struct Fixture {
@@ -236,11 +236,9 @@ async fn postgres_gallery_bulk_preparation_is_readonly_and_hundred_image_noop_is
             .unwrap()
             .is_favorite
     );
-    assert!(
-        execute_change(&f.db, f.uid, change(&prepared))
-            .await
-            .is_err()
-    );
+    assert!(execute_change(&f.db, f.uid, change(&prepared))
+        .await
+        .is_err());
     let fresh = prepare_change(
         &f.db,
         f.uid,
@@ -329,11 +327,9 @@ async fn postgres_gallery_bulk_binds_actor_expiry_and_complete_fixed_selection()
     )
     .await
     .unwrap();
-    assert!(
-        execute_change(&f.db, f.other_uid, change(&prepared))
-            .await
-            .is_err()
-    );
+    assert!(execute_change(&f.db, f.other_uid, change(&prepared))
+        .await
+        .is_err());
     let mut expired = change(&prepared);
     expired.expires_at = 1;
     assert!(execute_change(&f.db, f.uid, expired).await.is_err());
@@ -351,11 +347,9 @@ async fn postgres_gallery_bulk_binds_actor_expiry_and_complete_fixed_selection()
     ))
     .await
     .unwrap();
-    assert!(
-        execute_change(&f.db, f.uid, change(&prepared))
-            .await
-            .is_err()
-    );
+    assert!(execute_change(&f.db, f.uid, change(&prepared))
+        .await
+        .is_err());
     let after = f.snapshot().await;
     assert_eq!(after.len(), 1);
     assert_eq!(after[0], before[0]);
@@ -387,11 +381,9 @@ async fn postgres_gallery_bulk_stale_image_and_destination_changes_block_every_i
     .await
     .unwrap();
     let external = f.snapshot().await;
-    assert!(
-        execute_change(&f.db, f.uid, change(&prepared))
-            .await
-            .is_err()
-    );
+    assert!(execute_change(&f.db, f.uid, change(&prepared))
+        .await
+        .is_err());
     assert_eq!(f.snapshot().await, external);
     let moved = prepare_change(
         &f.db,
@@ -732,13 +724,11 @@ async fn postgres_gallery_delete_commit_before_comment_rejects_the_new_reference
     });
     wait_for_block(&f.db, waiter, holder).await;
     deletion.commit().await.unwrap();
-    assert!(
-        tokio::time::timeout(Duration::from_secs(3), task)
-            .await
-            .unwrap()
-            .unwrap()
-            .is_err()
-    );
+    assert!(tokio::time::timeout(Duration::from_secs(3), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .is_err());
     let comments =
         f.db.query_one(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
@@ -759,9 +749,9 @@ async fn postgres_gallery_delete_commit_before_comment_rejects_the_new_reference
 async fn postgres_gallery_single_image_handler_rejects_a_stale_concurrent_edit() {
     use crate::routes::gallery::metadata;
     use axum::{
-        Json,
         extract::{Path, State},
-        http::{HeaderMap, header},
+        http::{header, HeaderMap},
+        Json,
     };
     use std::sync::Arc;
 
@@ -864,7 +854,7 @@ async fn postgres_gallery_single_image_handler_rejects_a_stale_concurrent_edit()
 #[tokio::test]
 async fn postgres_gallery_batch_http_uses_admin_auth_and_real_transaction_routes() {
     use axum::{
-        body::{Body, to_bytes},
+        body::{to_bytes, Body},
         http::{Request, StatusCode},
     };
     use tower::ServiceExt;

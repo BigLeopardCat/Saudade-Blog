@@ -42,9 +42,7 @@ async fn native_actions_require_authentication_before_reading_or_writing() {
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
     }
     let path = format!("/api/protected/announcement-operations/{}", "a".repeat(64));
-    let response = app
-        .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
-        .await
-        .unwrap();
+    let response = app.oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+        .await.unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }

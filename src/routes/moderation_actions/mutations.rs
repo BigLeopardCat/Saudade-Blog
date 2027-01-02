@@ -1,6 +1,6 @@
 use super::{
-    Action, Change, Resource,
     targets::{self, Row},
+    Action, Change, Resource,
 };
 use crate::entity::{note_comment, talk, user};
 use chrono::SubsecRound;

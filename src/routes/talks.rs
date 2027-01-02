@@ -1,25 +1,16 @@
-use super::moderation::{AiDecision, ReviewStatus, page_window};
+use axum::{Json, extract::{State, Path, Query}, http::HeaderMap};
+use sea_orm::{EntityTrait, Set, QueryOrder, QueryFilter, QuerySelect, ColumnTrait,
+               Condition, JoinType, PaginatorTrait, RelationTrait, Select};
+use sea_orm::sea_query::extension::postgres::PgExpr;
+use super::moderation::{ReviewStatus, AiDecision, page_window};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use crate::entity::{talk, user};
 use crate::routes::AppState;
 use crate::search_core::like_escape;
 use crate::utils::{ApiResponse, ApiResponsePage};
-use axum::{
-    Json,
-    extract::{Path, Query, State},
-    http::HeaderMap,
-};
-use sea_orm::sea_query::extension::postgres::PgExpr;
-use sea_orm::{
-    ColumnTrait, Condition, EntityTrait, JoinType, PaginatorTrait, QueryFilter, QueryOrder,
-    QuerySelect, RelationTrait, Select, Set,
-};
-use serde::{Deserialize, Serialize};
-use std::sync::Arc;
 
-pub(crate) async fn current_uid(
-    db: &sea_orm::DatabaseConnection,
-    headers: &HeaderMap,
-) -> Option<i32> {
+pub(crate) async fn current_uid(db: &sea_orm::DatabaseConnection, headers: &HeaderMap) -> Option<i32> {
     crate::auth_jwt::auth_uid(db, headers).await.ok()
 }
 
@@ -87,27 +78,24 @@ async fn list_by_src(
     } else {
         std::collections::HashMap::new()
     };
-    let dtos = talks
-        .into_iter()
-        .map(|t| {
-            let peer = peers.get(&t.user_id);
-            TalkDto {
-                id: t.id,
-                title: t.title.unwrap_or_default(),
-                content: t.content,
-                cat: t.cat,
-                v: t.v as i32,
-                author: t.author,
-                nickname: peer.map(|p| p.name.clone()),
-                avatar: peer.and_then(|p| p.avatar.clone()),
-                mine: uid.map(|u| t.user_id == u).unwrap_or(false),
-                approved: t.approved, // 公开列表已过滤 approved=1，恒 1
-                reject_reason: t.reject_reason, // approved=1 恒 NULL（改判通过时清空）
-                created_at: t.created_at.format("%Y-%m-%d %H:%M:%S").to_string(),
-                updated_at: t.updated_at.format("%Y-%m-%d %H:%M:%S").to_string(),
-            }
-        })
-        .collect();
+    let dtos = talks.into_iter().map(|t| {
+        let peer = peers.get(&t.user_id);
+        TalkDto {
+            id: t.id,
+            title: t.title.unwrap_or_default(),
+            content: t.content,
+            cat: t.cat,
+            v: t.v as i32,
+            author: t.author,
+            nickname: peer.map(|p| p.name.clone()),
+            avatar: peer.and_then(|p| p.avatar.clone()),
+            mine: uid.map(|u| t.user_id == u).unwrap_or(false),
+            approved: t.approved, // 公开列表已过滤 approved=1，恒 1
+            reject_reason: t.reject_reason, // approved=1 恒 NULL（改判通过时清空）
+            created_at: t.created_at.format("%Y-%m-%d %H:%M:%S").to_string(),
+            updated_at: t.updated_at.format("%Y-%m-%d %H:%M:%S").to_string(),
+        }
+    }).collect();
     Json(ApiResponse::success(dtos))
 }
 
@@ -132,27 +120,24 @@ pub async fn list_my_boards(
             return Json(ApiResponse::error("查询失败，请稍后再试"));
         }
     };
-    let dtos = talks
-        .into_iter()
-        .map(|t| TalkDto {
-            id: t.id,
-            title: t.title.unwrap_or_default(),
-            content: t.content,
-            cat: t.cat,
-            v: t.v as i32,
-            author: t.author,
-            // 「我的河灯」是留言板那一侧：自己的身份自己知道，不在这里重复发一遍
-            // （只有说说填充发布者信息，见 `list_by_src`）。
-            nickname: None,
-            avatar: None,
-            mine: true,
-            approved: t.approved,
-            // 「我的河灯」是驳回理由的主要出口：灯影集在这里显示「未通过 · 理由」
-            reject_reason: t.reject_reason,
-            created_at: t.created_at.format("%Y-%m-%d %H:%M:%S").to_string(),
-            updated_at: t.updated_at.format("%Y-%m-%d %H:%M:%S").to_string(),
-        })
-        .collect();
+    let dtos = talks.into_iter().map(|t| TalkDto {
+        id: t.id,
+        title: t.title.unwrap_or_default(),
+        content: t.content,
+        cat: t.cat,
+        v: t.v as i32,
+        author: t.author,
+        // 「我的河灯」是留言板那一侧：自己的身份自己知道，不在这里重复发一遍
+        // （只有说说填充发布者信息，见 `list_by_src`）。
+        nickname: None,
+        avatar: None,
+        mine: true,
+        approved: t.approved,
+        // 「我的河灯」是驳回理由的主要出口：灯影集在这里显示「未通过 · 理由」
+        reject_reason: t.reject_reason,
+        created_at: t.created_at.format("%Y-%m-%d %H:%M:%S").to_string(),
+        updated_at: t.updated_at.format("%Y-%m-%d %H:%M:%S").to_string(),
+    }).collect();
     Json(ApiResponse::success(dtos))
 }
 
@@ -233,21 +218,10 @@ async fn insert_talk(
     payload: UpsertTalk,
     src: &str,
 ) -> Json<ApiResponse<String>> {
-    if src == "talk" {
-        return admin_post(
-            state,
-            headers,
-            super::talk_actions::Intent {
-                action: super::talk_actions::Action::Create,
-                id: None,
-                fields: super::talk_actions::Fields {
-                    title: Some(payload.title),
-                    content: Some(payload.content),
-                },
-            },
-            "Created",
-        )
-        .await;
+    if src=="talk" {
+        return admin_post(state,headers,super::talk_actions::Intent{
+            action:super::talk_actions::Action::Create,id:None,fields:super::talk_actions::Fields{
+                title:Some(payload.title),content:Some(payload.content)}},"Created").await;
     }
     // 发布必须登录（昵称/匿名都会在 user_id 留存，供溯源与维护）
     let Some(uid) = current_uid(&state.db, headers).await else {
@@ -291,9 +265,7 @@ async fn insert_talk(
         match crate::risk::screen(state, uid, &cfg).await {
             // 同 comments.rs：叫 `risk_verdict`，与下面 agent 回的裁决词（`"verdict"` 那个 JSON 键）
             // 区分开——这两个"裁决"在同一个函数里只隔几十行。
-            Ok(risk_verdict) => {
-                forced = crate::risk::apply_verdict(state, uid, &cfg, risk_verdict).await
-            }
+            Ok(risk_verdict) => forced = crate::risk::apply_verdict(state, uid, &cfg, risk_verdict).await,
             Err(reject) => return Json(ApiResponse::error(&reject.message())),
         }
     }
@@ -488,8 +460,7 @@ async fn decide_review_at(
             match r.json::<serde_json::Value>().await {
                 Ok(v) => {
                     let verdict = v.get("verdict").and_then(|x| x.as_str()).unwrap_or("");
-                    let ai_reason =
-                        clip_reject_reason(v.get("reason").and_then(|x| x.as_str()).unwrap_or(""));
+                    let ai_reason = clip_reject_reason(v.get("reason").and_then(|x| x.as_str()).unwrap_or(""));
                     match verdict {
                         "pass" if manual_on => (0, Some("pass".to_string()), ai_reason, None),
                         "pass" => (1, Some("pass".to_string()), ai_reason, None),
@@ -497,12 +468,7 @@ async fn decide_review_at(
                         // 手填为空就回落到它（见 audit_board）
                         "reject" => {
                             let approved = if manual_on { 0 } else { 2 };
-                            (
-                                approved,
-                                Some("reject".to_string()),
-                                ai_reason.clone(),
-                                ai_reason,
-                            )
+                            (approved, Some("reject".to_string()), ai_reason.clone(), ai_reason)
                         }
                         _ => {
                             tracing::info!("[{tag}] AI 审核判定存疑，进人工复核");
@@ -517,10 +483,7 @@ async fn decide_review_at(
             }
         }
         Ok(r) => {
-            tracing::warn!(
-                "[{tag}] AI 审核端点异常(HTTP {}），进入人工复核",
-                r.status()
-            );
+            tracing::warn!("[{tag}] AI 审核端点异常(HTTP {}），进入人工复核", r.status());
             (0, None, None, None)
         }
         Err(e) => {
@@ -530,11 +493,8 @@ async fn decide_review_at(
     }
 }
 
-async fn board_approved(
-    state: &Arc<AppState>,
-    uid: i32,
-    content: &str,
-) -> Result<(i16, Option<String>, Option<String>, Option<String>), sea_orm::DbErr> {
+async fn board_approved(state: &Arc<AppState>, uid: i32, content: &str)
+    -> Result<(i16, Option<String>, Option<String>, Option<String>), sea_orm::DbErr> {
     let (ai_on, manual_on) = super::web_info::review_switches(&state.db).await?;
     Ok(decide_review("board", uid, content, ai_on, manual_on).await)
 }
@@ -557,62 +517,25 @@ pub async fn create_talk(
     insert_talk(&state, &headers, payload, "talk").await
 }
 
-async fn admin_post(
-    state: &AppState,
-    headers: &HeaderMap,
-    intent: super::talk_actions::Intent,
-    label: &str,
-) -> Json<ApiResponse<String>> {
-    match super::talk_actions::direct(state, headers, intent).await {
-        Ok(_) => Json(ApiResponse::success(label.to_owned())),
-        Err(e) => {
-            tracing::warn!(error=%e,"administrator post did not commit");
-            Json(ApiResponse::error(match &e {
-                sea_orm::DbErr::Custom(message) => message,
-                _ => "说说操作未完成，请重新查询",
-            }))
-        }
+async fn admin_post(state:&AppState,headers:&HeaderMap,intent:super::talk_actions::Intent,
+                    label:&str)->Json<ApiResponse<String>>{
+    match super::talk_actions::direct(state,headers,intent).await{
+        Ok(_)=>Json(ApiResponse::success(label.to_owned())),
+        Err(e)=>{tracing::warn!(error=%e,"administrator post did not commit");
+            Json(ApiResponse::error(match &e{sea_orm::DbErr::Custom(message)=>message,_=>"说说操作未完成，请重新查询"}))}
     }
 }
 
-pub async fn delete_talk(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    Path(id): Path<i32>,
-) -> Json<ApiResponse<String>> {
-    admin_post(
-        &state,
-        &headers,
-        super::talk_actions::Intent {
-            action: super::talk_actions::Action::Delete,
-            id: Some(id),
-            fields: Default::default(),
-        },
-        "Deleted",
-    )
-    .await
+pub async fn delete_talk(State(state):State<Arc<AppState>>,headers:HeaderMap,Path(id):Path<i32>)
+    ->Json<ApiResponse<String>>{
+    admin_post(&state,&headers,super::talk_actions::Intent{action:super::talk_actions::Action::Delete,
+        id:Some(id),fields:Default::default()},"Deleted").await
 }
 
-pub async fn update_talk(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    Path(id): Path<i32>,
-    Json(payload): Json<UpsertTalk>,
-) -> Json<ApiResponse<String>> {
-    admin_post(
-        &state,
-        &headers,
-        super::talk_actions::Intent {
-            action: super::talk_actions::Action::Update,
-            id: Some(id),
-            fields: super::talk_actions::Fields {
-                title: Some(payload.title),
-                content: Some(payload.content),
-            },
-        },
-        "Updated",
-    )
-    .await
+pub async fn update_talk(State(state):State<Arc<AppState>>,headers:HeaderMap,Path(id):Path<i32>,
+                         Json(payload):Json<UpsertTalk>)->Json<ApiResponse<String>>{
+    admin_post(&state,&headers,super::talk_actions::Intent{action:super::talk_actions::Action::Update,
+        id:Some(id),fields:super::talk_actions::Fields{title:Some(payload.title),content:Some(payload.content)}},"Updated").await
 }
 
 /// 后台留言管理：一条河灯留言的管理视图（精确到发布用户，供溯源/维护）。
@@ -657,18 +580,12 @@ pub(super) fn board_admin_filter(q: &BoardAdminQuery) -> Select<talk::Entity> {
     let mut finder = talk::Entity::find()
         .join(JoinType::LeftJoin, talk::Relation::User.def())
         .filter(talk::Column::Src.eq("board"));
-    if let Some(id) = q.id {
-        finder = finder.filter(talk::Column::Id.eq(id));
-    }
-    if let Some(status) = q.status {
-        finder = finder.filter(talk::Column::Approved.eq(status.approved()));
-    }
-    if let Some(ai) = q.ai_result {
-        finder = match ai.value() {
-            Some(value) => finder.filter(talk::Column::AiResult.eq(value)),
-            None => finder.filter(talk::Column::AiResult.is_null()),
-        };
-    }
+    if let Some(id) = q.id { finder = finder.filter(talk::Column::Id.eq(id)); }
+    if let Some(status) = q.status { finder = finder.filter(talk::Column::Approved.eq(status.approved())); }
+    if let Some(ai) = q.ai_result { finder = match ai.value() {
+        Some(value) => finder.filter(talk::Column::AiResult.eq(value)),
+        None => finder.filter(talk::Column::AiResult.is_null()),
+    }; }
     if let Some(cat) = q.cat.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
         finder = finder.filter(talk::Column::Cat.eq(cat));
     }
@@ -686,11 +603,7 @@ pub(super) fn board_admin_filter(q: &BoardAdminQuery) -> Select<talk::Entity> {
     // 排序与前端断言逐条对齐：created_at 为主、id 为同秒内的次序。
     // **id 那一层不能省**：created_at 精度到秒，同秒多行没有确定次序 ⇒ 翻页会重复/漏行
     // （同 `list_by_src` 的那两行 order_by）。
-    if q.order
-        .as_deref()
-        .map(|o| o.eq_ignore_ascii_case("asc"))
-        .unwrap_or(false)
-    {
+    if q.order.as_deref().map(|o| o.eq_ignore_ascii_case("asc")).unwrap_or(false) {
         finder
             .order_by_asc(talk::Column::CreatedAt)
             .order_by_asc(talk::Column::Id)
@@ -711,8 +624,7 @@ pub async fn list_board_admin(
     };
     // `page_size=0` 会让 `(page-1)*size` 与 sea-orm 的分页断言都出问题，夹到 ≥1
     let window = match page_window(q.page, q.page_size) {
-        Ok(value) => value,
-        Err(message) => return Json(ApiResponsePage::error(message)),
+        Ok(value) => value, Err(message) => return Json(ApiResponsePage::error(message)),
     };
     // 计数只在分页时做（不分页时它算出来的数没有地方用，白一次 COUNT）
     let total = match window {
@@ -762,27 +674,24 @@ pub async fn list_board_admin(
         .into_iter()
         .map(|(id, username, nickname)| (id, (username, nickname)))
         .collect();
-    let dtos = talks
-        .into_iter()
-        .map(|t| {
-            let u = umap.get(&t.user_id);
-            BoardAdminDto {
-                id: t.id,
-                content: t.content,
-                cat: t.cat,
-                v: t.v as i32,
-                author: t.author,
-                created_at: t.created_at.format("%Y-%m-%d %H:%M:%S").to_string(),
-                user_id: t.user_id,
-                username: u.map(|x| x.0.clone()).unwrap_or_default(),
-                nickname: u.map(|x| x.1.clone()).unwrap_or_default(),
-                approved: t.approved,
-                ai_result: t.ai_result,
-                reject_reason: t.reject_reason,
-                ai_reason: t.ai_reason,
-            }
-        })
-        .collect();
+    let dtos = talks.into_iter().map(|t| {
+        let u = umap.get(&t.user_id);
+        BoardAdminDto {
+            id: t.id,
+            content: t.content,
+            cat: t.cat,
+            v: t.v as i32,
+            author: t.author,
+            created_at: t.created_at.format("%Y-%m-%d %H:%M:%S").to_string(),
+            user_id: t.user_id,
+            username: u.map(|x| x.0.clone()).unwrap_or_default(),
+            nickname: u.map(|x| x.1.clone()).unwrap_or_default(),
+            approved: t.approved,
+            ai_result: t.ai_result,
+            reject_reason: t.reject_reason,
+            ai_reason: t.ai_reason,
+        }
+    }).collect();
     Json(ApiResponsePage::success(dtos, total))
 }
 
@@ -822,11 +731,7 @@ pub async fn audit_board(
         Err(e) => return super::db_error("读取河灯", &e),
     };
     let Some(t) = found else {
-        return Json(ApiResponse {
-            code: 404,
-            message: "Talk not found".to_string(),
-            data: String::default(),
-        });
+        return Json(ApiResponse { code: 404, message: "Talk not found".to_string(), data: String::default() });
     };
     // 审核只作用于河灯留言（说说 src=talk 不走审核流程，拒绝误审）
     if t.src != "board" {
@@ -843,10 +748,7 @@ pub async fn audit_board(
     let mut active_model: talk::ActiveModel = t.into();
     active_model.approved = Set(if reject { 2 } else { 1 });
     let final_reason = if reject {
-        payload
-            .reason
-            .as_deref()
-            .and_then(clip_reject_reason)
+        payload.reason.as_deref().and_then(clip_reject_reason)
             .or(saved_reason)
             .or(saved_ai_reason)
     } else {
@@ -860,15 +762,7 @@ pub async fn audit_board(
     }
     let new_approved = if reject { 2 } else { 1 };
     if was_approved != new_approved {
-        notify_review_result(
-            &state,
-            owner,
-            id,
-            &brief_src,
-            new_approved,
-            final_reason.as_deref(),
-        )
-        .await;
+        notify_review_result(&state, owner, id, &brief_src, new_approved, final_reason.as_deref()).await;
     }
     Json(ApiResponse::success("Audited".to_string()))
 }
@@ -901,10 +795,7 @@ mod tests {
         assert_eq!(talk_brief("  河灯很好看  "), "河灯很好看");
         // 换行/回车是留言里最常见的"排版"，正文里必须拍平成空格，否则面板只显示第一行；
         // `\r\n` 与空行**只能留一个空格**（连续空白收成一个，不然正文里出现双空格）
-        assert_eq!(
-            talk_brief("第一行\n第二行\r\n第三行"),
-            "第一行 第二行 第三行"
-        );
+        assert_eq!(talk_brief("第一行\n第二行\r\n第三行"), "第一行 第二行 第三行");
         assert_eq!(talk_brief("上一段\n\n\n下一段"), "上一段 下一段");
         assert_eq!(talk_brief("制表\t分隔"), "制表 分隔");
         let long = "啊".repeat(50);
@@ -962,18 +853,12 @@ mod optional_review_tests {
     #[tokio::test]
     async fn no_ai_service_keeps_content_in_manual_review() {
         for manual_on in [false, true] {
-            assert_eq!(
-                decide_review_at("test", 1, "content", true, manual_on, None).await,
-                (0, None, None, None)
-            );
+            assert_eq!(decide_review_at("test", 1, "content", true, manual_on, None).await,
+                (0, None, None, None));
         }
-        assert_eq!(
-            decide_review_at("test", 1, "content", false, true, None).await,
-            (0, None, None, None)
-        );
-        assert_eq!(
-            decide_review_at("test", 1, "content", false, false, None).await,
-            (1, None, None, None)
-        );
+        assert_eq!(decide_review_at("test", 1, "content", false, true, None).await,
+            (0, None, None, None));
+        assert_eq!(decide_review_at("test", 1, "content", false, false, None).await,
+            (1, None, None, None));
     }
 }

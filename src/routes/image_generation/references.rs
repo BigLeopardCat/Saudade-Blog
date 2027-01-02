@@ -36,7 +36,7 @@ pub async fn conversation_snapshot(
     role: &str,
     id: &str,
 ) -> Result<(Reference, String, Vec<u8>), DbErr> {
-    use base64::{Engine, engine::general_purpose::STANDARD};
+    use base64::{engine::general_purpose::STANDARD, Engine};
     let row = state
         .db
         .query_one(stmt(

@@ -1,10 +1,10 @@
 //! Process liveness and bounded database readiness, without optional service dependencies.
 use super::AppState;
 use axum::{
-    Json,
     extract::State,
-    http::{StatusCode, header},
+    http::{header, StatusCode},
     response::{IntoResponse, Response},
+    Json,
 };
 use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
 use serde::Serialize;

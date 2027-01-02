@@ -49,17 +49,15 @@ async fn postgres_category_changes_are_atomic_and_preserve_articles() {
     );
     let prepared = targets::prepare(&txn, &create, false).await.unwrap();
     assert!(prepared.before.is_none() && prepared.after.as_ref().unwrap().id.is_none());
-    assert!(
-        category::Entity::find()
-            .filter(sea_orm::ColumnTrait::eq(
-                &category::Column::Name,
-                prefix.clone()
-            ))
-            .one(&txn)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(category::Entity::find()
+        .filter(sea_orm::ColumnTrait::eq(
+            &category::Column::Name,
+            prefix.clone()
+        ))
+        .one(&txn)
+        .await
+        .unwrap()
+        .is_none());
     let created = apply(
         &txn,
         &Change {
@@ -70,16 +68,14 @@ async fn postgres_category_changes_are_atomic_and_preserve_articles() {
     .await
     .unwrap();
     let cid = created.state.after.as_ref().unwrap().id.unwrap();
-    assert!(
-        targets::prepare(
-            &txn,
-            &intent(json!({"action":"delete",
+    assert!(targets::prepare(
+        &txn,
+        &intent(json!({"action":"delete",
         "target":{"id":cid,"name":"different"}})),
-            false
-        )
-        .await
-        .is_err()
-    );
+        false
+    )
+    .await
+    .is_err());
     assert_eq!(
         created.state.after.as_ref().unwrap().path_name.as_deref(),
         Some(prefix.as_str())
@@ -87,28 +83,24 @@ async fn postgres_category_changes_are_atomic_and_preserve_articles() {
     assert!(created.changed);
     // Uniqueness also applies to legacy SQL writers, not just the new endpoint.
     let duplicate = txn.begin().await.unwrap();
-    assert!(
-        duplicate
-            .execute(Statement::from_sql_and_values(
-                DatabaseBackend::Postgres,
-                "INSERT INTO category(name) VALUES($1)",
-                vec![prefix.clone().into()]
-            ))
-            .await
-            .is_err()
-    );
+    assert!(duplicate
+        .execute(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "INSERT INTO category(name) VALUES($1)",
+            vec![prefix.clone().into()]
+        ))
+        .await
+        .is_err());
     duplicate.rollback().await.unwrap();
     let duplicate = txn.begin().await.unwrap();
-    assert!(
-        duplicate
-            .execute(Statement::from_sql_and_values(
-                DatabaseBackend::Postgres,
-                "INSERT INTO category(name,path_name) VALUES($1,$2)",
-                vec![format!("{prefix}_other").into(), prefix.clone().into()]
-            ))
-            .await
-            .is_err()
-    );
+    assert!(duplicate
+        .execute(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "INSERT INTO category(name,path_name) VALUES($1,$2)",
+            vec![format!("{prefix}_other").into(), prefix.clone().into()]
+        ))
+        .await
+        .is_err());
     duplicate.rollback().await.unwrap();
     let row=txn.query_one(Statement::from_sql_and_values(DatabaseBackend::Postgres,
         "INSERT INTO note(title,content,category_id,status,is_public,created_at,updated_at) VALUES($1,'keep content',$2,'private',false,localtimestamp,localtimestamp) RETURNING id",
@@ -167,24 +159,20 @@ async fn postgres_category_changes_are_atomic_and_preserve_articles() {
     txn.execute(Statement::from_sql_and_values(DatabaseBackend::Postgres,
         "INSERT INTO note(title,content,category_id,status,is_public,created_at,updated_at) VALUES($1,'other',$2,'private',false,localtimestamp,localtimestamp)",
         vec![format!("{prefix}_another").into(),cid.into()])).await.unwrap();
-    assert!(
-        apply(
-            &txn,
-            &Change {
-                version: frozen.version,
-                intent: delete.clone()
-            }
-        )
+    assert!(apply(
+        &txn,
+        &Change {
+            version: frozen.version,
+            intent: delete.clone()
+        }
+    )
+    .await
+    .is_err());
+    assert!(category::Entity::find_by_id(cid)
+        .one(&txn)
         .await
-        .is_err()
-    );
-    assert!(
-        category::Entity::find_by_id(cid)
-            .one(&txn)
-            .await
-            .unwrap()
-            .is_some()
-    );
+        .unwrap()
+        .is_some());
     let frozen = targets::prepare(&txn, &delete, false).await.unwrap();
     let deleted = apply(
         &txn,
@@ -217,25 +205,21 @@ async fn postgres_category_changes_are_atomic_and_preserve_articles() {
         Some(nid)
     );
     txn.rollback().await.unwrap();
-    assert!(
-        category::Entity::find_by_id(cid)
-            .one(&db)
-            .await
-            .unwrap()
-            .is_none()
-    );
-    assert!(
-        crate::entity::note::Entity::find_by_id(nid)
-            .one(&db)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(category::Entity::find_by_id(cid)
+        .one(&db)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(crate::entity::note::Entity::find_by_id(nid)
+        .one(&db)
+        .await
+        .unwrap()
+        .is_none());
 }
 
 #[tokio::test]
 async fn postgres_scheduled_change_replays_atomically_and_rejects_stale_or_revoked_owner() {
-    use crate::routes::automation_changes::{Request, apply as scheduled};
+    use crate::routes::automation_changes::{apply as scheduled, Request};
     let Ok(url) = std::env::var("TEST_PG_URL") else {
         return;
     };
@@ -254,10 +238,10 @@ async fn postgres_scheduled_change_replays_atomically_and_rejects_stale_or_revok
     };
     let first = scheduled(&txn, owner, &request)
         .await
-        .unwrap_or_else(|e| panic!("{}", e.1.0.message));
+        .unwrap_or_else(|e| panic!("{}", e.1 .0.message));
     let replay = scheduled(&txn, owner, &request)
         .await
-        .unwrap_or_else(|e| panic!("{}", e.1.0.message));
+        .unwrap_or_else(|e| panic!("{}", e.1 .0.message));
     assert_eq!(first["replayed"], false);
     assert_eq!(replay["replayed"], true);
     assert_eq!(first["outcome"], replay["outcome"]);
@@ -310,16 +294,14 @@ async fn postgres_scheduled_change_replays_atomically_and_rejects_stale_or_revok
     assert_eq!(
         scheduled(&txn, owner, &request)
             .await
-            .unwrap_or_else(|e| panic!("{}", e.1.0.message))["replayed"],
+            .unwrap_or_else(|e| panic!("{}", e.1 .0.message))["replayed"],
         true
     );
-    assert!(
-        category::Entity::find_by_id(id)
-            .one(&txn)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(category::Entity::find_by_id(id)
+        .one(&txn)
+        .await
+        .unwrap()
+        .is_none());
     let mut changed = Request {
         run_id: name.clone(),
         write: request.write.clone(),

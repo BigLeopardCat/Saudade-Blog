@@ -1,7 +1,7 @@
 //! Single-recipient notices; checked callers own error handling and transactions.
 
-use crate::entity::user_notification;
 use sea_orm::{ConnectionTrait, DatabaseConnection, EntityTrait, Set};
+use crate::entity::user_notification;
 
 /// 通知类别常量（与 entity 注释、前端渲染分支对齐；改了要三处同步）
 pub const KIND_NOTICE: &str = "notice";

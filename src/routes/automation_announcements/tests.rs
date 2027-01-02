@@ -4,43 +4,35 @@ use sea_orm::{ColumnTrait, Database, EntityTrait, PaginatorTrait, QueryFilter};
 
 #[test]
 fn publications_cannot_select_an_owner_or_escape_content_contract() {
-    assert!(
-        serde_json::from_value::<Publication>(
-            serde_json::json!({"runId":"r","title":"标题","content":"正文","ownerId":8})
-        )
-        .is_err()
-    );
+    assert!(serde_json::from_value::<Publication>(
+        serde_json::json!({"runId":"r","title":"标题","content":"正文","ownerId":8})
+    )
+    .is_err());
     for (run, title, content) in [
         ("../r", "title", "body"),
         ("run", " ", "body"),
         ("run", "title", ""),
         ("run", "x\n", "body"),
     ] {
-        assert!(
-            validate(&Publication {
-                run_id: run.into(),
-                title: title.into(),
-                content: content.into()
-            })
-            .is_err()
-        );
+        assert!(validate(&Publication {
+            run_id: run.into(),
+            title: title.into(),
+            content: content.into()
+        })
+        .is_err());
     }
-    assert!(
-        validate(&Publication {
-            run_id: "run".into(),
-            title: "t".repeat(81),
-            content: "body".into()
-        })
-        .is_err()
-    );
-    assert!(
-        validate(&Publication {
-            run_id: "run".into(),
-            title: "title".into(),
-            content: "b".repeat(2001)
-        })
-        .is_err()
-    );
+    assert!(validate(&Publication {
+        run_id: "run".into(),
+        title: "t".repeat(81),
+        content: "body".into()
+    })
+    .is_err());
+    assert!(validate(&Publication {
+        run_id: "run".into(),
+        title: "title".into(),
+        content: "b".repeat(2001)
+    })
+    .is_err());
 }
 
 #[tokio::test]
@@ -62,10 +54,10 @@ async fn postgres_publication_is_atomic_owner_bound_and_not_recreated_after_dele
     };
     let first = apply(&txn, owner, &publication)
         .await
-        .unwrap_or_else(|e| panic!("{}", e.1.0.message));
+        .unwrap_or_else(|e| panic!("{}", e.1 .0.message));
     let replay = apply(&txn, owner, &publication)
         .await
-        .unwrap_or_else(|e| panic!("{}", e.1.0.message));
+        .unwrap_or_else(|e| panic!("{}", e.1 .0.message));
     assert!(!first.replayed && replay.replayed);
     assert_eq!(first.announcement_id, replay.announcement_id);
     assert_eq!(first.payload_hash, replay.payload_hash);
@@ -126,7 +118,7 @@ async fn postgres_publication_is_atomic_owner_bound_and_not_recreated_after_dele
         .unwrap();
     let removed = apply(&txn, owner, &publication)
         .await
-        .unwrap_or_else(|e| panic!("{}", e.1.0.message));
+        .unwrap_or_else(|e| panic!("{}", e.1 .0.message));
     assert!(removed.replayed && removed.announcement_id.is_none());
     assert_eq!(
         announcement::Entity::find()

@@ -16,19 +16,15 @@ fn filters_are_bound_and_summary_projection_does_not_select_bodies() {
     let selected = statement.sql.split(" FROM ").next().unwrap();
     assert!(!selected.contains("\"content\""), "{statement}");
     assert!(statement.sql.contains("note_tag") && statement.sql.contains("ILIKE"));
-    assert!(
-        statement
-            .sql
-            .contains("\"created_at\" DESC, \"note\".\"id\" DESC")
-    );
+    assert!(statement
+        .sql
+        .contains("\"created_at\" DESC, \"note\".\"id\" DESC"));
     assert!(!statement.sql.contains("literal_%"));
-    assert!(
-        statement
-            .values
-            .unwrap()
-            .0
-            .contains(&"%literal\\_\\%%".to_owned().into())
-    );
+    assert!(statement
+        .values
+        .unwrap()
+        .0
+        .contains(&"%literal\\_\\%%".to_owned().into()));
     let roots = selection(&ListQuery::default())
         .unwrap()
         .build(DatabaseBackend::Postgres);
@@ -119,11 +115,9 @@ async fn postgres_pages_filter_the_full_selection_and_retain_draft_semantics() {
     let first = read(&tx, &params, 50).await.unwrap();
     assert_eq!(first.total, 1003);
     assert_eq!(first.items.len(), 50);
-    assert!(
-        !serde_json::to_string(&first)
-            .unwrap()
-            .contains("BODY_NOT_IN_LIST")
-    );
+    assert!(!serde_json::to_string(&first)
+        .unwrap()
+        .contains("BODY_NOT_IN_LIST"));
     params.page = Some(21);
     let last = read(&tx, &params, 50).await.unwrap();
     assert_eq!(last.items.len(), 3);

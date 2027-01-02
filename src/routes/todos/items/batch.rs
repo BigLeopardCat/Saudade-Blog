@@ -1,11 +1,11 @@
 //! One actor-owned deletion transaction for an explicitly selected set of todos.
-use super::{DeletedTodo, deletion, dto, verify_actor};
+use super::{deletion, dto, verify_actor, DeletedTodo};
 use crate::{
     entity::dashboard_todo,
-    routes::{AppState, todos::begin_list_write},
+    routes::{todos::begin_list_write, AppState},
     utils::ApiResponse,
 };
-use axum::{Json, extract::State, http::HeaderMap};
+use axum::{extract::State, http::HeaderMap, Json};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde::Deserialize;
 use std::{collections::HashSet, sync::Arc};

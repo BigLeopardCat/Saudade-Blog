@@ -70,14 +70,13 @@ pub fn validate_all_enabled() -> Result<(), String> {
         "DEVICE_SIGNING_SECRET",
     ] {
         if let Ok(val) = std::env::var(var)
-            && !val.trim().is_empty()
-        {
-            validate(Some(val.as_str())).map_err(|err| {
+            && !val.trim().is_empty() {
+                validate(Some(val.as_str())).map_err(|err| {
                     format!(
                         "{var} validation failed ({err}): must be a private random key of at least 32 bytes"
                     )
                 })?;
-        }
+            }
     }
     Ok(())
 }

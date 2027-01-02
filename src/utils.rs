@@ -1,7 +1,7 @@
 use serde::Serialize;
-use sha2::{Digest, Sha256};
-use std::env;
+use sha2::{Sha256, Digest};
 use std::path::PathBuf;
+use std::env;
 
 #[derive(Serialize)]
 pub struct ApiResponse<T> {
@@ -19,11 +19,8 @@ impl<T> ApiResponse<T> {
         }
     }
 
-    pub fn error(msg: &str) -> Self
-    where
-        T: Default,
-    {
-        Self {
+    pub fn error(msg: &str) -> Self where T: Default {
+         Self {
             code: 500,
             message: msg.to_string(),
             data: T::default(),
@@ -43,20 +40,14 @@ pub struct ApiResponsePage<T> {
 impl<T> ApiResponsePage<T> {
     /// `total` 给 `None` = 这一次没分页（响应里不会出现这个键）。
     pub fn success(data: T, total: Option<i64>) -> Self {
-        Self {
-            base: ApiResponse::success(data),
-            total,
-        }
+        Self { base: ApiResponse::success(data), total }
     }
 
     pub fn error(msg: &str) -> Self
     where
         T: Default,
     {
-        Self {
-            base: ApiResponse::error(msg),
-            total: None,
-        }
+        Self { base: ApiResponse::error(msg), total: None }
     }
 }
 
@@ -69,7 +60,7 @@ pub fn encrypt_password(input: &str) -> String {
 
 /// Argon2id 密码哈希，PHC 字符串携带参数和独立随机盐。
 pub fn hash_password(input: &str) -> String {
-    use argon2::password_hash::{PasswordHasher, SaltString, rand_core::OsRng};
+    use argon2::password_hash::{rand_core::OsRng, PasswordHasher, SaltString};
     let salt = SaltString::generate(&mut OsRng);
     argon2::Argon2::default()
         .hash_password(input.as_bytes(), &salt)
@@ -83,16 +74,12 @@ async fn password_work<T: Send + 'static>(
 ) -> Result<T, &'static str> {
     static SLOTS: std::sync::LazyLock<std::sync::Arc<tokio::sync::Semaphore>> =
         std::sync::LazyLock::new(|| std::sync::Arc::new(tokio::sync::Semaphore::new(4)));
-    let permit = SLOTS
-        .clone()
-        .try_acquire_owned()
+    let permit = SLOTS.clone().try_acquire_owned()
         .map_err(|_| "密码服务繁忙，请稍后再试")?;
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         work()
-    })
-    .await
-    .map_err(|_| "密码服务暂时不可用，请稍后再试")
+    }).await.map_err(|_| "密码服务暂时不可用，请稍后再试")
 }
 
 pub async fn hash_password_async(input: String) -> Result<String, &'static str> {
@@ -108,21 +95,13 @@ pub fn verify_password(input: &str, stored: &str) -> bool {
     use argon2::password_hash::{PasswordHash, PasswordVerifier};
     if stored.starts_with("$argon2") {
         return PasswordHash::new(stored)
-            .map(|h| {
-                argon2::Argon2::default()
-                    .verify_password(input.as_bytes(), &h)
-                    .is_ok()
-            })
+            .map(|h| argon2::Argon2::default().verify_password(input.as_bytes(), &h).is_ok())
             .unwrap_or(false);
     }
     // SHA-256 哈希使用常数时间比较。
     let got = encrypt_password(input);
     got.len() == stored.len()
-        && got
-            .bytes()
-            .zip(stored.bytes())
-            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
-            == 0
+        && got.bytes().zip(stored.bytes()).fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0
 }
 
 /// 这个存储的哈希是否需要在登录成功后升级成 Argon2id。
@@ -175,11 +154,11 @@ pub fn upload_dir() -> PathBuf {
     }
 }
 
+
 /// 允许的图片后缀。**`svg` 故意不在里面**：SVG 能携带脚本，而
 /// `/api/protect/download/` 是**同源公开直出** —— 一张"图"就成了一条同源 XSS 的入口
 /// （同族判断见 [`sniff_image_ext`] 的头注）。要放 SVG 得先把它挪到另一个域上出图。
-pub const ALLOWED_IMAGE_EXTS: [&str; 8] =
-    ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico"];
+pub const ALLOWED_IMAGE_EXTS: [&str; 8] = ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico"];
 
 /// 给人看的名单（拒绝文案里要用，别在别处手拼一份）。
 pub const ALLOWED_IMAGE_EXTS_TEXT: &str = "png / jpg / jpeg / gif / webp / avif / bmp / ico";
@@ -197,9 +176,7 @@ pub fn image_ext_ok(name: &str) -> bool {
 /// 裸后缀（**不带点**）在不在白名单里。给"后缀已经单独拿到了"的调用方用 ——
 /// 头像那条路就是：`ext` 是 `sniff_image_ext` 认出来的，没有文件名可拆。
 pub fn image_ext_allowed(ext: &str) -> bool {
-    ALLOWED_IMAGE_EXTS
-        .iter()
-        .any(|a| a.eq_ignore_ascii_case(ext))
+    ALLOWED_IMAGE_EXTS.iter().any(|a| a.eq_ignore_ascii_case(ext))
 }
 
 /// 这条**请求路径**能不能当图片出图（`/api/protect/download/` 那条中间件的判据）。
@@ -228,9 +205,7 @@ pub fn sniff_image_ext(data: &[u8]) -> Option<&'static str> {
         return Some("ico");
     }
     // ISO-BMFF：`....ftyp<品牌>`（avif / avis 同族）
-    if data.len() >= 12
-        && &data[4..8] == b"ftyp"
-        && (&data[8..12] == b"avif" || &data[8..12] == b"avis")
+    if data.len() >= 12 && &data[4..8] == b"ftyp" && (&data[8..12] == b"avif" || &data[8..12] == b"avis")
     {
         return Some("avif");
     }
@@ -248,11 +223,7 @@ pub fn site_url() -> String {
 /// 真值接受 1/true/yes/on，与 Agent 配置保持一致；nginx 路由由 iot/toggle.sh 管理。
 pub fn iot_enabled() -> bool {
     matches!(
-        env::var("IOT_ENABLED")
-            .unwrap_or_default()
-            .trim()
-            .to_ascii_lowercase()
-            .as_str(),
+        env::var("IOT_ENABLED").unwrap_or_default().trim().to_ascii_lowercase().as_str(),
         "1" | "true" | "yes" | "on"
     )
 }
@@ -266,22 +237,13 @@ mod tests {
     #[test]
     fn image_ext_ok_boundaries() {
         assert!(image_ext_ok("a.png"));
-        assert!(
-            image_ext_ok("a.PNG"),
-            "大小写不敏感（Windows 拖进来的文件名常是大写）"
-        );
+        assert!(image_ext_ok("a.PNG"), "大小写不敏感（Windows 拖进来的文件名常是大写）");
         assert!(image_ext_ok("a.jpeg"));
-        assert!(
-            image_ext_ok("20260912013218_EMQX.png"),
-            "带时间戳前缀的落盘名"
-        );
+        assert!(image_ext_ok("20260912013218_EMQX.png"), "带时间戳前缀的落盘名");
 
         assert!(!image_ext_ok("a.png.html"), "后缀只认最后一段");
         assert!(!image_ext_ok("a.html"));
-        assert!(
-            !image_ext_ok("a.svg"),
-            "SVG 故意不在白名单里（同源直出会带脚本）"
-        );
+        assert!(!image_ext_ok("a.svg"), "SVG 故意不在白名单里（同源直出会带脚本）");
         assert!(!image_ext_ok("README"), "无后缀");
         // `.png`（只有后缀、没有名字）**算合格**：`rsplit_once` 切出空名 + png，而这族
         // 名字进不了库 —— 落盘名一律是 `{时间戳}_{原名}`，前面永远有别的东西。
@@ -306,15 +268,9 @@ mod tests {
 
         // 上限：128 字符合格、129 超限。两侧都用 ASCII，避免把字节数混进来。
         assert_eq!(password_reject(&"a".repeat(128)), None);
-        assert_eq!(
-            password_reject(&"a".repeat(129)),
-            Some("密码过长（最多 128 位）")
-        );
+        assert_eq!(password_reject(&"a".repeat(129)), Some("密码过长（最多 128 位）"));
         // 上限也按字符算：129 个汉字是 387 字节，仍该拦
-        assert_eq!(
-            password_reject(&"密".repeat(129)),
-            Some("密码过长（最多 128 位）")
-        );
+        assert_eq!(password_reject(&"密".repeat(129)), Some("密码过长（最多 128 位）"));
 
         // 空串走的是"太短"，不是"过长"
         assert_eq!(password_reject(""), Some("密码至少 8 位"));
@@ -327,36 +283,20 @@ mod tests {
         assert_eq!(username_reject("sora"), None);
         // 长度按**字符**算：32 个汉字合格、33 个超限（若按字节算，11 个汉字就超了）
         assert_eq!(username_reject(&"名".repeat(32)), None);
-        assert_eq!(
-            username_reject(&"名".repeat(33)),
-            Some("用户名过长（最多 32 个字符）")
-        );
-        assert_eq!(
-            username_reject(&"a".repeat(33)),
-            Some("用户名过长（最多 32 个字符）")
-        );
+        assert_eq!(username_reject(&"名".repeat(33)), Some("用户名过长（最多 32 个字符）"));
+        assert_eq!(username_reject(&"a".repeat(33)), Some("用户名过长（最多 32 个字符）"));
     }
 
     #[test]
     fn is_image_path_uses_last_segment() {
-        assert!(is_image_path(
-            "/api/protect/download/20260912013218_EMQX.png"
-        ));
-        assert!(is_image_path(
-            "/api/protect/download/avatars/1_20261006120000.PNG"
-        ));
+        assert!(is_image_path("/api/protect/download/20260912013218_EMQX.png"));
+        assert!(is_image_path("/api/protect/download/avatars/1_20261006120000.PNG"));
         assert!(is_image_path("a.png"), "裸相对路径也要认");
 
         assert!(!is_image_path("/api/protect/download/"));
-        assert!(
-            !is_image_path("/api/protect/download/avatars"),
-            "目录本身不是图片"
-        );
+        assert!(!is_image_path("/api/protect/download/avatars"), "目录本身不是图片");
         assert!(!is_image_path("/api/protect/download/evil.html"));
-        assert!(
-            !is_image_path("/api/protect/download/a.png/index.html"),
-            "看最后一段"
-        );
+        assert!(!is_image_path("/api/protect/download/a.png/index.html"), "看最后一段");
     }
 
     /// 认字节头而不是名字。**认不出就拒绝**（SVG/HTML 都落在这侧）。
@@ -368,24 +308,12 @@ mod tests {
             Some("png")
         );
         assert_eq!(sniff_image_ext(b"GIF89a...."), Some("gif"));
-        assert_eq!(
-            sniff_image_ext(b"RIFF\x00\x00\x00\x00WEBPVP8 "),
-            Some("webp")
-        );
+        assert_eq!(sniff_image_ext(b"RIFF\x00\x00\x00\x00WEBPVP8 "), Some("webp"));
         assert_eq!(sniff_image_ext(b"BM\x00\x00"), Some("bmp"));
-        assert_eq!(
-            sniff_image_ext(&[0x00, 0x00, 0x01, 0x00, 0x01]),
-            Some("ico")
-        );
-        assert_eq!(
-            sniff_image_ext(b"\x00\x00\x00\x20ftypavif...."),
-            Some("avif")
-        );
+        assert_eq!(sniff_image_ext(&[0x00, 0x00, 0x01, 0x00, 0x01]), Some("ico"));
+        assert_eq!(sniff_image_ext(b"\x00\x00\x00\x20ftypavif...."), Some("avif"));
 
-        assert_eq!(
-            sniff_image_ext(b"<svg xmlns=\"http://www.w3.org/2000/svg\">"),
-            None
-        );
+        assert_eq!(sniff_image_ext(b"<svg xmlns=\"http://www.w3.org/2000/svg\">"), None);
         assert_eq!(sniff_image_ext(b"<html><script>alert(1)</script>"), None);
         assert_eq!(sniff_image_ext(b""), None, "空文件不认");
         assert_eq!(sniff_image_ext(b"PK\x03\x04"), None, "zip 不认");

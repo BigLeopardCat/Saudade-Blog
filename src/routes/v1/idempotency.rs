@@ -5,7 +5,7 @@
 //! request SHA-256 hash, and replay the exact original response on retry.
 
 use axum::{
-    http::{HeaderMap, StatusCode, header},
+    http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
 use sea_orm::{

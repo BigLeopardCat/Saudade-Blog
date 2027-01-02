@@ -10,20 +10,16 @@ fn completion_references_cannot_carry_execution_claims_or_path_components() {
     assert!(event.valid());
     assert_eq!(event.turn_id().len(), 69);
     for bad in ["../run", "run/other", "%61", ""] {
-        assert!(
-            !TaskEvent {
-                run_id: bad.into(),
-                ..event.clone()
-            }
-            .valid()
-        );
+        assert!(!TaskEvent {
+            run_id: bad.into(),
+            ..event.clone()
+        }
+        .valid());
     }
-    assert!(
-        serde_json::from_value::<TaskEvent>(serde_json::json!({
-            "run_id":"run", "version":"a".repeat(64), "status":"completed"
-        }))
-        .is_err()
-    );
+    assert!(serde_json::from_value::<TaskEvent>(serde_json::json!({
+        "run_id":"run", "version":"a".repeat(64), "status":"completed"
+    }))
+    .is_err());
 }
 
 #[tokio::test]
@@ -66,12 +62,10 @@ async fn postgres_unread_is_owner_and_version_bound_and_requires_a_reported_mess
             .unwrap()
             .report_pending
     );
-    assert!(
-        task_result(&txn, uid + 1, cid, "run")
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(task_result(&txn, uid + 1, cid, "run")
+        .await
+        .unwrap()
+        .is_none());
     let mut request = ReadRequest {
         conversation_id: cid,
         events: vec![ReadEvent {

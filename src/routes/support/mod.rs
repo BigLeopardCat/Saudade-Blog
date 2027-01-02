@@ -2,12 +2,12 @@
 pub(crate) mod store;
 use crate::{auth_jwt::auth_uid, routes::AppState, utils::ApiResponse};
 use axum::{
-    Extension, Json, Router,
     extract::{DefaultBodyLimit, Path, Query, State},
-    http::{HeaderMap, HeaderValue, StatusCode, header},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
     middleware,
     response::{IntoResponse, Response},
     routing::{get, post},
+    Extension, Json, Router,
 };
 use sea_orm::DbErr;
 use serde::{Deserialize, Serialize};
@@ -25,7 +25,11 @@ impl Desk {
         matches!(self, Self::Staff)
     }
     fn sender(self) -> &'static str {
-        if self.staff() { "staff" } else { "customer" }
+        if self.staff() {
+            "staff"
+        } else {
+            "customer"
+        }
     }
 }
 
@@ -61,16 +65,16 @@ pub(crate) fn limit_open(uid: i32) -> Result<()> {
     use crate::rate_limiter::LoginRateLimiter;
     use std::sync::LazyLock;
     static OPENS: LazyLock<LoginRateLimiter> = LazyLock::new(|| LoginRateLimiter::new(5, 60, 60));
-    OPENS.hit("support-open", &uid.to_string()).map_err(|_| {
-        Failure(
-            StatusCode::TOO_MANY_REQUESTS,
-            "提交工单过于频繁，请稍后再试",
-        )
-    })
+    OPENS
+        .hit("support-open", &uid.to_string())
+        .map_err(|_| Failure(StatusCode::TOO_MANY_REQUESTS, "提交工单过于频繁，请稍后再试"))
 }
 
 /// Verify the caller is not muted and return whether they have staff console privileges.
-pub(crate) async fn ensure_not_muted(db: &sea_orm::DatabaseConnection, uid: i32) -> Result<bool> {
+pub(crate) async fn ensure_not_muted(
+    db: &sea_orm::DatabaseConnection,
+    uid: i32,
+) -> Result<bool> {
     use sea_orm::EntityTrait;
     let Some(u) = crate::entity::user::Entity::find_by_id(uid).one(db).await? else {
         return Err(Failure(StatusCode::UNAUTHORIZED, "账号不存在，请重新登录"));
@@ -139,10 +143,9 @@ pub(crate) fn normalize_rating(
     comment: Option<String>,
 ) -> Result<(Option<i16>, Option<String>)> {
     if let Some(r) = rating
-        && !(1..=5).contains(&r)
-    {
-        return Err(bad("评分须为 1 至 5 星"));
-    }
+        && !(1..=5).contains(&r) {
+            return Err(bad("评分须为 1 至 5 星"));
+        }
     let clean_comment = match comment {
         Some(raw) => {
             let trimmed = raw.trim();
@@ -240,40 +243,21 @@ pub(crate) const TOPICS: &[Topic] = &[
         question: "怎样找到以前读过的文章？",
         answer: "进入归档（时光轴）按时间浏览，记得标题或关键词时可使用顶部搜索，或直接在对话框里让泠月喵帮你检索文章。",
         href: "/times",
-        keywords: &[
-            "文章", "以前", "归档", "搜索", "找回", "archive", "article", "search",
-        ],
+        keywords: &["文章", "以前", "归档", "搜索", "找回", "archive", "article", "search"],
     },
     Topic {
         id: "guestbook",
         question: "留言和私下联系客服有什么区别？",
         answer: "留言板用于公开交流。涉及账号、额度或需要站方私密跟进的问题，可以直接在对话框向泠月喵反馈提交私有工单，或在客服中心跟进。",
         href: "/guestbook",
-        keywords: &[
-            "留言",
-            "私下",
-            "公开",
-            "私密",
-            "guestbook",
-            "private",
-            "public",
-        ],
+        keywords: &["留言", "私下", "公开", "私密", "guestbook", "private", "public"],
     },
     Topic {
         id: "follow-ticket",
         question: "提交的问题在哪里看回复与评价？",
         answer: "你可以在泠月喵对话框里直接查询我的工单、补充说明、确认解决并打五星评分，也可以在客服中心「我的咨询与工单」中查看完整记录。",
         href: "/support",
-        keywords: &[
-            "工单",
-            "进度",
-            "看回复",
-            "查询",
-            "评分",
-            "ticket",
-            "status",
-            "replies",
-        ],
+        keywords: &["工单", "进度", "看回复", "查询", "评分", "ticket", "status", "replies"],
     },
     Topic {
         id: "quota-reset",
@@ -287,15 +271,7 @@ pub(crate) const TOPICS: &[Topic] = &[
         question: "泠月喵助手都能帮我做什么？",
         answer: "泠月喵可以帮你检索和精读站内文章、跳转到任意页面、切换明暗主题与特效、解读当前浏览的页面内容，登录后还可管理收藏、通知、额度和客服工单。",
         href: "/",
-        keywords: &[
-            "助手",
-            "泠月喵",
-            "功能",
-            "用法",
-            "agent",
-            "assistant",
-            "help",
-        ],
+        keywords: &["助手", "泠月喵", "功能", "用法", "agent", "assistant", "help"],
     },
     Topic {
         id: "account-login",
@@ -339,10 +315,7 @@ fn builtin_topics() -> Vec<TopicItem> {
         .collect()
 }
 
-fn parse_extension_topics(
-    raw: &str,
-    seen_ids: &mut std::collections::HashSet<String>,
-) -> Vec<TopicItem> {
+fn parse_extension_topics(raw: &str, seen_ids: &mut std::collections::HashSet<String>) -> Vec<TopicItem> {
     let parsed: Vec<TopicItem> = match serde_json::from_str(raw) {
         Ok(items) => items,
         Err(err) => {
@@ -445,11 +418,9 @@ pub(crate) async fn load_topics() -> Vec<TopicItem> {
 
     if let Ok(guard) = CACHE.read()
         && let Some(cached) = guard.as_ref()
-        && cached.path == file_path
-        && cached.mtime == mtime
-    {
-        return cached.items.clone();
-    }
+            && cached.path == file_path && cached.mtime == mtime {
+                return cached.items.clone();
+            }
 
     let merged = load_topics_from_path(Some(&file_path)).await;
     if let Ok(mut guard) = CACHE.write() {
@@ -482,7 +453,10 @@ pub(crate) fn case_supports_approval(
             .is_some_and(|cat| approvable_cats.contains(cat))
 }
 
-pub(crate) fn annotate_case(case: &mut Case, approvable_cats: &std::collections::HashSet<String>) {
+pub(crate) fn annotate_case(
+    case: &mut Case,
+    approvable_cats: &std::collections::HashSet<String>,
+) {
     case.supports_approval = case_supports_approval(case, approvable_cats);
 }
 
@@ -656,33 +630,21 @@ async fn change(
                 let suffix = if note_text.is_empty() {
                     String::new()
                 } else {
-                    format!(
-                        "，备注：{}",
-                        crate::routes::v1::public::truncate_chars(&note_text, 200)
-                    )
+                    format!("，备注：{}", crate::routes::v1::public::truncate_chars(&note_text, 200))
                 };
                 (
                     "客服工单已审核通过",
-                    format!(
-                        "你的工单 #{}「{}」已审核通过{}。",
-                        updated.id, updated.subject, suffix
-                    ),
+                    format!("你的工单 #{}「{}」已审核通过{}。", updated.id, updated.subject, suffix),
                 )
             } else {
                 let suffix = if note_text.is_empty() {
                     String::new()
                 } else {
-                    format!(
-                        "，原因：{}",
-                        crate::routes::v1::public::truncate_chars(&note_text, 200)
-                    )
+                    format!("，原因：{}", crate::routes::v1::public::truncate_chars(&note_text, 200))
                 };
                 (
                     "客服工单已驳回",
-                    format!(
-                        "你的工单 #{}「{}」未通过审核{}。",
-                        updated.id, updated.subject, suffix
-                    ),
+                    format!("你的工单 #{}「{}」未通过审核{}。", updated.id, updated.subject, suffix),
                 )
             };
             let _ = crate::routes::notice::push_notice_checked(

@@ -59,15 +59,13 @@ mod tests {
             tokenize("ESP32-S3 C++ node.js 100% a_b z:\\srch").unwrap(),
             crate::search_core::split_terms("ESP32-S3 C++ node.js 100% a_b z:\\srch")
         );
-        assert!(
-            tokenize(
-                &(0..17)
-                    .map(|n| format!("word{n}"))
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            )
-            .is_err()
-        );
+        assert!(tokenize(
+            &(0..17)
+                .map(|n| format!("word{n}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        )
+        .is_err());
         assert!(tokenize("。。。 第1章").unwrap().is_empty());
     }
 }

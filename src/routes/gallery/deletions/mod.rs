@@ -1,10 +1,10 @@
 //! Durable cleanup of immutable storage objects after a committed catalogue deletion.
 mod target;
 mod worker;
-pub(crate) use target::{Target, safe_filename, targets};
+pub(crate) use target::{safe_filename, targets, Target};
 pub(crate) use worker::{start, stop, wake};
 
-use crate::routes::gallery::{Image, actions::ActionError, references};
+use crate::routes::gallery::{actions::ActionError, references, Image};
 use sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseTransaction, Statement};
 use serde::Serialize;
 

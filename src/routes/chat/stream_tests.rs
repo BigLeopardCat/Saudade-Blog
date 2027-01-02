@@ -129,11 +129,9 @@ async fn cached_clients_are_rejected_before_any_database_access() {
         let bytes = axum::body::to_bytes(response.into_body(), 1 << 16)
             .await
             .unwrap();
-        assert!(
-            String::from_utf8(bytes.to_vec())
-                .unwrap()
-                .contains("刷新页面")
-        );
+        assert!(String::from_utf8(bytes.to_vec())
+            .unwrap()
+            .contains("刷新页面"));
     }
     let state = Arc::try_unwrap(state).ok().unwrap();
     assert!(state.db.into_transaction_log().is_empty());

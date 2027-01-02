@@ -107,12 +107,10 @@ async fn postgres_queue_pages_and_totals_respect_filters_and_owner() {
     let second = todos.limit(5).offset(5).all(&txn).await.unwrap();
     assert_eq!((first.len(), second.len()), (5, 2));
     assert!(first.iter().all(|a| second.iter().all(|b| a.id != b.id)));
-    assert!(
-        first
-            .iter()
-            .chain(second.iter())
-            .all(|row| row.user_id == uid && !row.done)
-    );
+    assert!(first
+        .iter()
+        .chain(second.iter())
+        .all(|row| row.user_id == uid && !row.done));
     assert_eq!(
         super::super::todos::todo_query(uid, Some(true))
             .count(&txn)

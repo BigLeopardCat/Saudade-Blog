@@ -1,17 +1,17 @@
-pub mod authz;
-pub mod database;
 pub mod entity;
+pub mod database;
+pub mod routes;
+pub mod utils;
 pub mod middleware;
 pub mod observability;
-pub mod quota;
-pub mod r2;
 pub mod rate_limiter;
+pub mod authz;
+pub mod quota;
 pub mod risk;
-pub mod routes;
+pub mod r2;
 pub mod search_core;
-pub mod utils;
 
-pub use routes::{AppState, create_router};
+pub use routes::{create_router, AppState};
 pub mod auth_jwt;
 pub mod checkpoint_cleanup;
 pub mod honeypot;

@@ -123,9 +123,7 @@ pub async fn apply_quota_reset(
     let reason = payload.reason.unwrap_or_default().trim().to_string();
     if reason.chars().count() > REASON_MAX {
         // 理由超限时拒绝，不截断。
-        return Json(ApiResponse::error(&format!(
-            "申请理由太长了（最多 {REASON_MAX} 字）"
-        )));
+        return Json(ApiResponse::error(&format!("申请理由太长了（最多 {REASON_MAX} 字）")));
     }
     // 预检用于拒绝已存在的申请，不作为并发唯一性保证。
     match quota_request::Entity::find()
@@ -147,11 +145,7 @@ pub async fn apply_quota_reset(
         user_id: Set(uid),
         // 空理由落 NULL：`null` 与"写了空串"在后端是同一件事，归一成 NULL 之后
         // 读取端只有一个分支（同 `TalkDto.reject_reason` 的既有取舍）
-        reason: Set(if reason.is_empty() {
-            None
-        } else {
-            Some(reason)
-        }),
+        reason: Set(if reason.is_empty() { None } else { Some(reason) }),
         status: Set(STATUS_PENDING),
         ..Default::default()
     };
@@ -264,11 +258,14 @@ pub async fn list_quota_requests(
                 return Json(ApiResponsePage::error("查询失败，请稍后再试"));
             }
         }
-    } else {
-        None
-    };
+    } else { None };
     let (limit, offset) = window.unwrap_or((200, 0));
-    let rows = match query.limit(limit).offset(offset).all(&state.db).await {
+    let rows = match query
+        .limit(limit)
+        .offset(offset)
+        .all(&state.db)
+        .await
+    {
         Ok(v) => v,
         Err(e) => {
             tracing::error!("[额度] 申请列表查询失败: {e}");
@@ -292,14 +289,13 @@ pub async fn list_quota_requests(
             .filter(user::Column::Id.is_in(ids))
             .into_tuple::<(i32, String, String, i32, String)>()
             .all(&state.db)
-            .await
-        {
-            Ok(users) => users,
-            Err(e) => {
-                tracing::error!("quota account lookup failed: {e}");
-                return Json(ApiResponsePage::error("账号信息读取失败，请稍后再试"));
+            .await {
+                Ok(users) => users,
+                Err(e) => {
+                    tracing::error!("quota account lookup failed: {e}");
+                    return Json(ApiResponsePage::error("账号信息读取失败，请稍后再试"));
+                }
             }
-        }
     };
     let umap: std::collections::HashMap<i32, (String, String, i32, String)> = users
         .into_iter()
@@ -352,28 +348,16 @@ pub async fn review_quota_request(
     };
     match super::quota_actions::service::review(&state.db, operator, id, payload, None).await {
         Ok(out) => {
-            let approved = out
-                .state
-                .request
-                .as_ref()
-                .is_some_and(|row| row.status == STATUS_APPROVED);
-            Json(ApiResponse::success(format!(
-                "已{}账号「{}」的额度重置申请",
-                if approved { "批准" } else { "驳回" },
-                out.state.name
-            )))
+            let approved = out.state.request.as_ref().is_some_and(|row| row.status == STATUS_APPROVED);
+            Json(ApiResponse::success(format!("已{}账号「{}」的额度重置申请",
+                if approved { "批准" } else { "驳回" }, out.state.name)))
         }
         Err(message) => Json(ApiResponse::error(&message)),
     }
 }
 
 /// 尽力发送额度通知；失败记日志，不回滚已提交的额度变更。
-pub(super) async fn notify(
-    db: &sea_orm::DatabaseConnection,
-    uid: i32,
-    title: &str,
-    content: String,
-) {
+pub(super) async fn notify(db: &sea_orm::DatabaseConnection, uid: i32, title: &str, content: String) {
     if let Err(e) =
         crate::routes::notice::push_notice_checked(db, uid, title, Some(content), None).await
     {
@@ -387,10 +371,8 @@ pub async fn reset_user_quota(
     Path(user_id): Path<i32>,
 ) -> Json<ApiResponse<String>> {
     match super::quota_actions::service::reset(&state.db, user_id, None).await {
-        Ok(out) => Json(ApiResponse::success(format!(
-            "已把账号「{}」的对话额度恢复到 {} 轮",
-            out.state.name, out.state.limit
-        ))),
+        Ok(out) => Json(ApiResponse::success(format!("已把账号「{}」的对话额度恢复到 {} 轮",
+            out.state.name, out.state.limit))),
         Err(message) => Json(ApiResponse::error(&message)),
     }
 }

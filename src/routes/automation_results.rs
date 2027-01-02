@@ -2,9 +2,9 @@
 
 use crate::{authz, entity::user, routes::AppState, utils::ApiResponse};
 use axum::{
-    Json,
     extract::State,
     http::{HeaderMap, StatusCode},
+    Json,
 };
 use sea_orm::{
     ConnectionTrait, DatabaseBackend, DbErr, EntityTrait, QuerySelect, Statement, TransactionTrait,
@@ -174,9 +174,9 @@ async fn saved_conversation<C: ConnectionTrait>(
             .map_err(storage_error)?
             != *text
             || row.try_get::<String>("", "status").map_err(storage_error)? != value.status)
-    {
-        return Err(failure(StatusCode::CONFLICT, "执行编号已对应其他完整结果"));
-    }
+        {
+            return Err(failure(StatusCode::CONFLICT, "执行编号已对应其他完整结果"));
+        }
     row.try_get("", "conversation_id")
         .map(Some)
         .map_err(storage_error)

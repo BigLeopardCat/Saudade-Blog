@@ -42,14 +42,12 @@ fn keyword_bounds_and_normalization_are_explicit() {
             .len(),
         8
     );
-    assert!(
-        SearchQuery {
-            page_size: Some(11),
-            ..query(&["x"])
-        }
-        .window()
-        .is_err()
-    );
+    assert!(SearchQuery {
+        page_size: Some(11),
+        ..query(&["x"])
+    }
+    .window()
+    .is_err());
     assert_eq!(
         SearchQuery {
             page: Some(2),
@@ -199,13 +197,11 @@ async fn postgres_batch_search_keeps_union_counts_pages_and_visibility() {
         .collect();
     assert_eq!(identities.len(), 3);
     for item in first.items.iter().chain(second.items.iter()) {
-        assert!(
-            item["content"]
-                .as_str()
-                .unwrap()
-                .to_lowercase()
-                .contains(&marker)
-        );
+        assert!(item["content"]
+            .as_str()
+            .unwrap()
+            .to_lowercase()
+            .contains(&marker));
         assert!(item["content"].as_str().unwrap().chars().count() <= 240);
         assert_eq!(item["contentTruncated"], true);
         assert_eq!(item["matchedKeywordIndices"], json!([0, 1]));
@@ -252,12 +248,10 @@ async fn postgres_batch_search_keeps_union_counts_pages_and_visibility() {
     .unwrap();
     let short = read(&tx, &[short_marker.clone()], 5, 0).await.unwrap();
     assert_eq!(short.total, 1);
-    assert!(
-        short.items[0]["content"]
-            .as_str()
-            .unwrap()
-            .contains(&short_marker)
-    );
+    assert!(short.items[0]["content"]
+        .as_str()
+        .unwrap()
+        .contains(&short_marker));
     assert_ne!(short.items[0]["content"], short_body);
     assert_eq!(short.items[0]["contentTruncated"], true);
     tx.rollback().await.unwrap();

@@ -128,11 +128,9 @@ async fn postgres_plans_conflicts_policies_and_legacy_effects_are_atomic() {
     assert_eq!(notice_count(db, 2).await, 0);
     let mut mismatch = freeze.clone();
     mismatch.target.username = Some("another_account".into());
-    assert!(
-        targets::prepare(db, 1, Some(0), &mismatch, false)
-            .await
-            .is_err()
-    );
+    assert!(targets::prepare(db, 1, Some(0), &mismatch, false)
+        .await
+        .is_err());
     assert_eq!(
         read(db, 3).await.status,
         0,
@@ -253,16 +251,14 @@ async fn postgres_plans_conflicts_policies_and_legacy_effects_are_atomic() {
     );
     let expires = prepared(&ctx, 1, &expiring).await;
     tokio::time::sleep(std::time::Duration::from_millis(2100)).await;
-    assert!(
-        execute(
-            &ctx.state,
-            &headers(1, 0),
-            &expiring,
-            Some(&expires.version)
-        )
-        .await
-        .is_err()
-    );
+    assert!(execute(
+        &ctx.state,
+        &headers(1, 0),
+        &expiring,
+        Some(&expires.version)
+    )
+    .await
+    .is_err());
     assert!(read(db, 2).await.muted_until.is_none());
 
     // A target ABA and actor privilege ABA both invalidate plans despite equal public snapshots.
@@ -293,11 +289,9 @@ async fn postgres_plans_conflicts_policies_and_legacy_effects_are_atomic() {
 
     let mut role = intent("set_role");
     role.role = Some("admin".into());
-    assert!(
-        execute(&ctx.state, &headers(4, 0), &role, None)
-            .await
-            .is_err()
-    );
+    assert!(execute(&ctx.state, &headers(4, 0), &role, None)
+        .await
+        .is_err());
     let ready = prepared(&ctx, 1, &role).await;
     execute(&ctx.state, &headers(1, 0), &role, Some(&ready.version))
         .await
@@ -309,22 +303,20 @@ async fn postgres_plans_conflicts_policies_and_legacy_effects_are_atomic() {
             .is_err(),
         "peer admin denied"
     );
-    assert!(
-        execute(
-            &ctx.state,
-            &headers(1, 0),
-            &Intent {
-                target: Target {
-                    id: Some(1),
-                    username: None
-                },
-                ..freeze.clone()
+    assert!(execute(
+        &ctx.state,
+        &headers(1, 0),
+        &Intent {
+            target: Target {
+                id: Some(1),
+                username: None
             },
-            None
-        )
-        .await
-        .is_err()
-    );
+            ..freeze.clone()
+        },
+        None
+    )
+    .await
+    .is_err());
     let target = read(db, 2).await;
     let ready = prepared(&ctx, 1, &unfreeze).await;
     sql(db, "UPDATE \"user\" SET role='user' WHERE id=1").await;
@@ -352,11 +344,9 @@ async fn postgres_plans_conflicts_policies_and_legacy_effects_are_atomic() {
     let before = read(db, 2).await;
     let rev_before = targets::revision(db, 2).await.unwrap();
     let count = notice_count(db, 2).await;
-    assert!(
-        execute(&ctx.state, &headers(1, 0), &unfreeze, None)
-            .await
-            .is_err()
-    );
+    assert!(execute(&ctx.state, &headers(1, 0), &unfreeze, None)
+        .await
+        .is_err());
     assert_eq!(read(db, 2).await, before);
     assert_eq!(targets::revision(db, 2).await.unwrap(), rev_before);
     assert_eq!(notice_count(db, 2).await, count);
@@ -367,11 +357,9 @@ async fn postgres_plans_conflicts_policies_and_legacy_effects_are_atomic() {
         "ALTER TABLE \"user\" ADD CONSTRAINT reject_status CHECK(status=1) NOT VALID",
     )
     .await;
-    assert!(
-        execute(&ctx.state, &headers(1, 0), &unfreeze, None)
-            .await
-            .is_err()
-    );
+    assert!(execute(&ctx.state, &headers(1, 0), &unfreeze, None)
+        .await
+        .is_err());
     assert_eq!(notice_count(db, 2).await, count);
     assert_eq!(read(db, 2).await, before);
     sql(db, "ALTER TABLE \"user\" DROP CONSTRAINT reject_status").await;
@@ -513,7 +501,7 @@ async fn postgres_plans_conflicts_policies_and_legacy_effects_are_atomic() {
 #[tokio::test]
 async fn postgres_account_eligibility_is_authoritative_readonly_and_not_an_execution_grant() {
     use axum::{
-        body::{Body, to_bytes},
+        body::{to_bytes, Body},
         http::{Request, StatusCode},
     };
     use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
@@ -587,11 +575,9 @@ async fn postgres_account_eligibility_is_authoritative_readonly_and_not_an_execu
             body["data"]["reasonCode"],
             serde_json::to_value(reason).unwrap()
         );
-        assert!(
-            body["data"]["message"]
-                .as_str()
-                .is_some_and(|text| !text.is_empty())
-        );
+        assert!(body["data"]["message"]
+            .as_str()
+            .is_some_and(|text| !text.is_empty()));
         assert_eq!(body["data"].as_object().unwrap().len(), 6);
         let text = body.to_string();
         for secret in [
@@ -656,7 +642,7 @@ async fn postgres_account_eligibility_is_authoritative_readonly_and_not_an_execu
 #[tokio::test]
 async fn postgres_account_eligibility_rejects_bad_arguments_missing_targets_and_invalid_actors() {
     use axum::{
-        body::{Body, to_bytes},
+        body::{to_bytes, Body},
         http::{Request, StatusCode},
     };
     let Ok(url) = std::env::var("TEST_PG_URL") else {

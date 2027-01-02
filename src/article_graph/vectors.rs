@@ -3,7 +3,7 @@
 use super::Source;
 use serde::Deserialize;
 use serde_json::Value;
-use sqlx::{PgPool, Row, postgres::PgPoolOptions};
+use sqlx::{postgres::PgPoolOptions, PgPool, Row};
 use std::{sync::LazyLock, time::Duration};
 
 static POOL: LazyLock<Option<PgPool>> = LazyLock::new(|| {

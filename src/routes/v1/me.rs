@@ -1,28 +1,28 @@
 //! Authenticated user personal endpoints (`/api/v1/me/*`).
 
 use axum::{
-    Json,
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::Response,
+    Json,
 };
 use sea_orm::{
+    sea_query::{extension::postgres::PgExpr, Expr},
     ActiveModelTrait, ColumnTrait, Condition, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
     QuerySelect, Set, TransactionTrait,
-    sea_query::{Expr, extension::postgres::PgExpr},
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 use crate::{
     entity::{note, quota_request, talk, user, user_favorite, user_message, user_notification},
-    routes::{AppState, notes::public_condition, quota as quota_route},
+    routes::{notes::public_condition, quota as quota_route, AppState},
 };
 
 use super::{
     auth::{now_local, require_user},
     envelope,
-    idempotency::{IdempotencyContext, hash_payload, parse_key, run_idempotent},
+    idempotency::{hash_payload, parse_key, run_idempotent, IdempotencyContext},
 };
 
 #[derive(Default, Deserialize)]

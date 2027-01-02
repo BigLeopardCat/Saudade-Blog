@@ -1,8 +1,8 @@
 //! Standard SSE observes durable job state; dropping a reader never cancels paid generation.
 use super::{errors::JobError, *};
 use axum::response::{
-    Sse,
     sse::{Event, KeepAlive},
+    Sse,
 };
 use futures::stream;
 use std::{convert::Infallible, time::Duration};
@@ -87,7 +87,7 @@ async fn next(current: Option<Watch>) -> Option<(Result<Event, Infallible>, Opti
                         .json_data(serde_json::json!({"code":"unavailable"}))
                         .expect("fixed event")),
                     None,
-                ));
+                ))
             }
         };
         let revision = (

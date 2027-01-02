@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
+use axum::Json;
 use sea_orm::{
     ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set, TransactionTrait,
 };
@@ -19,7 +19,7 @@ const MAX_COMMENT_CHARS: usize = 300;
 mod admin;
 #[cfg(test)]
 pub(super) use admin::comment_admin_filter;
-pub use admin::{CommentAdminQuery, list_comments_admin};
+pub use admin::{list_comments_admin, CommentAdminQuery};
 
 /// 公开可见性与文章列表保持一致。
 pub(super) async fn note_visible(db: &sea_orm::DatabaseConnection, note_id: i32) -> bool {
@@ -571,13 +571,11 @@ pub async fn audit_comment(
         Ok(_) => {
             let new_approved = if reject { 2 } else { 1 };
             // 仅首次公开时发通知，重复审核不重复通知。
-            if was_approved != 1
-                && new_approved == 1
+            if was_approved != 1 && new_approved == 1
                 && let Some(t) = reply_target
-                && t != owner
-            {
-                notify_comment_reply(&state.db, t, note_id, id, owner, &brief_src).await;
-            }
+                    && t != owner {
+                        notify_comment_reply(&state.db, t, note_id, id, owner, &brief_src).await;
+                    }
             Json(ApiResponse::success("Audited".to_string()))
         }
         Err(e) => {

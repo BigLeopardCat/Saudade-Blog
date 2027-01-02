@@ -1,7 +1,7 @@
 //! Aggregate chat responses keep typed controls separate from display text.
 
 use super::*;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 #[derive(Deserialize)]
 struct AgentResponse {
@@ -225,10 +225,8 @@ mod tests {
         assert_eq!(public[1].data["settings"]["rain"], "off");
         assert_eq!(public[2].name, "confirmation");
         assert!(db.into_transaction_log().is_empty());
-        assert!(
-            AgentResponse::parse(json!({"reply":"", "success":true,
+        assert!(AgentResponse::parse(json!({"reply":"", "success":true,
             "events":[{"name":"command", "data":{"kind":"navigate", "url":"/"}}]}))
-            .is_ok()
-        );
+        .is_ok());
     }
 }

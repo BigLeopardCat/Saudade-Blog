@@ -1,10 +1,10 @@
 //! Batch literal matching, deduplicated pagination and counts in one PostgreSQL snapshot.
 
 use crate::{routes::AppState, utils::ApiResponse};
-use axum::{Json, extract::State};
+use axum::{extract::State, Json};
 use sea_orm::{ConnectionTrait, DbBackend, DbErr, Statement, TransactionTrait};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{collections::HashSet, sync::Arc, time::Duration};
 use tokio::sync::Semaphore;
 
@@ -59,12 +59,11 @@ impl SearchData {
                     ("displayName", "displayNameTruncated", content_limit / 3),
                 ] {
                     if let Some(text) = item.get(key).and_then(Value::as_str)
-                        && text.chars().count() > limit
-                    {
-                        let visible: String = text.chars().take(limit).collect();
-                        item[key] = json!(visible);
-                        item[flag] = json!(true);
-                    }
+                        && text.chars().count() > limit {
+                            let visible: String = text.chars().take(limit).collect();
+                            item[key] = json!(visible);
+                            item[flag] = json!(true);
+                        }
                 }
             }
             let encoded = serde_json::to_string(&self)
@@ -121,15 +120,13 @@ pub(super) async fn read<C: ConnectionTrait>(
             DbBackend::Postgres,
             include_str!("search.sql"),
             [
-                json!(
-                    keywords
-                        .iter()
-                        .map(|keyword| json!({
-                            "keyword": keyword,
-                            "pattern": format!("%{}%", crate::search_core::like_escape(keyword))
-                        }))
-                        .collect::<Vec<_>>()
-                )
+                json!(keywords
+                    .iter()
+                    .map(|keyword| json!({
+                        "keyword": keyword,
+                        "pattern": format!("%{}%", crate::search_core::like_escape(keyword))
+                    }))
+                    .collect::<Vec<_>>())
                 .into(),
                 (limit as i64).into(),
                 (offset as i64).into(),

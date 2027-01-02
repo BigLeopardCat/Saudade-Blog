@@ -9,13 +9,13 @@
 
 use axum::{
     extract::{Path, State},
-    http::{StatusCode, header},
+    http::{header, StatusCode},
     response::Response,
 };
 use chrono::{FixedOffset, TimeZone};
 use sea_orm::{
-    ColumnTrait, EntityTrait, FromQueryResult, QueryFilter, QueryOrder, QuerySelect,
-    sea_query::Expr,
+    sea_query::Expr, ColumnTrait, EntityTrait, FromQueryResult, QueryFilter, QueryOrder,
+    QuerySelect,
 };
 use std::{
     collections::HashMap,
@@ -28,10 +28,10 @@ use tokio::sync::RwLock;
 use crate::{
     entity::{category, note, web_info},
     routes::{
-        AppState,
         notes::public_condition,
         page_links::{page_url, site_base},
         v1::public::{article_summary, load_article_tags},
+        AppState,
     },
 };
 
@@ -134,12 +134,8 @@ fn resolve_site_meta_from_map(
     env_author: Option<String>,
 ) -> SiteMeta {
     let pick = |keys: &[&str]| -> Option<String> {
-        keys.iter().find_map(|k| {
-            info.get(*k)
-                .map(|v| v.trim())
-                .filter(|v| !v.is_empty())
-                .map(str::to_owned)
-        })
+        keys.iter()
+            .find_map(|k| info.get(*k).map(|v| v.trim()).filter(|v| !v.is_empty()).map(str::to_owned))
     };
 
     // DB `web_info` is the runtime single source of truth; env `SITE_*` acts as fallback.
@@ -170,10 +166,9 @@ async fn load_site_meta(db: &sea_orm::DatabaseConnection) -> SiteMeta {
     {
         let guard = site_meta_cache().read().await;
         if let Some((fetched_at, meta)) = guard.as_ref()
-            && fetched_at.elapsed() < SITE_META_TTL
-        {
-            return meta.clone();
-        }
+            && fetched_at.elapsed() < SITE_META_TTL {
+                return meta.clone();
+            }
     }
 
     let info: HashMap<String, String> = web_info::Entity::find()
@@ -278,9 +273,7 @@ fn render_index_html(template: &str, meta: &SiteMeta, site_url: Option<&str>) ->
     let esc_title = html_escape(&meta.title);
     let esc_desc = html_escape(&meta.description);
     let esc_author = html_escape(&meta.author);
-    let base = site_url
-        .map(|u| u.trim_end_matches('/'))
-        .filter(|u| !u.is_empty());
+    let base = site_url.map(|u| u.trim_end_matches('/')).filter(|u| !u.is_empty());
 
     let mut out = strip_existing_meta_script(template);
     let mut extra_head = String::new();
@@ -392,8 +385,8 @@ fn render_index_html(template: &str, meta: &SiteMeta, site_url: Option<&str>) ->
 }
 
 async fn load_index_template() -> Result<String, std::io::Error> {
-    let dir =
-        env_non_empty("FRONTEND_DIST_DIR").unwrap_or_else(|| DEFAULT_FRONTEND_DIST_DIR.to_owned());
+    let dir = env_non_empty("FRONTEND_DIST_DIR")
+        .unwrap_or_else(|| DEFAULT_FRONTEND_DIST_DIR.to_owned());
     let path = PathBuf::from(dir).join("index.html");
     let mtime = tokio::fs::metadata(&path)
         .await
@@ -403,12 +396,9 @@ async fn load_index_template() -> Result<String, std::io::Error> {
     {
         let guard = index_template_cache().read().await;
         if let Some((cached_path, cached_mtime, cached_html)) = guard.as_ref()
-            && cached_path == &path
-            && cached_mtime.is_some()
-            && cached_mtime == &mtime
-        {
-            return Ok(cached_html.clone());
-        }
+            && cached_path == &path && cached_mtime.is_some() && cached_mtime == &mtime {
+                return Ok(cached_html.clone());
+            }
     }
 
     let html = tokio::fs::read_to_string(&path).await?;
@@ -438,9 +428,7 @@ fn resolve_safe_image_url(raw_cover: &str, base: Option<&str>) -> Option<String>
     let fallback = base.map(|b| format!("{}/logo.png", b.trim_end_matches('/')));
     let trimmed = raw_cover.trim();
     if trimmed.is_empty()
-        || trimmed
-            .chars()
-            .any(|c| c.is_control() || c == '"' || c == '\'' || c == '<' || c == '>')
+        || trimmed.chars().any(|c| c.is_control() || c == '"' || c == '\'' || c == '<' || c == '>')
     {
         return fallback;
     }
@@ -464,15 +452,14 @@ fn strip_inline_html_tags(input: &str) -> String {
     while let Some(ch) = chars.next() {
         if ch == '<'
             && let Some(&next) = chars.peek()
-            && (next.is_ascii_alphabetic() || next == '/' || next == '!')
-        {
-            for inner in chars.by_ref() {
-                if inner == '>' {
-                    break;
+                && (next.is_ascii_alphabetic() || next == '/' || next == '!') {
+                    for inner in chars.by_ref() {
+                        if inner == '>' {
+                            break;
+                        }
+                    }
+                    continue;
                 }
-            }
-            continue;
-        }
         out.push(ch);
     }
     out
@@ -1213,10 +1200,7 @@ pub async fn rss_xml(State(st): State<Arc<AppState>>) -> Result<Response, Status
         let link = page_url(&site, &["article", &row.id.to_string()]);
         let summary = article_summary(&row.description, &row.content_preview);
         xml.push_str("    <item>\n");
-        xml.push_str(&format!(
-            "      <title>{}</title>\n",
-            xml_escape(&row.title)
-        ));
+        xml.push_str(&format!("      <title>{}</title>\n", xml_escape(&row.title)));
         xml.push_str(&format!("      <link>{}</link>\n", xml_escape(&link)));
         xml.push_str(&format!(
             "      <guid isPermaLink=\"true\">{}</guid>\n",
@@ -1287,19 +1271,10 @@ pub async fn llms_txt(State(st): State<Arc<AppState>>) -> Result<Response, Statu
     out.push_str(&format!("- [首页]({})\n", page_url(&site, &[])));
     out.push_str(&format!("- [文章归档]({})\n", page_url(&site, &["times"])));
     out.push_str(&format!("- [说说与日常]({})\n", page_url(&site, &["talk"])));
-    out.push_str(&format!(
-        "- [河灯留言板]({})\n",
-        page_url(&site, &["guestbook"])
-    ));
+    out.push_str(&format!("- [河灯留言板]({})\n", page_url(&site, &["guestbook"])));
     out.push_str(&format!("- [关于本站]({})\n", page_url(&site, &["about"])));
-    out.push_str(&format!(
-        "- [RSS Feed]({})\n",
-        page_url(&site, &["rss.xml"])
-    ));
-    out.push_str(&format!(
-        "- [Sitemap]({})\n",
-        page_url(&site, &["sitemap.xml"])
-    ));
+    out.push_str(&format!("- [RSS Feed]({})\n", page_url(&site, &["rss.xml"])));
+    out.push_str(&format!("- [Sitemap]({})\n", page_url(&site, &["sitemap.xml"])));
 
     if !cats.is_empty() {
         out.push_str("\n## Categories\n\n");
@@ -1319,9 +1294,7 @@ pub async fn llms_txt(State(st): State<Arc<AppState>>) -> Result<Response, Statu
     }
 
     out.push_str("\n## Public Articles\n\n");
-    out.push_str(
-        "Each public article also has a clean Markdown endpoint at `/article/{id}.md`.\n\n",
-    );
+    out.push_str("Each public article also has a clean Markdown endpoint at `/article/{id}.md`.\n\n");
     for row in notes {
         let html_url = page_url(&site, &["article", &row.id.to_string()]);
         let md_url = page_url(&site, &["article", &format!("{}.md", row.id)]);
@@ -1447,10 +1420,7 @@ mod tests {
             .and_hms_opt(18, 30, 0)
             .unwrap();
         let formatted = format_rfc2822_shanghai(dt);
-        assert!(
-            formatted.contains("13 Dec 2026 18:30:00 +0800"),
-            "{formatted}"
-        );
+        assert!(formatted.contains("13 Dec 2026 18:30:00 +0800"), "{formatted}");
     }
 
     #[test]
@@ -1473,7 +1443,12 @@ mod tests {
 
         // Without site_title, env SITE_TITLE takes precedence over navbar prefix blog_title.
         info.remove("site_title");
-        let meta = resolve_site_meta_from_map(&info, Some("Env Title".into()), None, None);
+        let meta = resolve_site_meta_from_map(
+            &info,
+            Some("Env Title".into()),
+            None,
+            None,
+        );
         assert_eq!(meta.title, "Env Title");
     }
 
@@ -1518,9 +1493,7 @@ mod tests {
         let html = markdown_to_safe_semantic_html(md, 4096);
         assert!(html.contains("<h2>Intro</h2>"));
         assert!(html.contains("<h2>Details</h2>"));
-        assert!(
-            html.contains("<pre><code>fn main() { println!(&quot;&lt;a&gt;&quot;); }</code></pre>")
-        );
+        assert!(html.contains("<pre><code>fn main() { println!(&quot;&lt;a&gt;&quot;); }</code></pre>"));
         assert!(!html.contains("<script"));
         assert!(!html.contains("onerror="));
         assert!(!html.contains("<img"));
@@ -1537,10 +1510,7 @@ mod tests {
             Some("https://saudade.site/uploads/cover.png".into())
         );
         assert_eq!(
-            resolve_safe_image_url(
-                "https://cdn.example.com/a.webp",
-                Some("https://saudade.site")
-            ),
+            resolve_safe_image_url("https://cdn.example.com/a.webp", Some("https://saudade.site")),
             Some("https://cdn.example.com/a.webp".into())
         );
     }
@@ -1599,10 +1569,6 @@ mod tests {
         assert!(html.contains(r#"type="text/markdown" href="https://saudade.site/article/42.md""#));
         assert!(html.contains(r#"type="application/ld+json""#));
         assert!(html.contains(r#"\u003c/script\u003e"#));
-        assert!(
-            html.contains(
-                r#"<div id="root"><main><article><h1>Rust SSR</h1></article></main></div>"#
-            )
-        );
+        assert!(html.contains(r#"<div id="root"><main><article><h1>Rust SSR</h1></article></main></div>"#));
     }
 }

@@ -136,18 +136,16 @@ async fn postgres_atomic_tag_changes_preserve_identity_and_reject_stale() {
     ))
     .await
     .unwrap();
-    assert!(
-        apply(
-            &txn,
-            id,
-            &Change {
-                version: prepared.version,
-                intent: remove
-            }
-        )
-        .await
-        .is_err()
-    );
+    assert!(apply(
+        &txn,
+        id,
+        &Change {
+            version: prepared.version,
+            intent: remove
+        }
+    )
+    .await
+    .is_err());
     assert_eq!(targets::current(&txn, id).await.unwrap(), rows);
     let clear = intent(json!({"replace":[]}));
     let prepared = targets::prepare(&txn, id, &clear, false).await.unwrap();
@@ -166,21 +164,17 @@ async fn postgres_atomic_tag_changes_preserve_identity_and_reject_stale() {
     );
     assert!(targets::current(&txn, id).await.unwrap().is_empty());
     txn.rollback().await.unwrap();
-    assert!(
-        note::Entity::find_by_id(id)
-            .one(&db)
-            .await
-            .unwrap()
-            .is_none()
-    );
-    assert!(
-        tag_one::Entity::find()
-            .filter(tag_one::Column::Name.eq(missing))
-            .one(&db)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(note::Entity::find_by_id(id)
+        .one(&db)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(tag_one::Entity::find()
+        .filter(tag_one::Column::Name.eq(missing))
+        .one(&db)
+        .await
+        .unwrap()
+        .is_none());
 }
 
 #[tokio::test]

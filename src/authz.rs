@@ -27,19 +27,16 @@ pub fn can_access_console(role: &str) -> bool {
 }
 
 /// 管理凭据与冻结共用账号层级；自己的密码必须走验证旧密码的个人中心入口。
-pub fn can_manage_credentials(
-    op_uid: i32,
-    op_role: &str,
-    target_uid: i32,
-    target_role: &str,
-) -> bool {
-    is_known_role(target_role) && check_freeze(op_uid, op_role, target_uid, target_role).is_ok()
+pub fn can_manage_credentials(op_uid: i32, op_role: &str, target_uid: i32, target_role: &str) -> bool {
+    is_known_role(target_role)
+        && check_freeze(op_uid, op_role, target_uid, target_role).is_ok()
 }
 
 /// 账号名录仅展示已知的非超级管理员角色。
 pub fn is_listable_role(role: &str) -> bool {
     is_known_role(role) && !is_superadmin(role)
 }
+
 
 /// 冻结与解冻使用相同层级校验，避免绕过上级管理员的决定。
 #[derive(Debug, PartialEq, Eq)]
@@ -121,7 +118,7 @@ pub fn check_role_change(
     if !is_assignable_role(new_role) {
         return Err(RoleChangeDenial::NotAssignable);
     }
-    if !is_superadmin(op_role) {
+        if !is_superadmin(op_role) {
         if !is_role_manageable_by_admin(target_role) {
             return Err(RoleChangeDenial::AdminTargetTier);
         }
@@ -149,6 +146,7 @@ pub fn role_label(role: &str) -> &'static str {
     }
 }
 
+
 pub const STATUS_ACTIVE: i16 = 0;
 /// 冻结：拒登录、拒改密码与恢复码、已签发令牌全部失效。
 pub const STATUS_FROZEN: i16 = 1;
@@ -168,19 +166,14 @@ pub enum TokenDenial {
     Revoked,
 }
 
-pub fn check_token(
-    status: i16,
-    token_version: i32,
-    claims_ver: Option<i32>,
-) -> Result<(), TokenDenial> {
+pub fn check_token(status: i16, token_version: i32, claims_ver: Option<i32>) -> Result<(), TokenDenial> {
     if is_frozen(status) {
         return Err(TokenDenial::Frozen);
     }
-    if claims_ver != Some(token_version) {
-        return Err(TokenDenial::Revoked);
-    }
+    if claims_ver != Some(token_version) { return Err(TokenDenial::Revoked); }
     Ok(())
 }
+
 
 /// 永久禁言的跨端哨兵值；NULL 表示没有禁言截止时间。
 pub const MUTE_FOREVER: &str = "9999-12-31 23:59:59";
@@ -237,11 +230,7 @@ pub fn mute_span_text(until: chrono::NaiveDateTime, now: chrono::NaiveDateTime) 
     if until >= mute_forever_at() {
         "（永久）".to_string()
     } else {
-        format!(
-            "{}（还剩约 {}）",
-            mute_until_text(until),
-            mute_remain_text(until, now)
-        )
+        format!("{}（还剩约 {}）", mute_until_text(until), mute_remain_text(until, now))
     }
 }
 
@@ -258,11 +247,8 @@ mod tests {
                     ROLE_ADMIN => matches!(target, ROLE_USER | ROLE_ZAKO),
                     _ => false,
                 };
-                assert_eq!(
-                    can_manage_credentials(1, operator, 2, target),
-                    expected,
-                    "{operator} -> {target}"
-                );
+                assert_eq!(can_manage_credentials(1, operator, 2, target), expected,
+                    "{operator} -> {target}");
                 assert!(!can_manage_credentials(1, operator, 1, target));
             }
         }
@@ -363,57 +349,22 @@ mod tests {
         let sup = ROLE_SUPERADMIN;
         let usr = ROLE_USER;
         let cases: &[(i32, &str, i32, &str, &str, Result<(), RoleChangeDenial>)] = &[
-            (
-                10,
-                usr,
-                11,
-                usr,
-                ROLE_ZAKO,
-                Err(RoleChangeDenial::NotPermitted),
-            ),
-            (
-                12,
-                ROLE_ZAKO,
-                10,
-                usr,
-                usr,
-                Err(RoleChangeDenial::NotPermitted),
-            ),
+            (10, usr, 11, usr, ROLE_ZAKO, Err(RoleChangeDenial::NotPermitted)),
+            (12, ROLE_ZAKO, 10, usr, usr, Err(RoleChangeDenial::NotPermitted)),
             (0, "", 10, usr, usr, Err(RoleChangeDenial::NotPermitted)),
             (0, "root", 10, usr, usr, Err(RoleChangeDenial::NotPermitted)),
             // 改自己 → 拒（降级自己就再也改不回来）——超管与管理员都各来一格
             (1, sup, 1, sup, admin, Err(RoleChangeDenial::SelfTarget)),
-            (
-                7,
-                admin,
-                7,
-                admin,
-                ROLE_ZAKO,
-                Err(RoleChangeDenial::SelfTarget),
-            ),
+            (7, admin, 7, admin, ROLE_ZAKO, Err(RoleChangeDenial::SelfTarget)),
             // 目标是超管 → 拒（含另一个超管的 uid；管理员与超管发起都拒）
             (2, sup, 1, sup, usr, Err(RoleChangeDenial::TargetSuperadmin)),
-            (
-                7,
-                admin,
-                1,
-                sup,
-                usr,
-                Err(RoleChangeDenial::TargetSuperadmin),
-            ),
+            (7, admin, 1, sup, usr, Err(RoleChangeDenial::TargetSuperadmin)),
             // 新身份不在取值域 → 拒（先于档位判据：说不存在的身份时，
             // "站内没这个身份"比"管理员只能改成低两档"更接近事实）
             (1, sup, 9, usr, "root", Err(RoleChangeDenial::UnknownRole)),
             (1, sup, 9, usr, "", Err(RoleChangeDenial::UnknownRole)),
             (1, sup, 9, usr, "Admin", Err(RoleChangeDenial::UnknownRole)),
-            (
-                7,
-                admin,
-                10,
-                usr,
-                "root",
-                Err(RoleChangeDenial::UnknownRole),
-            ),
+            (7, admin, 10, usr, "root", Err(RoleChangeDenial::UnknownRole)),
             // 新身份是超管 → 拒（要加第二个超管走迁移，不是页面上点一下）
             (1, sup, 9, usr, sup, Err(RoleChangeDenial::NotAssignable)),
             (1, sup, 7, admin, sup, Err(RoleChangeDenial::NotAssignable)),
@@ -431,39 +382,11 @@ mod tests {
             (7, admin, 12, ROLE_ZAKO, usr, Ok(())),
             (7, admin, 12, ROLE_ZAKO, ROLE_ZAKO, Ok(())), // 幂等（路由层会先短路，判据本身放行）
             // 目标不在低两档 → 拒（**语义反转的那一格**：管理员不归管理员管）
-            (
-                7,
-                admin,
-                8,
-                admin,
-                usr,
-                Err(RoleChangeDenial::AdminTargetTier),
-            ),
-            (
-                7,
-                admin,
-                8,
-                admin,
-                ROLE_ZAKO,
-                Err(RoleChangeDenial::AdminTargetTier),
-            ),
+            (7, admin, 8, admin, usr, Err(RoleChangeDenial::AdminTargetTier)),
+            (7, admin, 8, admin, ROLE_ZAKO, Err(RoleChangeDenial::AdminTargetTier)),
             // 目标在低两档、但要指派到更高的档 → 拒（**只能搬，不能提权**）
-            (
-                7,
-                admin,
-                10,
-                usr,
-                admin,
-                Err(RoleChangeDenial::AdminAssignTier),
-            ),
-            (
-                7,
-                admin,
-                12,
-                ROLE_ZAKO,
-                admin,
-                Err(RoleChangeDenial::AdminAssignTier),
-            ),
+            (7, admin, 10, usr, admin, Err(RoleChangeDenial::AdminAssignTier)),
+            (7, admin, 12, ROLE_ZAKO, admin, Err(RoleChangeDenial::AdminAssignTier)),
         ];
         for (op_uid, op_role, t_uid, t_role, new_role, want) in cases {
             assert_eq!(
@@ -510,28 +433,16 @@ mod tests {
         assert_eq!(check_token(STATUS_ACTIVE, 0, Some(0)), Ok(()));
         assert_eq!(check_token(STATUS_ACTIVE, 7, Some(7)), Ok(()));
         // 改密码/紧急收回把库里的值 +1 ⇒ 旧令牌（claims.ver 还是小的那个）被拒
-        assert_eq!(
-            check_token(STATUS_ACTIVE, 8, Some(7)),
-            Err(TokenDenial::Revoked)
-        );
+        assert_eq!(check_token(STATUS_ACTIVE, 8, Some(7)), Err(TokenDenial::Revoked));
         // 反向不可能（库里的值只会增），仍然判不通过——不因为"看起来更旧"就放行
-        assert_eq!(
-            check_token(STATUS_ACTIVE, 6, Some(7)),
-            Err(TokenDenial::Revoked)
-        );
+        assert_eq!(check_token(STATUS_ACTIVE, 6, Some(7)), Err(TokenDenial::Revoked));
     }
 
     #[test]
     fn 冻结账号_代次对得上也不放行() {
-        assert_eq!(
-            check_token(STATUS_FROZEN, 3, Some(3)),
-            Err(TokenDenial::Frozen)
-        );
+        assert_eq!(check_token(STATUS_FROZEN, 3, Some(3)), Err(TokenDenial::Frozen));
         // 冻结时顺手 +1 了代次 ⇒ 两种原因同时成立，报的是冻结（先状态后代次）
-        assert_eq!(
-            check_token(STATUS_FROZEN, 4, Some(3)),
-            Err(TokenDenial::Frozen)
-        );
+        assert_eq!(check_token(STATUS_FROZEN, 4, Some(3)), Err(TokenDenial::Frozen));
         // 未登记状态同上
         assert_eq!(check_token(9, 0, Some(0)), Err(TokenDenial::Frozen));
     }
@@ -572,18 +483,9 @@ mod tests {
 
     #[test]
     fn 没有代次声明的令牌拒绝访问() {
-        assert_eq!(
-            check_token(STATUS_ACTIVE, 0, None),
-            Err(TokenDenial::Revoked)
-        );
-        assert_eq!(
-            check_token(STATUS_ACTIVE, 5, None),
-            Err(TokenDenial::Revoked)
-        );
-        assert_eq!(
-            check_token(STATUS_FROZEN, 0, None),
-            Err(TokenDenial::Frozen)
-        );
+        assert_eq!(check_token(STATUS_ACTIVE, 0, None), Err(TokenDenial::Revoked));
+        assert_eq!(check_token(STATUS_ACTIVE, 5, None), Err(TokenDenial::Revoked));
+        assert_eq!(check_token(STATUS_FROZEN, 0, None), Err(TokenDenial::Frozen));
         assert_eq!(check_token(9, 0, None), Err(TokenDenial::Frozen));
     }
 
@@ -592,18 +494,14 @@ mod tests {
     #[test]
     fn 禁言判据的三种状态() {
         use chrono::NaiveDateTime;
-        let now =
-            NaiveDateTime::parse_from_str("2026-10-03 12:00:00", "%Y-%m-%d %H:%M:%S").unwrap();
+        let now = NaiveDateTime::parse_from_str("2026-10-03 12:00:00", "%Y-%m-%d %H:%M:%S").unwrap();
         let later =
             NaiveDateTime::parse_from_str("2026-10-04 12:00:00", "%Y-%m-%d %H:%M:%S").unwrap();
         let earlier =
             NaiveDateTime::parse_from_str("2026-10-02 12:00:00", "%Y-%m-%d %H:%M:%S").unwrap();
         assert!(!is_muted(None, now), "NULL = 从未禁言");
         assert!(is_muted(Some(later), now), "到期时刻在将来 ⇒ 禁言中");
-        assert!(
-            !is_muted(Some(earlier), now),
-            "到期时刻已过 ⇒ 自然解禁（不需要谁来清）"
-        );
+        assert!(!is_muted(Some(earlier), now), "到期时刻已过 ⇒ 自然解禁（不需要谁来清）");
         // 边界：正好到期的那一刻不算禁言中（`<`，不是 `<=`）
         assert!(!is_muted(Some(now), now));
         // 永久
@@ -626,27 +524,19 @@ mod tests {
     #[test]
     fn 禁言话术说清到什么时候与还剩多久() {
         use chrono::NaiveDateTime;
-        let now =
-            NaiveDateTime::parse_from_str("2026-10-03 12:00:00", "%Y-%m-%d %H:%M:%S").unwrap();
+        let now = NaiveDateTime::parse_from_str("2026-10-03 12:00:00", "%Y-%m-%d %H:%M:%S").unwrap();
         let tomorrow =
             NaiveDateTime::parse_from_str("2026-10-04 12:00:00", "%Y-%m-%d %H:%M:%S").unwrap();
         let msg = mute_denial_message(tomorrow, now);
         assert!(msg.contains("2026-10-04 12:00"), "{msg}");
         assert!(msg.contains("24 小时"), "{msg}");
-        assert!(
-            msg.contains("不能发布评论与留言"),
-            "话术要说清「还能登录、只是发不了」，而不是读成封号：{msg}"
-        );
+        assert!(msg.contains("不能发布评论与留言"), "话术要说清「还能登录、只是发不了」，而不是读成封号：{msg}");
         // 不足一小时按分钟说（"还剩 0 小时"等于没说）
-        let soon =
-            NaiveDateTime::parse_from_str("2026-10-03 12:30:00", "%Y-%m-%d %H:%M:%S").unwrap();
+        let soon = NaiveDateTime::parse_from_str("2026-10-03 12:30:00", "%Y-%m-%d %H:%M:%S").unwrap();
         assert!(mute_denial_message(soon, now).contains("30 分钟"));
         // 永久直说永久，不显示成 9999 年
         let forever = mute_denial_message(mute_forever_at(), now);
         assert!(forever.contains("永久"), "{forever}");
-        assert!(
-            !forever.contains("9999"),
-            "别把内部哨兵值当成人话念出来：{forever}"
-        );
+        assert!(!forever.contains("9999"), "别把内部哨兵值当成人话念出来：{forever}");
     }
 }

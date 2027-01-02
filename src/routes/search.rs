@@ -3,14 +3,14 @@
 //! The database counts and ranks matches before paging; full bodies stay in PG.
 use crate::{
     entity::note,
-    routes::{AppState, db_error},
+    routes::{db_error, AppState},
     utils::ApiResponse,
 };
 use axum::{
-    Json,
     extract::{ConnectInfo, Extension, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
+    Json,
 };
 use sea_orm::{
     ConnectionTrait, DbBackend, EntityTrait, QueryFilter, QuerySelect, QueryTrait, Statement,

@@ -1,7 +1,7 @@
 //! Optional R2 configuration and the object_store S3 adapter.
 use futures::TryStreamExt;
 use object_store::{
-    ClientOptions, ObjectStore, ObjectStoreExt, RetryConfig, aws::AmazonS3Builder, path::Path,
+    aws::AmazonS3Builder, path::Path, ClientOptions, ObjectStore, ObjectStoreExt, RetryConfig,
 };
 use sea_orm::{ColumnTrait, ConnectionTrait, DbErr, EntityTrait, QueryFilter};
 use std::collections::HashMap;

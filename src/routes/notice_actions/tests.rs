@@ -17,12 +17,10 @@ fn notice_requests_require_exact_target_and_complete_bounded_text() {
     ] {
         assert!(targets::validate(&intent(value)).is_err());
     }
-    assert!(
-        targets::validate(&intent(
-            json!({"target":{"username":"精确账号"},"content":" 保留\n原文\t "})
-        ))
-        .is_ok()
-    );
+    assert!(targets::validate(&intent(
+        json!({"target":{"username":"精确账号"},"content":" 保留\n原文\t "})
+    ))
+    .is_ok());
     assert!(serde_json::from_value::<Intent>(json!({"target":{"id":true},"content":"x"})).is_err());
 }
 async fn fixture<C: ConnectionTrait>(db: &C, role: &str, prefix: &str) -> user::Model {
@@ -59,19 +57,15 @@ async fn postgres_notice_targets_permissions_text_and_delivery_are_atomic() {
     assert_eq!(plan.title, crate::routes::notice::DEFAULT_TITLE);
     let mut mismatch = request.clone();
     mismatch.target.username = Some(superadmin.username.clone());
-    assert!(
-        targets::prepare(&txn, actor.id, &mismatch, false)
-            .await
-            .is_err()
-    );
-    assert!(
-        user_notification::Entity::find()
-            .filter(user_notification::Column::UserId.eq(recipient.id))
-            .one(&txn)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(targets::prepare(&txn, actor.id, &mismatch, false)
+        .await
+        .is_err());
+    assert!(user_notification::Entity::find()
+        .filter(user_notification::Column::UserId.eq(recipient.id))
+        .one(&txn)
+        .await
+        .unwrap()
+        .is_none());
     let result = apply(
         &txn,
         actor.id,
@@ -116,33 +110,27 @@ async fn postgres_notice_targets_permissions_text_and_delivery_are_atomic() {
         .exec(&txn)
         .await
         .unwrap();
-    assert!(
-        apply(
-            &txn,
-            actor.id,
-            &Change {
-                version: stale.version,
-                intent: request.clone()
-            }
-        )
+    assert!(apply(
+        &txn,
+        actor.id,
+        &Change {
+            version: stale.version,
+            intent: request.clone()
+        }
+    )
+    .await
+    .is_err());
+    assert!(targets::prepare(
+        &txn,
+        actor.id,
+        &intent(json!({"target":{"id":superadmin.id},"content":"x"})),
+        false
+    )
+    .await
+    .is_err());
+    assert!(targets::prepare(&txn, recipient.id, &request, false)
         .await
-        .is_err()
-    );
-    assert!(
-        targets::prepare(
-            &txn,
-            actor.id,
-            &intent(json!({"target":{"id":superadmin.id},"content":"x"})),
-            false
-        )
-        .await
-        .is_err()
-    );
-    assert!(
-        targets::prepare(&txn, recipient.id, &request, false)
-            .await
-            .is_err()
-    );
+        .is_err());
     let plan = targets::prepare(&txn, actor.id, &request, false)
         .await
         .unwrap();
@@ -155,29 +143,25 @@ async fn postgres_notice_targets_permissions_text_and_delivery_are_atomic() {
         .exec(&txn)
         .await
         .unwrap();
-    assert!(
-        apply(
-            &txn,
-            actor.id,
-            &Change {
-                version: plan.version,
-                intent: request.clone()
-            }
-        )
-        .await
-        .is_err()
-    );
+    assert!(apply(
+        &txn,
+        actor.id,
+        &Change {
+            version: plan.version,
+            intent: request.clone()
+        }
+    )
+    .await
+    .is_err());
     user::Entity::update_many()
         .col_expr(user::Column::Status, sea_orm::sea_query::Expr::value(1_i16))
         .filter(user::Column::Id.eq(actor.id))
         .exec(&txn)
         .await
         .unwrap();
-    assert!(
-        targets::prepare(&txn, actor.id, &request, false)
-            .await
-            .is_err()
-    );
+    assert!(targets::prepare(&txn, actor.id, &request, false)
+        .await
+        .is_err());
     txn.rollback().await.unwrap();
     assert!(
         user_notification::Entity::find_by_id(result.notification_id)
@@ -186,11 +170,9 @@ async fn postgres_notice_targets_permissions_text_and_delivery_are_atomic() {
             .unwrap()
             .is_none()
     );
-    assert!(
-        user::Entity::find_by_id(actor.id)
-            .one(&db)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(user::Entity::find_by_id(actor.id)
+        .one(&db)
+        .await
+        .unwrap()
+        .is_none());
 }

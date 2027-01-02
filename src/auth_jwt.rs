@@ -1,5 +1,5 @@
-use axum::http::{HeaderMap, header};
-use jsonwebtoken::{DecodingKey, EncodingKey, Header, Validation, decode, encode};
+use axum::http::{header, HeaderMap};
+use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
 use sea_orm::{DatabaseConnection, EntityTrait};
 use serde::{Deserialize, Serialize};
 use std::env;
@@ -27,13 +27,12 @@ pub fn extract_cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str>
     for pair in raw.split(';') {
         let trimmed = pair.trim();
         if let Some((k, v)) = trimmed.split_once('=')
-            && k.trim() == name
-        {
-            let val = v.trim();
-            if !val.is_empty() {
-                return Some(val);
+            && k.trim() == name {
+                let val = v.trim();
+                if !val.is_empty() {
+                    return Some(val);
+                }
             }
-        }
     }
     None
 }

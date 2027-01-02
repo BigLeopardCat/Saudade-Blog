@@ -3,20 +3,20 @@
 use crate::{
     entity::user_notification,
     routes::{
+        profile::{visibility, NotificationDto},
         AppState,
-        profile::{NotificationDto, visibility},
     },
     utils::ApiResponse,
 };
 use axum::{
-    Json,
     extract::{Path, Query, State},
     http::HeaderMap,
+    Json,
 };
 use sea_orm::{
+    sea_query::{extension::postgres::PgExpr, Expr},
     ColumnTrait, Condition, ConnectionTrait, DbErr, DerivePartialModel, EntityTrait,
     FromQueryResult, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
-    sea_query::{Expr, extension::postgres::PgExpr},
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;

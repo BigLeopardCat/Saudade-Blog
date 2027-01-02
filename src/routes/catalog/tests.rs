@@ -25,13 +25,11 @@ fn projections_exclude_bodies_and_credentials_and_filters_are_bound() {
     let statement = articles::query(&params, None).build(DatabaseBackend::Postgres);
     assert!(statement.sql.contains("draft_of\" IS NULL") && statement.sql.contains("ILIKE"));
     assert!(statement.sql.contains("tag_one") && statement.sql.contains("tag_two"));
-    assert!(
-        statement
-            .values
-            .unwrap()
-            .0
-            .contains(&"%\\%\\_%".to_string().into())
-    );
+    assert!(statement
+        .values
+        .unwrap()
+        .0
+        .contains(&"%\\%\\_%".to_string().into()));
     assert!(window(Some(0), Some(5)).is_err());
     assert!(!valid_text(Some(" ")) && !valid_text(Some(&"x".repeat(101))));
 }
@@ -148,15 +146,13 @@ async fn postgres_catalog_pages_and_metadata_are_bounded_and_filtered() {
         assert_eq!(summary.category_id, full.category_id);
     }
     let encoded = serde_json::to_value(&brief).unwrap();
-    assert!(
-        encoded
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|row| row.get("tags").is_none()
-                && row.get("createdAt").is_none()
-                && row.get("content").is_none())
-    );
+    assert!(encoded
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|row| row.get("tags").is_none()
+            && row.get("createdAt").is_none()
+            && row.get("content").is_none()));
     assert_eq!((total, tail_total, first.len(), second.len()), (7, 7, 5, 2));
     assert!(first.iter().all(|a| second.iter().all(|b| a.id != b.id)));
     let output = serde_json::to_string(&first).unwrap();

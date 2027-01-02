@@ -1,13 +1,13 @@
 //! Human draft changes are re-signed by the Agent; the host supplies verified identity.
 use crate::{auth_jwt, routes::AppState};
 use axum::{
-    Json,
     extract::State,
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
+    Json,
 };
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
 
 #[derive(Deserialize)]
@@ -138,7 +138,7 @@ pub async fn handler(
 mod tests {
     use super::*;
     use crate::rate_limiter::LoginRateLimiter;
-    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
     use sea_orm::{ConnectionTrait, Database, DatabaseBackend, Statement};
 
     #[tokio::test]

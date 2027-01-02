@@ -5,7 +5,7 @@ mod targets;
 mod tests;
 
 use crate::{entity::category, routes::AppState, utils::ApiResponse};
-use axum::{Json, extract::State};
+use axum::{extract::State, Json};
 use sea_orm::{ActiveModelTrait, EntityTrait, IsolationLevel, Set, TransactionTrait};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;

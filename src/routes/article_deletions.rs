@@ -2,12 +2,12 @@
 use crate::{
     entity::note,
     routes::{
-        AppState,
         notes::drafts::{document_version, locked_document},
+        AppState,
     },
     utils::ApiResponse,
 };
-use axum::{Json, extract::State};
+use axum::{extract::State, Json};
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DatabaseBackend, DatabaseTransaction, DbErr, EntityTrait,
     IsolationLevel, QueryFilter, Statement, TransactionTrait,

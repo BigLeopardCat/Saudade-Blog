@@ -22,8 +22,8 @@ pub async fn serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown)
-    .await;
+        .with_graceful_shutdown(shutdown)
+        .await;
     // HTTP handlers may register background work before their response completes.
     // Close registration only after those handlers have finished.
     tasks.close();

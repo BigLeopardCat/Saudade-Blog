@@ -3,10 +3,10 @@ use crate::entity::{chat_history, conversation};
 use crate::routes::AppState;
 use crate::search_core::like_escape;
 use axum::{
-    Json,
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
+    Json,
 };
 use sea_orm::sea_query::extension::postgres::PgExpr;
 use sea_orm::sea_query::{Alias, Expr};
@@ -306,7 +306,7 @@ pub async fn delete_conversation(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(json!({"success": false, "error": "删除失败"})),
             )
-                .into_response();
+                .into_response()
         }
     };
     let threads = match purge_conversation_data(&txn, ConvScope::ConversationId(id)).await {

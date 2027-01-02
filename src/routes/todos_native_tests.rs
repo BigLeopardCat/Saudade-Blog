@@ -207,14 +207,9 @@ async fn postgres_list_writes_serialize_on_isolated_actor_fixture() {
     for sql in [
         format!("CREATE SCHEMA {schema}"),
         format!("CREATE TABLE {schema}.\"user\" (LIKE public.\"user\" INCLUDING ALL)"),
-        format!(
-            "INSERT INTO {schema}.\"user\" (id,username,nickname,password,role) VALUES (7,'lock_fixture','fixture','fixture','admin')"
-        ),
+        format!("INSERT INTO {schema}.\"user\" (id,username,nickname,password,role) VALUES (7,'lock_fixture','fixture','fixture','admin')"),
     ] {
-        admin
-            .execute(Statement::from_string(DatabaseBackend::Postgres, sql))
-            .await
-            .unwrap();
+        admin.execute(Statement::from_string(DatabaseBackend::Postgres, sql)).await.unwrap();
     }
     let mut options = sea_orm::ConnectOptions::new(url);
     options
@@ -230,22 +225,14 @@ async fn postgres_list_writes_serialize_on_isolated_actor_fixture() {
             .await
             .is_err()
     );
-    first
-        .execute(Statement::from_string(
-            DatabaseBackend::Postgres,
-            "UPDATE \"user\" SET token_version=1 WHERE id=7",
-        ))
-        .await
-        .unwrap();
+    first.execute(Statement::from_string(DatabaseBackend::Postgres,
+        "UPDATE \"user\" SET token_version=1 WHERE id=7")).await.unwrap();
     first.commit().await.unwrap();
     let (second, refreshed_actor) = tokio::time::timeout(std::time::Duration::from_secs(5), second)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(
-        refreshed_actor.token_version, 1,
-        "lock waiter must see the committed revocation"
-    );
+    assert_eq!(refreshed_actor.token_version, 1, "lock waiter must see the committed revocation");
     second.rollback().await.unwrap();
     drop(db);
     admin
