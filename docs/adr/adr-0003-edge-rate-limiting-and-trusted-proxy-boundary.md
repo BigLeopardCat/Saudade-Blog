@@ -15,8 +15,11 @@
    - 删除无条件读取 `X-Real-IP` 的旧辅助函数，所有路由统一使用 `client_ip_from_connect(peer, &headers)`；
    - 仅当底层 TCP `SocketAddr` 命中 `TRUSTED_PROXY_CIDRS`（默认 `127.0.0.1/32,::1/128`）时才采信代理转发头，消除伪造 `X-Forwarded-For` / `X-Real-IP` 绕过限流的旁路。
 3. **连接池与内存状态有界化**：
-   - PostgreSQL `sqlx` 连接池显式设置 `DB_MAX_CONNECTIONS`（默认 20）与获取超时；
-   - 登录锁定表 `LoginRateLimiter.lockouts` 加入容量上限与过期淘汰，避免异常扫描导致内存持续增长。
+   - PostgreSQL `sqlx` 连接池显式设置 `DB_MAX_CONNECTIONS`（默认 25，范围 5..=100）、获取超时（默认 5s）与连接级 `SET statement_timeout = '15000ms'`；
+   - 登录锁定表 `LoginRateLimiter.lockouts` 与限流器键表加入容量上限与冷却周期清理，避免异常扫描导致内存持续增长或 $O(N^2)$ 清理退化。
+4. **公网内网路由隔离与轻量蜜罐陷阱**：
+   - 公网 Nginx 入口对 `/api/v1/internal/*` 强制返回 `404`；通过 `deploy/nginx/snippets/blog-honeypot.conf` 对常见漏洞扫描路径及假调试端点直接 `return 444` 并写入受 `logrotate` 限容的 `honeypot.log`，联动 `deploy/fail2ban/`（`ufw` 封禁 24h）；
+   - 应用层在评论、河灯留言与工单表单内置隐形字段蜜罐（`src/honeypot.rs`），命中时静默丢弃（Shadow Drop），零落库、零 AI 审核开销。
 
 ## 影响
 

@@ -18,8 +18,14 @@ describe('Documentation SSOT & drift guards', () => {
         }
         expect(contract).toContain('/api/v1/chat/runs');
         expect(contract).toContain('/api/v1/admin/automation-results');
+        expect(contract).toContain('/api/v1/admin/automation-actions');
+        expect(contract).toContain('/api/v1/me/chat-preferences');
         expect(contract).toContain('/api/v1/admin/image-generation');
         expect(contract).toContain('docs/route-inventory.txt');
+
+        const agentWiki = readFileSync(path.join(REPO_ROOT, 'docs', 'wiki', 'Agent-Integration.md'), 'utf8');
+        expect(agentWiki).not.toContain('/api/v1/chat/{stream,approval}');
+        expect(agentWiki).not.toContain('/api/protected/automation-results');
     });
 
     it('declares explicit cross-repo SSOT ownership in AGENTS.md and docs/README.md', () => {

@@ -79,7 +79,7 @@ Markdown、工具结果及用户内容按低信任数据处理，不能执行其
 候选文章超过 1000 篇时明确拒绝，需缩小范围或使用 `/api/public/search` 分页；不返回截断列表。
 标签预筛不可用时返回服务错误，不降级为全表加载。
 
-聊天新消息沿用 Agent 的 4000 字符上限；页面上下文与确认选项最多 500 字符，确认凭据最多
+聊天新消息上限 8000 字符；页面上下文上限 16 KiB，确认选项最多 500 字符，确认凭据最多
 16384 字节。每条最多 6 张图片；每张数据地址最多 1 MiB，要求合法 base64 与匹配的
 PNG/JPEG/WebP/GIF 文件头。此检查先于会话创建、扣额和消息落库，不会下载远程图片地址。
 聊天上游连接最多 5 秒，流式响应头最多 15 秒，连续 120 秒没有完整 SSE 事件则中止并返回错误；
@@ -90,6 +90,6 @@ PNG/JPEG/WebP/GIF 文件头。此检查先于会话创建、扣额和消息落�
 
 使用随机服务端密钥与最小权限数据库/对象存储账号。生产凭据不进入仓库；发现泄漏按 [SECURITY.md](../SECURITY.md)处理。
 
-边缘层（Nginx）默认开启 `limit_req_zone`（`/api/login` 与 `/api/password/reset` 5 次/分钟、`burst=5`；`/api/` 全局 30 次/秒、`burst=60`）、`limit_conn_zone`（单 IP 并发连接上限）与慢连接超时（`client_body_timeout 10s`、`client_header_timeout 10s`、`send_timeout 30s`、`reset_timedout_connection on`）。后端所有 IP 限流入口均经 `TRUSTED_PROXY_CIDRS`（默认 `127.0.0.1/32,::1/128`）校验真实对端后才采信转发头；`/api/v1/internal/escalations/*` 内部端点强制校验 `X-Internal-Timestamp`（±60s）与绑定方法/路径查询串/请求体的 `X-Internal-Signature` HMAC-SHA256 签名。数据库连接池与登录限流参数可通过 `DB_MAX_CONNECTIONS`（默认 25）、`DB_ACQUIRE_TIMEOUT_SECS`（默认 5）、`LOGIN_MAX_ATTEMPTS`、`LOGIN_WINDOW_SECS` 与 `LOGIN_LOCKOUT_SECS` 调整。
+边缘层（Nginx）默认开启 `limit_req_zone`（`/api/login` 与 `/api/password/reset` 5 次/分钟、`burst=5`；`/api/` 全局 30 次/秒、`burst=60`）、`limit_conn_zone`（单 IP 并发连接上限）与慢连接超时（`client_body_timeout 10s`、`client_header_timeout 10s`、`send_timeout 30s`、`reset_timedout_connection on`），并挂载低交互扫描器蜜罐（`deploy/nginx/snippets/blog-honeypot.conf` 对常见扫描与假调试路径直接 `return 444`，对公网 `/api/v1/internal/*` 强制 `return 404`，统一记入带 `logrotate` 限容的 `/var/log/nginx/honeypot.log`，由 `deploy/fail2ban/` 命中 2 次自动经 `ufw` 封禁 24 小时）。应用层评论、河灯留言与工单表单内置隐形字段蜜罐（`src/honeypot.rs`），命中时静默丢弃且不落库、不消耗 AI 审核额度。后端所有 IP 限流入口均经 `TRUSTED_PROXY_CIDRS`（默认 `127.0.0.1/32,::1/128`）校验真实对端后才采信转发头；`/api/v1/internal/escalations/*` 内部端点强制校验 `X-Internal-Timestamp`（±60s）与绑定方法/路径查询串/请求体的 `X-Internal-Signature` HMAC-SHA256 签名。数据库连接池与登录限流参数可通过 `DB_MAX_CONNECTIONS`（默认 25，连接级强制 `statement_timeout = 15000ms`）、`DB_ACQUIRE_TIMEOUT_SECS`（默认 5）、`LOGIN_MAX_ATTEMPTS`、`LOGIN_WINDOW_SECS` 与 `LOGIN_LOCKOUT_SECS` 调整。
 
 默认测试不连接维护者服务。关键验证包括跨账号和角色拒绝、令牌过期/撤销、确认重放、资源归属、数据库事务与版本冲突。跳过项和未知结果分别报告，不能算作通过。检查和探针不构成完整安全审计保证。

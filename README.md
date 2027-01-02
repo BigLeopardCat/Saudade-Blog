@@ -47,7 +47,7 @@ Rust Edition 2024 + React 18 + PostgreSQL 16 · Optional LangGraph Agent & OAuth
 - **Database-Backed Dynamic SEO/GEO & Lean First Paint**: Site title, description, and author live in PostgreSQL (`web_info`) and are injected dynamically into `index.html`, `/rss.xml`, `/llms.txt`, and `/article/{id}.md` at request time with zero rebuilds. Public reads use weak-ETag `304` caching; `React.lazy` + Vite 8 Rolldown vendor splitting keeps the entry bundle at **71.6 kB**.
 - **Fast Full-Site Search & Safe Media Gallery**: PostgreSQL 16 `pg_trgm` GIN + composite indexes power public aggregate search, UserCenter inbox search, and unified 12-domain Admin search. Supports local storage or optional Cloudflare R2, nested folders, and reference-fenced deletion.
 - **Community & Interactive Polish**: Article comments (with admin direct replies and anchor offset protection), redesigned River Board guestbook, talks, Markdown announcement modals, reader inbox/favorites, and a Dredge-inspired fishing minigame.
-- **Defense-in-Depth Security & Atomic Deploys**: Unified `/api/v1/*` contract with `Idempotency-Key` deduplication, domain-isolated HMAC secrets, trusted-proxy IP checks, and Nginx edge rate limits. CI runs Rust 2024 strict Clippy, real PG16 integration tests, 3-shard Playwright E2E, 8 cross-repo contract drills, and atomic symlink/binary rollback deployment.
+- **Defense-in-Depth Security & Atomic Deploys**: Unified `/api/v1/*` contract with `Idempotency-Key` deduplication, domain-isolated HMAC secrets, trusted-proxy IP checks, Nginx edge rate limits, low-interaction scanner honeypots with `fail2ban` auto-ban, form shadow-drop honeypots, and public `404` isolation on `/api/v1/internal/*`. CI runs Rust 2024 strict Clippy, real PG16 integration tests, 3-shard Playwright E2E, 8 cross-repo contract drills, and atomic symlink/binary rollback deployment.
 
 ---
 
@@ -85,7 +85,7 @@ Saudade-Blog/
 │   ├── tests/              # 60 contract suites + 50 Vitest files + Playwright E2E
 │   └── widget.lock.json    # Pinned chat widget revision & subtree tree-hash lock
 ├── scripts/
-│   ├── migration/pg/       # Numbered PostgreSQL 16 migrations (incl. 0054 search indexes)
+│   ├── migration/pg/       # Numbered PostgreSQL 16 migrations (incl. 0054 search indexes, 0055 chat prefs)
 │   ├── deploy/             # R2 packaging & atomic symlink/binary rollback scripts
 │   └── dev/verify.sh       # Unified local verification entrypoint
 ├── deploy/                 # Docker Compose installer, Nginx templates & systemd sandboxing

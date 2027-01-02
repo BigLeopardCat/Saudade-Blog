@@ -41,6 +41,7 @@
 | `/api/v1/me/talks` · `/board` · `/board/{id}` | `GET`/`DELETE` | 个人说说与河灯留言查看/撤回 |
 | `/api/v1/me/support/{cases,cases/{id},cases/{id}/action,escalations,attachments*}` | `GET`/`POST` | 客服工单、附件上传读取与 ADR-0043 异步升级提交 |
 | `/api/v1/me/fishing` · `/fishing/cast` · `/fishing/reel` | `GET`/`POST` | 服务端权威钓鱼状态、抛竿签发与收杆结算（防作弊 + 追加账本） |
+| `/api/v1/me/chat-preferences` | `GET`/`PUT` | 看板娘偏好设置与用户级审批策略（`strict` / `standard` / `trust` + 服务端不可降级 `safety_floor`） |
 
 ---
 
@@ -64,12 +65,13 @@
   - Agent 聚合图库轨：`GET /api/v1/admin/gallery`、`POST /api/v1/admin/gallery/actions`
   - 后台图库控制台与上传：`POST /api/v1/admin/uploads`、`GET /api/v1/admin/images/r2`、`GET /api/v1/admin/gallery/images`、`PUT /images/{id}`、`GET/POST/DELETE /folders*`、`GET/POST /transfers*`、`POST /image-actions*`
   - AI 生图工作台：`GET /api/v1/admin/image-generation/{options,articles/{id},jobs,jobs/{id}}`、`POST /jobs`、`DELETE /jobs/{id}`、`POST /jobs/{id}/{approve,accept,reject,retry}`
-- **后台定时任务回执**：
+- **后台定时任务回执与受控执行**：
   - `POST /api/v1/admin/automation-results`（按 `runId` 幂等投递 DBOS 定时简报与提醒）
+  - `POST /api/v1/admin/automation-actions`（按 `runId` 幂等执行经管理员事前审批的 5 类定时动作：发说说、发布文章、清理旧通知、归档超时工单等）
 
 > **委托令牌作用域边界**（真源实现见 [src/auth_jwt/delegation/permissions.rs](../src/auth_jwt/delegation/permissions.rs)）：
-> - `Scope::Tools`（5 分钟）：供交互式 Agent 工具使用，放行上述 `/api/v1/*` 聚合读与受控写，严禁访问 `/api/v1/chat/*` 与 `/api/v1/internal/*`。
-> - `Scope::Background`（14 天）：供独立 DBOS Worker 使用，仅放行 5 个显式只读端点（`BACKGROUND_READS`）及 `POST /api/v1/admin/automation-results` 等受控投递端点。
+> - `Scope::Tools`（5 分钟）：供交互式 Agent 工具使用，放行上述 `/api/v1/*` 聚合读、设备遥测与受控写，严禁访问 `/api/v1/chat/*` 与 `/api/v1/internal/*`。
+> - `Scope::Background`（14 天）：供独立 DBOS Worker 使用，仅放行显式只读白名单（`BACKGROUND_READS`）及 `POST /api/v1/admin/automation-results`、`POST /api/v1/admin/automation-actions`、`POST /api/protected/automation-announcements` 等受控端点。
 > - `Scope::Steward`（ADR-0042/0043 硬边界）：仅允许只读 `GET`、`POST /api/v1/admin/automation-results` 及可逆待办写入（`POST /api/v1/admin/todos`、`PATCH /api/v1/admin/todos/{id}`），其余写操作一律在 Rust 边界硬拒绝 `403`。
 
 ---
@@ -89,6 +91,8 @@
 ---
 
 ## 6. 内网服务同步（`/api/v1/internal/*`，独立域密钥 HMAC 验签）
+
+> 公网 Nginx 入口对 `/api/v1/internal/*` 强制返回 `404` 并写入蜜罐日志，仅允许受控内网直连访问。
 
 - `GET /api/v1/internal/rag/articles`：按 `(updated_at, id)` 游标增量导出公开文章（配合 Rust 异步推送 `POST ${AGENT_INTERNAL_BASE}/internal/v1/rag/events`）
 - `GET /api/v1/internal/events`：`domain_event` Outbox 增量消费接口

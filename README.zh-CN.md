@@ -47,7 +47,7 @@ Rust Edition 2024 + React 18 + PostgreSQL 16 · 可选联动 LangGraph Agent 与
 - **动态 SEO / GEO 与极速首屏**：站点标题、简介与署名统一存于 PostgreSQL `web_info`，由 Rust 请求期动态注入 `index.html`、`/rss.xml`、`/llms.txt` 与 `/article/{id}.md`（后台保存即时生效，无需重编前端）；后端提供 `/api/public/*` 弱 ETag 缓存，前端经 `React.lazy` 与 Vite 8 Rolldown 稳定分包将首页入口压至 **71.6 kB**。
 - **全域毫秒检索与图库治理**：内置 PostgreSQL 16 `pg_trgm` GIN + 复合索引，覆盖全站聚合搜索、个人中心消息搜索与后台 12 域统一搜索；图库支持本地存储或可选 Cloudflare R2、多级相册目录与引用栅栏防误删。
 - **社区互动与站内闭环**：文章评论（支持管理员直复与评论锚点防偏移）、河灯留言板、说说动态、Markdown 公告弹窗、读者个人中心（通知/信箱/收藏/额度）与休闲钓鱼小游戏。
-- **生产级安全与原子交付**：统一 `/api/v1/*` 契约 + `Idempotency-Key` 幂等中间件、按域隔离的内部签名密钥、可信代理 IP 校验与 Nginx 边缘限速；CI 覆盖 Rust 2024 严格 Clippy、真 PG16 集成测试、3 分片 Playwright E2E、跨仓 8 项契约演练，以及原子软链/双二进制自动回滚发布。
+- **生产级安全与原子交付**：统一 `/api/v1/*` 契约 + `Idempotency-Key` 幂等中间件、按域隔离的内部签名密钥、可信代理 IP 校验、Nginx 边缘限速与低交互蜜罐/`fail2ban` 自动封禁、表单隐形蜜罐静默丢弃与 `/api/v1/internal/*` 公网 `404` 隔离；CI 覆盖 Rust 2024 严格 Clippy、真 PG16 集成测试、3 分片 Playwright E2E、跨仓 8 项契约演练，以及原子软链/双二进制自动回滚发布。
 
 ---
 
@@ -85,7 +85,7 @@ Saudade-Blog/
 │   ├── tests/              # 60 组契约测试 + 50 组 Vitest 单测 + Playwright E2E
 │   └── widget.lock.json    # 看板娘挂件跨仓版本与子树哈希锁
 ├── scripts/
-│   ├── migration/pg/       # PostgreSQL 16 编号迁移（含 0054 搜索索引）
+│   ├── migration/pg/       # PostgreSQL 16 编号迁移（含 0054 搜索索引、0055 聊天偏好表）
 │   ├── deploy/             # R2 产物打包与原子软链/二进制回滚发布脚本
 │   └── dev/verify.sh       # 本地统一校验入口（前端 / 迁移 / Rust）
 ├── deploy/                 # Docker Compose 一键安装、Nginx 模板与 systemd 隔离配置

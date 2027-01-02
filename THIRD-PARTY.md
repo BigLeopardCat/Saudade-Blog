@@ -54,10 +54,10 @@ Live2D Cubism Core 不属于本仓库 GPL-2.0 的覆盖范围，它由 Live2D �
 
 | 组件 | 用途 | 许可 |
 |---|---|---|
-| antd、@ant-design/icons、@ant-design/charts | UI 组件与图表 | MIT |
+| antd、@ant-design/icons、@ant-design/plots | UI 组件与图表 | MIT |
 | bytemd、@bytemd/react 及 `plugin-*` | Markdown 编辑器与渲染管线 | MIT |
 | KaTeX（`katex`、@bytemd/plugin-math） | 数学公式排版 | MIT |
-| highlight.js（@bytemd/plugin-highlight、react-syntax-highlighter 系） | 代码高亮 | **BSD-3-Clause** |
+| highlight.js（@bytemd/plugin-highlight、`highlight.js/lib/core` 按需语言包） | 代码高亮 | **BSD-3-Clause** |
 | Mermaid（@bytemd/plugin-mermaid） | 图表渲染 | MIT |
 | pixi.js、pixi-live2d-display | 看板娘渲染 | MIT |
 | react、react-dom、react-router-dom | 应用框架与路由 | MIT |

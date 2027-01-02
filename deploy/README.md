@@ -12,7 +12,8 @@ bash deploy/install.sh --site-url http://localhost:8080
 
 - `stack.py`、`docker/`：容器配置生成、镜像构建和新安装入口。
 - `systemd/`：[独立服务账号](service-isolation.md)、沙箱及固定 release 模板。
-- `nginx/`：原生反向代理模板与共享响应头；容器站点由 `stack.py` 生成。
+- `nginx/`：原生反向代理模板、共享响应头与低交互扫描器蜜罐（`snippets/blog-honeypot.conf`）；容器站点由 `stack.py` 生成。
+- `fail2ban/`、`logrotate/`：配合 Nginx 蜜罐日志的 `ufw` 自动封禁规则与日志容量轮转模板。
 - `deploy.env.example`：原生 CI/R2 发布控制配置，不能用作应用运行配置。
 
 已有站点先确定[组件兼容与升级顺序](../docs/compatibility-and-upgrades.md)，维护者准备发行附件时使用[发行维护](releasing.md)。PostgreSQL 基线和编号迁移位于 `scripts/migration/pg/`。
