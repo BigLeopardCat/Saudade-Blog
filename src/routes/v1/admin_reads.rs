@@ -194,6 +194,8 @@ pub struct AdminArticlesQuery {
     pub status: Option<String>,
     pub category_id: Option<i32>,
     pub tag: Option<String>,
+    pub sort: Option<String>,
+    pub max_views: Option<i64>,
     pub page: Option<u64>,
     pub page_size: Option<u64>,
 }
@@ -217,7 +219,8 @@ pub async fn list_articles(
         return *resp;
     }
     let page = query.page.unwrap_or(1).max(1);
-    let page_size = query.page_size.unwrap_or(20).clamp(1, 50);
+    let page_size = query.page_size.unwrap_or(20).clamp(1, 100);
+    let sort = query.sort.as_deref().unwrap_or("updated");
 
     let mut select = note::Entity::find().filter(note::Column::DraftOf.is_null());
     if let Some(cid) = query.category_id {
@@ -247,12 +250,71 @@ pub async fn list_articles(
     if let Some(q) = query.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         select = apply_article_search_filter(select, q);
     }
+    if let Some(max_v) = query.max_views {
+        if max_v < 0 {
+            return envelope::err(
+                StatusCode::BAD_REQUEST,
+                "invalid_max_views",
+                "max_views 不能小于 0",
+            );
+        }
+        select = select.filter(Expr::cust_with_values(
+            "COALESCE((SELECT SUM(cnt) FROM note_view WHERE note_view.note_id = note.id), 0) <= $1",
+            [sea_orm::Value::BigInt(Some(max_v))],
+        ));
+    }
+
+    let ordered = match sort {
+        "latest" => select_article_summary(select.clone())
+            .order_by_desc(note::Column::CreatedAt)
+            .order_by_desc(note::Column::Id),
+        "oldest" => select_article_summary(select.clone())
+            .order_by_asc(note::Column::CreatedAt)
+            .order_by_asc(note::Column::Id),
+        "views" => select_article_summary(select.clone())
+            .order_by(
+                Expr::cust(
+                    "COALESCE((SELECT SUM(cnt) FROM note_view WHERE note_view.note_id = note.id), 0)",
+                ),
+                sea_orm::Order::Desc,
+            )
+            .order_by_desc(note::Column::UpdatedAt)
+            .order_by_desc(note::Column::Id),
+        "views_asc" => select_article_summary(select.clone())
+            .order_by(
+                Expr::cust(
+                    "COALESCE((SELECT SUM(cnt) FROM note_view WHERE note_view.note_id = note.id), 0)",
+                ),
+                sea_orm::Order::Asc,
+            )
+            .order_by_desc(note::Column::UpdatedAt)
+            .order_by_desc(note::Column::Id),
+        "likes" => select_article_summary(select.clone())
+            .order_by(
+                Expr::cust(
+                    "COALESCE((SELECT COUNT(*) FROM note_like WHERE note_like.note_id = note.id), 0)",
+                ),
+                sea_orm::Order::Desc,
+            )
+            .order_by_desc(note::Column::UpdatedAt)
+            .order_by_desc(note::Column::Id),
+        "likes_asc" => select_article_summary(select.clone())
+            .order_by(
+                Expr::cust(
+                    "COALESCE((SELECT COUNT(*) FROM note_like WHERE note_like.note_id = note.id), 0)",
+                ),
+                sea_orm::Order::Asc,
+            )
+            .order_by_desc(note::Column::UpdatedAt)
+            .order_by_desc(note::Column::Id),
+        _ => select_article_summary(select.clone())
+            .order_by_desc(note::Column::UpdatedAt)
+            .order_by_desc(note::Column::Id),
+    };
 
     let (total_res, rows_res) = tokio::join!(
         select.clone().count(&state.db),
-        select_article_summary(select)
-            .order_by_desc(note::Column::UpdatedAt)
-            .order_by_desc(note::Column::Id)
+        ordered
             .offset((page - 1) * page_size)
             .limit(page_size)
             .into_model::<ArticleSummaryRow>()
@@ -379,6 +441,8 @@ pub async fn get_article(
 pub struct ModerationQuery {
     pub resource: Option<String>,
     pub status: Option<String>,
+    pub q: Option<String>,
+    pub before: Option<i32>,
     pub limit: Option<u64>,
 }
 
@@ -403,26 +467,45 @@ pub async fn list_moderation(
         return *resp;
     }
     let resource = query.resource.as_deref().unwrap_or("guestbook");
-    let limit = query.limit.unwrap_or(20).clamp(1, 50);
+    let limit = query.limit.unwrap_or(20).clamp(1, 100);
     let status_code: Option<i32> = match query.status.as_deref() {
         Some("pending") => Some(0),
         Some("approved") => Some(1),
         Some("rejected") => Some(2),
         _ => None,
     };
+    let keyword = query
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
 
     if resource == "comment" {
-        let mut q = note_comment::Entity::find().filter(note_comment::Column::IsDeleted.eq(0));
+        let mut base = note_comment::Entity::find().filter(note_comment::Column::IsDeleted.eq(0));
         if let Some(code) = status_code {
-            q = q.filter(note_comment::Column::Approved.eq(code));
+            base = base.filter(note_comment::Column::Approved.eq(code));
         }
-        match q
-            .order_by_desc(note_comment::Column::CreatedAt)
-            .limit(limit)
-            .all(&state.db)
-            .await
-        {
-            Ok(rows) => envelope::ok(
+        if let Some(kw) = keyword {
+            let pat = like_pattern(kw);
+            base = base.filter(Expr::col(note_comment::Column::Content).ilike(&pat));
+        }
+        let mut paged = base.clone();
+        if let Some(before_id) = query.before.filter(|&v| v > 0) {
+            paged = paged.filter(note_comment::Column::Id.lt(before_id));
+        }
+        let (total_res, rows_res) = tokio::join!(
+            base.count(&state.db),
+            paged
+                .order_by_desc(note_comment::Column::Id)
+                .limit(limit)
+                .all(&state.db),
+        );
+        let total = match total_res {
+            Ok(c) => c as i64,
+            Err(e) => return envelope::db_err("v1_admin_mod_comments_count", &e),
+        };
+        match rows_res {
+            Ok(rows) => envelope::ok_with_meta(
                 rows.into_iter()
                     .map(|c| ModerationItem {
                         id: c.id,
@@ -434,21 +517,40 @@ pub async fn list_moderation(
                         created_at: c.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
                     })
                     .collect::<Vec<_>>(),
+                envelope::V1Meta {
+                    total: Some(total),
+                    page_size: Some(limit),
+                    ..Default::default()
+                },
             ),
             Err(e) => envelope::db_err("v1_admin_mod_comments", &e),
         }
     } else {
-        let mut q = talk::Entity::find().filter(talk::Column::Src.eq("board"));
+        let mut base = talk::Entity::find().filter(talk::Column::Src.eq("board"));
         if let Some(code) = status_code {
-            q = q.filter(talk::Column::Approved.eq(code));
+            base = base.filter(talk::Column::Approved.eq(code));
         }
-        match q
-            .order_by_desc(talk::Column::CreatedAt)
-            .limit(limit)
-            .all(&state.db)
-            .await
-        {
-            Ok(rows) => envelope::ok(
+        if let Some(kw) = keyword {
+            let pat = like_pattern(kw);
+            base = base.filter(Expr::col(talk::Column::Content).ilike(&pat));
+        }
+        let mut paged = base.clone();
+        if let Some(before_id) = query.before.filter(|&v| v > 0) {
+            paged = paged.filter(talk::Column::Id.lt(before_id));
+        }
+        let (total_res, rows_res) = tokio::join!(
+            base.count(&state.db),
+            paged
+                .order_by_desc(talk::Column::Id)
+                .limit(limit)
+                .all(&state.db),
+        );
+        let total = match total_res {
+            Ok(c) => c as i64,
+            Err(e) => return envelope::db_err("v1_admin_mod_guestbook_count", &e),
+        };
+        match rows_res {
+            Ok(rows) => envelope::ok_with_meta(
                 rows.into_iter()
                     .map(|t| ModerationItem {
                         id: t.id,
@@ -460,6 +562,11 @@ pub async fn list_moderation(
                         created_at: t.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
                     })
                     .collect::<Vec<_>>(),
+                envelope::V1Meta {
+                    total: Some(total),
+                    page_size: Some(limit),
+                    ..Default::default()
+                },
             ),
             Err(e) => envelope::db_err("v1_admin_mod_guestbook", &e),
         }
@@ -568,7 +675,9 @@ pub async fn list_accounts(
 
 #[derive(Default, Deserialize)]
 pub struct TodosQuery {
+    pub q: Option<String>,
     pub include_done: Option<bool>,
+    pub before: Option<i32>,
     pub limit: Option<u64>,
 }
 
@@ -597,6 +706,13 @@ pub async fn list_todos(
     if !query.include_done.unwrap_or(false) {
         select = select.filter(dashboard_todo::Column::Done.eq(false));
     }
+    if let Some(kw) = query.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let pat = like_pattern(kw);
+        select = select.filter(Expr::col(dashboard_todo::Column::Text).ilike(&pat));
+    }
+    if let Some(before_id) = query.before.filter(|&v| v > 0) {
+        select = select.filter(dashboard_todo::Column::Id.lt(before_id));
+    }
     match select
         .order_by_asc(dashboard_todo::Column::Done)
         .order_by_asc(dashboard_todo::Column::SortOrder)
@@ -622,6 +738,8 @@ pub async fn list_todos(
 
 #[derive(Default, Deserialize)]
 pub struct LimitQuery {
+    pub q: Option<String>,
+    pub before: Option<i32>,
     pub limit: Option<u64>,
 }
 
@@ -742,14 +860,33 @@ pub async fn list_announcements(
     if let Err(resp) = require_admin(&state.db, &headers).await {
         return *resp;
     }
-    let limit = query.limit.unwrap_or(20).clamp(1, 50);
-    match announcement::Entity::find()
-        .order_by_desc(announcement::Column::Id)
-        .limit(limit)
-        .all(&state.db)
-        .await
-    {
-        Ok(rows) => envelope::ok(
+    let limit = query.limit.unwrap_or(20).clamp(1, 100);
+    let mut base = announcement::Entity::find();
+    if let Some(kw) = query.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let pat = like_pattern(kw);
+        base = base.filter(
+            Condition::any()
+                .add(Expr::col(announcement::Column::Title).ilike(&pat))
+                .add(Expr::col(announcement::Column::Content).ilike(&pat)),
+        );
+    }
+    let mut paged = base.clone();
+    if let Some(before_id) = query.before.filter(|&v| v > 0) {
+        paged = paged.filter(announcement::Column::Id.lt(before_id));
+    }
+    let (total_res, rows_res) = tokio::join!(
+        base.count(&state.db),
+        paged
+            .order_by_desc(announcement::Column::Id)
+            .limit(limit)
+            .all(&state.db),
+    );
+    let total = match total_res {
+        Ok(c) => c as i64,
+        Err(e) => return envelope::db_err("v1_admin_announcements_count", &e),
+    };
+    match rows_res {
+        Ok(rows) => envelope::ok_with_meta(
             rows.into_iter()
                 .map(|a| super::public::AnnouncementItem {
                     id: a.id,
@@ -760,6 +897,11 @@ pub async fn list_announcements(
                         .map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
                 })
                 .collect::<Vec<_>>(),
+            envelope::V1Meta {
+                total: Some(total),
+                page_size: Some(limit),
+                ..Default::default()
+            },
         ),
         Err(e) => envelope::db_err("v1_admin_announcements", &e),
     }

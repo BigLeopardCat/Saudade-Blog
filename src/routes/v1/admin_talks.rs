@@ -10,8 +10,8 @@ use axum::{
     Json,
 };
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
-    Set,
+    ActiveModelTrait, ColumnTrait, Condition, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
+    QuerySelect, Set,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -31,6 +31,7 @@ use super::{
 #[derive(Debug, Deserialize)]
 pub struct TalkListQuery {
     pub q: Option<String>,
+    pub before: Option<i32>,
     pub limit: Option<u64>,
 }
 
@@ -99,13 +100,11 @@ pub async fn list_talks(
     if let Err(resp) = require_admin(&state.db, &headers).await {
         return *resp;
     }
-    let limit = query.limit.unwrap_or(20).clamp(1, 50);
-    let mut select = talk::Entity::find()
-        .filter(talk::Column::Src.eq("talk"))
-        .order_by_desc(talk::Column::Id);
+    let limit = query.limit.unwrap_or(20).clamp(1, 100);
+    let mut base = talk::Entity::find().filter(talk::Column::Src.eq("talk"));
     if let Some(keyword) = query.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         let pat = format!("%{}%", crate::search_core::like_escape(keyword));
-        select = select.filter(
+        base = base.filter(
             Condition::any()
                 .add(sea_orm::sea_query::extension::postgres::PgExpr::ilike(
                     sea_orm::sea_query::Expr::col(talk::Column::Title),
@@ -117,10 +116,32 @@ pub async fn list_talks(
                 )),
         );
     }
-    match select.limit(limit).all(&state.db).await {
+    let mut paged = base.clone();
+    if let Some(before_id) = query.before.filter(|&v| v > 0) {
+        paged = paged.filter(talk::Column::Id.lt(before_id));
+    }
+    let (total_res, rows_res) = tokio::join!(
+        base.count(&state.db),
+        paged
+            .order_by_desc(talk::Column::Id)
+            .limit(limit)
+            .all(&state.db),
+    );
+    let total = match total_res {
+        Ok(c) => c as i64,
+        Err(err) => return envelope::db_err("v1_admin_list_talks_count", &err),
+    };
+    match rows_res {
         Ok(rows) => {
             let items: Vec<TalkItem> = rows.into_iter().map(TalkItem::from).collect();
-            envelope::ok(items)
+            envelope::ok_with_meta(
+                items,
+                envelope::V1Meta {
+                    total: Some(total),
+                    page_size: Some(limit),
+                    ..Default::default()
+                },
+            )
         }
         Err(err) => envelope::db_err("v1_admin_list_talks", &err),
     }

@@ -78,6 +78,8 @@ pub struct PublicArticlesQuery {
     pub category_id: Option<i32>,
     pub tag: Option<String>,
     pub sort: Option<String>,
+    pub max_views: Option<i64>,
+    pub min_views: Option<i64>,
     pub top_only: Option<bool>,
     pub page: Option<u64>,
     pub page_size: Option<u64>,
@@ -427,7 +429,7 @@ pub async fn list_articles(
     Query(query): Query<PublicArticlesQuery>,
 ) -> Response {
     let page = query.page.unwrap_or(1).max(1);
-    let page_size = query.page_size.unwrap_or(10).clamp(1, 50);
+    let page_size = query.page_size.unwrap_or(10).clamp(1, 100);
     let sort = query.sort.as_deref().unwrap_or("latest");
 
     let requested_ids: Option<Vec<i32>> = match query
@@ -494,8 +496,37 @@ pub async fn list_articles(
     if let Some(q) = query.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         select = apply_article_search_filter(select, q);
     }
+    if let Some(max_v) = query.max_views {
+        if max_v < 0 {
+            return envelope::err(
+                StatusCode::BAD_REQUEST,
+                "invalid_max_views",
+                "max_views 不能小于 0",
+            );
+        }
+        select = select.filter(Expr::cust_with_values(
+            "COALESCE((SELECT SUM(cnt) FROM note_view WHERE note_view.note_id = note.id), 0) <= $1",
+            [sea_orm::Value::BigInt(Some(max_v))],
+        ));
+    }
+    if let Some(min_v) = query.min_views {
+        if min_v < 0 {
+            return envelope::err(
+                StatusCode::BAD_REQUEST,
+                "invalid_min_views",
+                "min_views 不能小于 0",
+            );
+        }
+        select = select.filter(Expr::cust_with_values(
+            "COALESCE((SELECT SUM(cnt) FROM note_view WHERE note_view.note_id = note.id), 0) >= $1",
+            [sea_orm::Value::BigInt(Some(min_v))],
+        ));
+    }
 
     let ordered = match sort {
+        "oldest" => select_article_summary(select.clone())
+            .order_by_asc(note::Column::CreatedAt)
+            .order_by_asc(note::Column::Id),
         "views" => select_article_summary(select.clone())
             .order_by(
                 Expr::cust(
@@ -505,12 +536,30 @@ pub async fn list_articles(
             )
             .order_by_desc(note::Column::CreatedAt)
             .order_by_desc(note::Column::Id),
+        "views_asc" => select_article_summary(select.clone())
+            .order_by(
+                Expr::cust(
+                    "COALESCE((SELECT SUM(cnt) FROM note_view WHERE note_view.note_id = note.id), 0)",
+                ),
+                sea_orm::Order::Asc,
+            )
+            .order_by_desc(note::Column::CreatedAt)
+            .order_by_desc(note::Column::Id),
         "likes" => select_article_summary(select.clone())
             .order_by(
                 Expr::cust(
                     "COALESCE((SELECT COUNT(*) FROM note_like WHERE note_like.note_id = note.id), 0)",
                 ),
                 sea_orm::Order::Desc,
+            )
+            .order_by_desc(note::Column::CreatedAt)
+            .order_by_desc(note::Column::Id),
+        "likes_asc" => select_article_summary(select.clone())
+            .order_by(
+                Expr::cust(
+                    "COALESCE((SELECT COUNT(*) FROM note_like WHERE note_like.note_id = note.id), 0)",
+                ),
+                sea_orm::Order::Asc,
             )
             .order_by_desc(note::Column::CreatedAt)
             .order_by_desc(note::Column::Id),
