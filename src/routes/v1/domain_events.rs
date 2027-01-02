@@ -6,8 +6,8 @@
 //!    `support_case.created`, `guestbook.created`, `user.registered`, etc.).
 
 use axum::{
-    extract::{Query, State},
-    http::{HeaderMap, StatusCode},
+    extract::{OriginalUri, Query, State},
+    http::{HeaderMap, Method, StatusCode},
     response::Response,
 };
 use sea_orm::{ConnectionTrait, DatabaseBackend, FromQueryResult, Statement, Value};
@@ -122,9 +122,14 @@ fn valid_prefix(raw: &str) -> bool {
 pub async fn list_events(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
     Query(query): Query<EventsFeedQuery>,
 ) -> Response {
-    if !rag_webhook::verify_rag_token(&headers) {
+    let path_and_query = uri
+        .path_and_query()
+        .map(|pq| pq.as_str())
+        .unwrap_or("/api/v1/internal/events");
+    if !rag_webhook::verify_rag_request_signature(&headers, &Method::GET, path_and_query, b"") {
         return envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "内部同步凭据无效");
     }
 

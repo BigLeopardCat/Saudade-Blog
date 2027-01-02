@@ -6,8 +6,8 @@
 
 use axum::{
     body::Bytes,
-    extract::State,
-    http::{HeaderMap, StatusCode},
+    extract::{OriginalUri, State},
+    http::{HeaderMap, Method, StatusCode},
     response::Response,
 };
 use sea_orm::EntityTrait;
@@ -43,9 +43,14 @@ struct MintResponse {
 pub async fn mint_delegation(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
     body: Bytes,
 ) -> Response {
-    if !rag_webhook::verify_mcp_mint_signature(&headers, &body) {
+    let path_and_query = uri
+        .path_and_query()
+        .map(|pq| pq.as_str())
+        .unwrap_or("/api/v1/internal/mcp/mint-delegation");
+    if !rag_webhook::verify_mcp_mint_signature(&headers, &Method::POST, path_and_query, &body) {
         return envelope::err(
             StatusCode::UNAUTHORIZED,
             "invalid_signature",

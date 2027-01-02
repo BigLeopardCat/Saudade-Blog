@@ -9,8 +9,8 @@ use async_stream::stream;
 use axum::{
     Json,
     body::Bytes,
-    extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode},
+    extract::{OriginalUri, Path, Query, State},
+    http::{HeaderMap, Method, StatusCode},
     response::{
         IntoResponse, Response,
         sse::{Event, KeepAlive, Sse},
@@ -1042,13 +1042,18 @@ pub async fn rewind_conversation(
 pub async fn settle_run(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
     Path(run_id): Path<String>,
     body: Bytes,
 ) -> Response {
     if !valid_run_id(&run_id) {
         return envelope::err(StatusCode::BAD_REQUEST, "invalid_run_id", "无效的 run_id");
     }
-    if !rag_webhook::verify_run_settle_signature(&headers, &body) {
+    let path_and_query = uri
+        .path_and_query()
+        .map(|pq| pq.as_str())
+        .unwrap_or(uri.path());
+    if !rag_webhook::verify_run_settle_signature(&headers, &Method::POST, path_and_query, &body) {
         return envelope::err(
             StatusCode::UNAUTHORIZED,
             "invalid_signature",

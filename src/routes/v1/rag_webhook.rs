@@ -4,7 +4,7 @@
 //! 1. Non-blocking HMAC-signed article change webhooks pushed to the Agent service.
 //! 2. Cursor-based incremental article export (`GET /api/v1/internal/rag/articles`) for cold-start/backfill.
 
-use aws_lc_rs::{constant_time, hmac};
+use aws_lc_rs::hmac;
 use axum::{
     extract::{OriginalUri, Query, State},
     http::{HeaderMap, Method, StatusCode},
@@ -14,7 +14,11 @@ use chrono::{NaiveDateTime, Utc};
 use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, OnceLock},
+    time::Duration,
+};
 
 use crate::{
     entity::{category, note},
@@ -38,6 +42,44 @@ struct RagEventPayload {
 }
 
 const MAX_INTERNAL_TIMESTAMP_SKEW_SECS: i64 = 60;
+const MAX_INTERNAL_REPLAY_TTL_SECS: i64 = 65;
+const MAX_INTERNAL_REPLAY_ENTRIES: usize = 8192;
+
+fn internal_replay_cache() -> &'static Mutex<HashMap<[u8; 32], i64>> {
+    static CACHE: OnceLock<Mutex<HashMap<[u8; 32], i64>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn record_verified_nonce(ts: &str, nonce: &str, tag: &[u8]) -> bool {
+    let now = Utc::now().timestamp();
+    let mut hasher = Sha256::new();
+    hasher.update(ts.as_bytes());
+    hasher.update(b"\n");
+    hasher.update(nonce.as_bytes());
+    hasher.update(b"\n");
+    hasher.update(tag);
+    let fingerprint: [u8; 32] = hasher.finalize().into();
+
+    let Ok(mut guard) = internal_replay_cache().lock() else {
+        return false;
+    };
+    if guard.len() >= 256 {
+        let cutoff = now - MAX_INTERNAL_REPLAY_TTL_SECS;
+        guard.retain(|_, seen_at| *seen_at >= cutoff);
+    }
+    if guard.contains_key(&fingerprint) {
+        return false;
+    }
+    if guard.len() >= MAX_INTERNAL_REPLAY_ENTRIES {
+        let cutoff = now - MAX_INTERNAL_REPLAY_TTL_SECS;
+        guard.retain(|_, seen_at| *seen_at >= cutoff);
+        if guard.len() >= MAX_INTERNAL_REPLAY_ENTRIES {
+            return false;
+        }
+    }
+    guard.insert(fingerprint, now);
+    true
+}
 
 /// Compute lowercase hex HMAC-SHA256 using `aws-lc-rs`.
 pub fn hmac_sha256_hex(secret: &[u8], message: &[u8]) -> String {
@@ -78,13 +120,17 @@ fn build_signed_payload(timestamp: &str, body: &[u8]) -> Vec<u8> {
 
 fn build_signed_request_payload(
     timestamp: &str,
+    nonce: &str,
     method: &str,
     path_and_query: &str,
     body: &[u8],
 ) -> Vec<u8> {
-    let mut payload =
-        Vec::with_capacity(timestamp.len() + method.len() + path_and_query.len() + 3 + body.len());
+    let mut payload = Vec::with_capacity(
+        timestamp.len() + nonce.len() + method.len() + path_and_query.len() + 4 + body.len(),
+    );
     payload.extend_from_slice(timestamp.as_bytes());
+    payload.push(b'\n');
+    payload.extend_from_slice(nonce.as_bytes());
     payload.push(b'\n');
     payload.extend_from_slice(method.as_bytes());
     payload.push(b'\n');
@@ -94,7 +140,14 @@ fn build_signed_request_payload(
     payload
 }
 
-fn extract_signed_headers(headers: &HeaderMap) -> Option<(String, Vec<u8>)> {
+fn valid_internal_nonce(raw: &str) -> bool {
+    (16..=64).contains(&raw.len())
+        && raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn extract_signed_request_headers(headers: &HeaderMap) -> Option<(String, String, Vec<u8>)> {
     let ts_str = headers
         .get("x-internal-timestamp")
         .and_then(|v| v.to_str().ok())
@@ -104,6 +157,11 @@ fn extract_signed_headers(headers: &HeaderMap) -> Option<(String, Vec<u8>)> {
     if (Utc::now().timestamp() - ts).abs() > MAX_INTERNAL_TIMESTAMP_SKEW_SECS {
         return None;
     }
+    let nonce = headers
+        .get("x-internal-nonce")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| valid_internal_nonce(s))?;
     let given_hex = headers
         .get("x-internal-signature")
         .and_then(|v| v.to_str().ok())
@@ -111,28 +169,11 @@ fn extract_signed_headers(headers: &HeaderMap) -> Option<(String, Vec<u8>)> {
         .and_then(|s| s.strip_prefix("sha256="))
         .map(|s| s.trim().to_ascii_lowercase())?;
     let given_tag = hex::decode(&given_hex).ok()?;
-    Some((ts_str.to_owned(), given_tag))
+    Some((ts_str.to_owned(), nonce.to_owned(), given_tag))
 }
 
-/// Verify `X-Internal-Timestamp` (±60s) and `X-Internal-Signature: sha256=<hex>` in constant time.
-pub(super) fn verify_internal_signature_with_secret(
-    headers: &HeaderMap,
-    body: &[u8],
-    secret: Option<String>,
-) -> bool {
-    let Some(secret) = secret else {
-        return false;
-    };
-    let Some((ts_str, given_tag)) = extract_signed_headers(headers) else {
-        return false;
-    };
-    let key = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
-    let signed_payload = build_signed_payload(&ts_str, body);
-    hmac::verify(&key, &signed_payload, &given_tag).is_ok()
-}
-
-/// Verify endpoint-scoped `X-Internal-Timestamp` (±60s) + `X-Internal-Signature` bound to
-/// `<timestamp>\n<METHOD>\n<path_and_query>\n<body>`.
+/// Verify endpoint-scoped `X-Internal-Timestamp` (±60s) + `X-Internal-Nonce` (single-use within
+/// 65s) + `X-Internal-Signature` bound to `<timestamp>\n<nonce>\n<METHOD>\n<path_and_query>\n<body>`.
 pub(super) fn verify_internal_request_signature_with_secret(
     headers: &HeaderMap,
     method: &axum::http::Method,
@@ -143,13 +184,31 @@ pub(super) fn verify_internal_request_signature_with_secret(
     let Some(secret) = secret else {
         return false;
     };
-    let Some((ts_str, given_tag)) = extract_signed_headers(headers) else {
+    let Some((ts_str, nonce, given_tag)) = extract_signed_request_headers(headers) else {
         return false;
     };
     let key = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
     let signed_payload =
-        build_signed_request_payload(&ts_str, method.as_str(), path_and_query, body);
-    hmac::verify(&key, &signed_payload, &given_tag).is_ok()
+        build_signed_request_payload(&ts_str, &nonce, method.as_str(), path_and_query, body);
+    if hmac::verify(&key, &signed_payload, &given_tag).is_err() {
+        return false;
+    }
+    record_verified_nonce(&ts_str, &nonce, &given_tag)
+}
+
+pub(super) fn verify_rag_request_signature(
+    headers: &HeaderMap,
+    method: &axum::http::Method,
+    path_and_query: &str,
+    body: &[u8],
+) -> bool {
+    verify_internal_request_signature_with_secret(
+        headers,
+        method,
+        path_and_query,
+        body,
+        rag_webhook_secret(),
+    )
 }
 
 pub(super) fn verify_internal_escalation_signature(
@@ -167,12 +226,49 @@ pub(super) fn verify_internal_escalation_signature(
     )
 }
 
-pub(super) fn verify_mcp_mint_signature(headers: &HeaderMap, body: &[u8]) -> bool {
-    verify_internal_signature_with_secret(headers, body, mcp_mint_secret())
+pub(super) fn verify_internal_message_signature(
+    headers: &HeaderMap,
+    method: &axum::http::Method,
+    path_and_query: &str,
+    body: &[u8],
+) -> bool {
+    verify_internal_request_signature_with_secret(
+        headers,
+        method,
+        path_and_query,
+        body,
+        internal_message_secret(),
+    )
 }
 
-pub(super) fn verify_run_settle_signature(headers: &HeaderMap, body: &[u8]) -> bool {
-    verify_internal_signature_with_secret(headers, body, run_settle_secret())
+pub(super) fn verify_mcp_mint_signature(
+    headers: &HeaderMap,
+    method: &axum::http::Method,
+    path_and_query: &str,
+    body: &[u8],
+) -> bool {
+    verify_internal_request_signature_with_secret(
+        headers,
+        method,
+        path_and_query,
+        body,
+        mcp_mint_secret(),
+    )
+}
+
+pub(super) fn verify_run_settle_signature(
+    headers: &HeaderMap,
+    method: &axum::http::Method,
+    path_and_query: &str,
+    body: &[u8],
+) -> bool {
+    verify_internal_request_signature_with_secret(
+        headers,
+        method,
+        path_and_query,
+        body,
+        run_settle_secret(),
+    )
 }
 
 fn agent_internal_base() -> Option<String> {
@@ -320,32 +416,6 @@ pub struct RagExportPage {
     pub has_more: bool,
 }
 
-fn verify_internal_token_with_secret(headers: &HeaderMap, secret: Option<String>) -> bool {
-    let Some(expected) = secret else {
-        return false;
-    };
-    let Some(given) = headers
-        .get(axum::http::header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .map(str::trim)
-    else {
-        return false;
-    };
-    let given_digest = Sha256::digest(given.as_bytes());
-    let expected_digest = Sha256::digest(expected.as_bytes());
-    constant_time::verify_slices_are_equal(given_digest.as_slice(), expected_digest.as_slice())
-        .is_ok()
-}
-
-pub(super) fn verify_rag_token(headers: &HeaderMap) -> bool {
-    verify_internal_token_with_secret(headers, rag_webhook_secret())
-}
-
-pub(super) fn verify_internal_message_token(headers: &HeaderMap) -> bool {
-    verify_internal_token_with_secret(headers, internal_message_secret())
-}
-
 /// `GET /api/v1/internal/rag/articles` — lightweight cursor export without full-table hashing.
 pub async fn export_incremental(
     State(state): State<Arc<AppState>>,
@@ -357,14 +427,7 @@ pub async fn export_incremental(
         .path_and_query()
         .map(|pq| pq.as_str())
         .unwrap_or("/api/v1/internal/rag/articles");
-    let hmac_ok = verify_internal_request_signature_with_secret(
-        &headers,
-        &Method::GET,
-        path_and_query,
-        b"",
-        rag_webhook_secret(),
-    );
-    if !hmac_ok && !verify_rag_token(&headers) {
+    if !verify_rag_request_signature(&headers, &Method::GET, path_and_query, b"") {
         return envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "内部同步凭据无效");
     }
 
@@ -491,75 +554,26 @@ mod tests {
     }
 
     #[test]
-    fn internal_signature_enforces_timestamp_anti_replay() {
-        let secret = "f18c4218cf7e40888958d8cfc85e2419".to_string();
-        let body = br#"{"uid":1}"#;
-        let now_ts = Utc::now().timestamp();
-        let ts = now_ts.to_string();
-        let sig = format!(
-            "sha256={}",
-            hmac_sha256_hex(secret.as_bytes(), &build_signed_payload(&ts, body))
-        );
-
-        let mut ok_headers = HeaderMap::new();
-        ok_headers.insert("x-internal-timestamp", ts.parse().unwrap());
-        ok_headers.insert("x-internal-signature", sig.parse().unwrap());
-        assert!(verify_internal_signature_with_secret(
-            &ok_headers,
-            body,
-            Some(secret.clone())
-        ));
-
-        // Missing timestamp rejected.
-        let mut no_ts = HeaderMap::new();
-        no_ts.insert("x-internal-signature", sig.parse().unwrap());
-        assert!(!verify_internal_signature_with_secret(
-            &no_ts,
-            body,
-            Some(secret.clone())
-        ));
-
-        // Stale timestamp (>60s) rejected even with valid signature.
-        let stale_ts = (now_ts - 120).to_string();
-        let stale_sig = format!(
-            "sha256={}",
-            hmac_sha256_hex(secret.as_bytes(), &build_signed_payload(&stale_ts, body))
-        );
-        let mut stale_headers = HeaderMap::new();
-        stale_headers.insert("x-internal-timestamp", stale_ts.parse().unwrap());
-        stale_headers.insert("x-internal-signature", stale_sig.parse().unwrap());
-        assert!(!verify_internal_signature_with_secret(
-            &stale_headers,
-            body,
-            Some(secret)
-        ));
-    }
-
-    #[test]
-    fn internal_request_signature_binds_method_path_query_and_body() {
+    fn internal_request_signature_binds_method_path_nonce_and_blocks_replay() {
         let secret = "e91a5420bc3f4711906a1d88f274c310".to_string();
         let path_q = "/api/v1/internal/escalations/91/auto-approve";
         let body = br#"{"version":1,"note":"ok"}"#;
-        let ts = Utc::now().timestamp().to_string();
+        let now_ts = Utc::now().timestamp();
+        let ts = now_ts.to_string();
+        let nonce = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
         let sig = format!(
             "sha256={}",
             hmac_sha256_hex(
                 secret.as_bytes(),
-                &build_signed_request_payload(&ts, "POST", path_q, body),
+                &build_signed_request_payload(&ts, nonce, "POST", path_q, body),
             )
         );
         let mut headers = HeaderMap::new();
         headers.insert("x-internal-timestamp", ts.parse().unwrap());
+        headers.insert("x-internal-nonce", nonce.parse().unwrap());
         headers.insert("x-internal-signature", sig.parse().unwrap());
 
-        assert!(verify_internal_request_signature_with_secret(
-            &headers,
-            &axum::http::Method::POST,
-            path_q,
-            body,
-            Some(secret.clone()),
-        ));
-        // Wrong method rejected.
+        // Wrong method / path / body fail BEFORE recording nonce.
         assert!(!verify_internal_request_signature_with_secret(
             &headers,
             &axum::http::Method::GET,
@@ -567,7 +581,6 @@ mod tests {
             body,
             Some(secret.clone()),
         ));
-        // Wrong path/target ID rejected (prevents cross-endpoint replay).
         assert!(!verify_internal_request_signature_with_secret(
             &headers,
             &axum::http::Method::POST,
@@ -575,12 +588,62 @@ mod tests {
             body,
             Some(secret.clone()),
         ));
-        // Tampered body rejected.
         assert!(!verify_internal_request_signature_with_secret(
             &headers,
             &axum::http::Method::POST,
             path_q,
             br#"{"version":2,"note":"ok"}"#,
+            Some(secret.clone()),
+        ));
+
+        // First valid presentation succeeds.
+        assert!(verify_internal_request_signature_with_secret(
+            &headers,
+            &axum::http::Method::POST,
+            path_q,
+            body,
+            Some(secret.clone()),
+        ));
+        // Immediate replay within ±60s is rejected by the nonce replay cache.
+        assert!(!verify_internal_request_signature_with_secret(
+            &headers,
+            &axum::http::Method::POST,
+            path_q,
+            body,
+            Some(secret.clone()),
+        ));
+
+        // Missing nonce rejected.
+        let mut no_nonce = HeaderMap::new();
+        no_nonce.insert("x-internal-timestamp", ts.parse().unwrap());
+        no_nonce.insert("x-internal-signature", sig.parse().unwrap());
+        assert!(!verify_internal_request_signature_with_secret(
+            &no_nonce,
+            &axum::http::Method::POST,
+            path_q,
+            body,
+            Some(secret.clone()),
+        ));
+
+        // Stale timestamp (>60s) rejected even with fresh nonce and valid HMAC.
+        let stale_ts = (now_ts - 120).to_string();
+        let stale_nonce = "11223344556677889900aabbccddeeff";
+        let stale_sig = format!(
+            "sha256={}",
+            hmac_sha256_hex(
+                secret.as_bytes(),
+                &build_signed_request_payload(&stale_ts, stale_nonce, "POST", path_q, body),
+            )
+        );
+        let mut stale_headers = HeaderMap::new();
+        stale_headers.insert("x-internal-timestamp", stale_ts.parse().unwrap());
+        stale_headers.insert("x-internal-nonce", stale_nonce.parse().unwrap());
+        stale_headers.insert("x-internal-signature", stale_sig.parse().unwrap());
+        assert!(!verify_internal_request_signature_with_secret(
+            &stale_headers,
+            &axum::http::Method::POST,
+            path_q,
+            body,
             Some(secret),
         ));
     }

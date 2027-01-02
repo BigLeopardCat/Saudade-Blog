@@ -3,8 +3,8 @@
 use axum::{
     Json,
     body::Bytes,
-    extract::{ConnectInfo, Extension, Query, State},
-    http::{HeaderMap, StatusCode},
+    extract::{ConnectInfo, Extension, OriginalUri, Query, State},
+    http::{HeaderMap, Method, StatusCode},
     response::Response,
 };
 use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
@@ -21,7 +21,12 @@ use std::{
 
 use crate::routes::{AppState, auth::client_ip_from_connect};
 
-use super::{auth::require_user, envelope, rag_webhook};
+use super::{
+    auth::require_user,
+    envelope,
+    idempotency::{IdempotencyContext, hash_payload, parse_key, run_idempotent},
+    rag_webhook,
+};
 
 const FISH_IDS: &[&str] = &["sardine", "mackerel", "salmon", "koi", "golden_tuna"];
 const TRASH_IDS: &[&str] = &["boot", "can", "sign_404"];
@@ -506,7 +511,7 @@ pub struct ReelResponse {
     pub stats: FishingStatsDto,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct InternalGrantBaitRequest {
     pub user_id: i32,
     pub amount: i32,
@@ -1002,19 +1007,36 @@ pub async fn settle_my_reel(
     })
 }
 
-/// `POST /api/v1/internal/fishing/grant-bait` — Agent-only HMAC-signed bait gifting (clamped to cap 25).
+/// `POST /api/v1/internal/fishing/grant-bait` — Agent-only HMAC-signed idempotent bait gifting (clamped to cap 25).
 pub async fn internal_grant_bait(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
     body: Bytes,
 ) -> Response {
-    if !rag_webhook::verify_run_settle_signature(&headers, &body) {
+    let path_and_query = uri
+        .path_and_query()
+        .map(|pq| pq.as_str())
+        .unwrap_or("/api/v1/internal/fishing/grant-bait");
+    if !rag_webhook::verify_run_settle_signature(&headers, &Method::POST, path_and_query, &body) {
         return envelope::err(
             StatusCode::UNAUTHORIZED,
             "INVALID_SIGNATURE",
             "Internal agent signature verification failed",
         );
     }
+
+    let idem_key = match parse_key(&headers) {
+        Ok(Some(k)) => k,
+        Ok(None) => {
+            return envelope::err(
+                StatusCode::BAD_REQUEST,
+                "MISSING_IDEMPOTENCY_KEY",
+                "Idempotency-Key header is required for grant-bait",
+            );
+        }
+        Err(resp) => return *resp,
+    };
 
     let req: InternalGrantBaitRequest = match serde_json::from_slice(&body) {
         Ok(r) => r,
@@ -1035,125 +1057,137 @@ pub async fn internal_grant_bait(
         );
     }
 
-    let txn = match state.db.begin().await {
-        Ok(t) => t,
-        Err(err) => {
+    let ctx = IdempotencyContext {
+        actor_id: req.user_id,
+        method: "POST",
+        path: "/api/v1/internal/fishing/grant-bait".to_owned(),
+        key: idem_key,
+        request_hash: hash_payload(&req),
+    };
+    let state_op = Arc::clone(&state);
+
+    run_idempotent(&state.db, Some(ctx), || async move {
+        let txn = state_op.db.begin().await.map_err(|err| {
             tracing::error!("internal_grant_bait begin txn error: {err}");
-            return envelope::err(
+            envelope::err(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "DB_ERROR",
                 "Database transaction failed",
-            );
-        }
-    };
+            )
+        })?;
 
-    let ensure_stmt = Statement::from_sql_and_values(
-        DatabaseBackend::Postgres,
-        "INSERT INTO user_fishing_stats (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
-        vec![req.user_id.into()],
-    );
-    if let Err(err) = txn.execute(ensure_stmt).await {
-        tracing::error!("internal_grant_bait ensure error: {err}");
-        let _ = txn.rollback().await;
-        return envelope::err(
-            StatusCode::BAD_REQUEST,
-            "USER_NOT_FOUND",
-            "Target user does not exist",
+        let ensure_stmt = Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "INSERT INTO user_fishing_stats (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+            vec![req.user_id.into()],
         );
-    }
-
-    let lock_stmt = Statement::from_sql_and_values(
-        DatabaseBackend::Postgres,
-        "SELECT inventory_total, stolen_total, lifetime_stolen, crab_pinches, trash_total, \
-         inventory_counts, stolen_counts, discovered_ids, last_catch_id, daily_catches, \
-         (daily_date = CURRENT_DATE) AS is_today, \
-         bait_count, (bait_refreshed_date = CURRENT_DATE) AS bait_refreshed_today \
-         FROM user_fishing_stats WHERE user_id = $1 FOR UPDATE",
-        vec![req.user_id.into()],
-    );
-    let row = match StatsRow::find_by_statement(lock_stmt).one(&txn).await {
-        Ok(Some(r)) => r,
-        Ok(None) | Err(_) => {
+        if let Err(err) = txn.execute(ensure_stmt).await {
+            tracing::error!("internal_grant_bait ensure error: {err}");
             let _ = txn.rollback().await;
-            return envelope::err(
+            return Err(envelope::err(
+                StatusCode::BAD_REQUEST,
+                "USER_NOT_FOUND",
+                "Target user does not exist",
+            ));
+        }
+
+        let lock_stmt = Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "SELECT inventory_total, stolen_total, lifetime_stolen, crab_pinches, trash_total, \
+             inventory_counts, stolen_counts, discovered_ids, last_catch_id, daily_catches, \
+             (daily_date = CURRENT_DATE) AS is_today, \
+             bait_count, (bait_refreshed_date = CURRENT_DATE) AS bait_refreshed_today \
+             FROM user_fishing_stats WHERE user_id = $1 FOR UPDATE",
+            vec![req.user_id.into()],
+        );
+        let row = match StatsRow::find_by_statement(lock_stmt).one(&txn).await {
+            Ok(Some(r)) => r,
+            Ok(None) | Err(_) => {
+                let _ = txn.rollback().await;
+                return Err(envelope::err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "DB_ERROR",
+                    "Failed to load user fishing stats",
+                ));
+            }
+        };
+
+        let (base_bait, refresh_delta) =
+            compute_refreshed_bait(row.bait_count, row.bait_refreshed_today);
+        let next_bait = (base_bait + req.amount).min(MAX_BAIT_CAP);
+        let actual_granted = (next_bait - base_bait).max(0);
+
+        let upd_stmt = Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "UPDATE user_fishing_stats SET bait_count = $2, bait_refreshed_date = CURRENT_DATE, updated_at = now() WHERE user_id = $1",
+            vec![req.user_id.into(), next_bait.into()],
+        );
+        if let Err(err) = txn.execute(upd_stmt).await {
+            tracing::error!("internal_grant_bait update error: {err}");
+            let _ = txn.rollback().await;
+            return Err(envelope::err(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "DB_ERROR",
-                "Failed to load user fishing stats",
-            );
+                "Failed to update bait count",
+            ));
         }
-    };
 
-    let (base_bait, refresh_delta) =
-        compute_refreshed_bait(row.bait_count, row.bait_refreshed_today);
-    let next_bait = (base_bait + req.amount).min(MAX_BAIT_CAP);
-    let actual_granted = (next_bait - base_bait).max(0);
+        let empty = BTreeMap::new();
+        if !row.bait_refreshed_today && refresh_delta > 0 {
+            let _ = append_ledger(
+                &txn,
+                FishingLedgerEntry {
+                    user_id: req.user_id,
+                    cast_id: None,
+                    event_type: "bait_daily_refresh",
+                    catch_id: None,
+                    inventory_delta: &empty,
+                    stolen_delta: &empty,
+                    bait_delta: refresh_delta,
+                    meta: json!({"cap": MAX_BAIT_CAP}),
+                },
+            )
+            .await;
+        }
+        if actual_granted > 0 {
+            let reason_trimmed: String = req.reason.trim().chars().take(120).collect();
+            let _ = append_ledger(
+                &txn,
+                FishingLedgerEntry {
+                    user_id: req.user_id,
+                    cast_id: None,
+                    event_type: "bait_agent_grant",
+                    catch_id: None,
+                    inventory_delta: &empty,
+                    stolen_delta: &empty,
+                    bait_delta: actual_granted,
+                    meta: json!({"requested": req.amount, "reason": reason_trimmed}),
+                },
+            )
+            .await;
+        }
 
-    let upd_stmt = Statement::from_sql_and_values(
-        DatabaseBackend::Postgres,
-        "UPDATE user_fishing_stats SET bait_count = $2, bait_refreshed_date = CURRENT_DATE, updated_at = now() WHERE user_id = $1",
-        vec![req.user_id.into(), next_bait.into()],
-    );
-    if let Err(err) = txn.execute(upd_stmt).await {
-        tracing::error!("internal_grant_bait update error: {err}");
-        let _ = txn.rollback().await;
-        return envelope::err(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "DB_ERROR",
-            "Failed to update bait count",
-        );
-    }
+        if let Err(err) = txn.commit().await {
+            tracing::error!("internal_grant_bait commit error: {err}");
+            return Err(envelope::err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "DB_ERROR",
+                "Failed to commit bait grant",
+            ));
+        }
 
-    let empty = BTreeMap::new();
-    if !row.bait_refreshed_today && refresh_delta > 0 {
-        let _ = append_ledger(
-            &txn,
-            FishingLedgerEntry {
+        Ok((
+            StatusCode::OK,
+            InternalGrantBaitResponse {
                 user_id: req.user_id,
-                cast_id: None,
-                event_type: "bait_daily_refresh",
-                catch_id: None,
-                inventory_delta: &empty,
-                stolen_delta: &empty,
-                bait_delta: refresh_delta,
-                meta: json!({"cap": MAX_BAIT_CAP}),
+                requested: req.amount,
+                granted: actual_granted,
+                bait_count: next_bait,
+                bait_cap: MAX_BAIT_CAP,
             },
-        )
-        .await;
-    }
-    if actual_granted > 0 {
-        let reason_trimmed: String = req.reason.trim().chars().take(120).collect();
-        let _ = append_ledger(
-            &txn,
-            FishingLedgerEntry {
-                user_id: req.user_id,
-                cast_id: None,
-                event_type: "bait_agent_grant",
-                catch_id: None,
-                inventory_delta: &empty,
-                stolen_delta: &empty,
-                bait_delta: actual_granted,
-                meta: json!({"requested": req.amount, "reason": reason_trimmed}),
-            },
-        )
-        .await;
-    }
-
-    if let Err(err) = txn.commit().await {
-        tracing::error!("internal_grant_bait commit error: {err}");
-        return envelope::err(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "DB_ERROR",
-            "Failed to commit bait grant",
-        );
-    }
-
-    envelope::ok(InternalGrantBaitResponse {
-        user_id: req.user_id,
-        requested: req.amount,
-        granted: actual_granted,
-        bait_count: next_bait,
-        bait_cap: MAX_BAIT_CAP,
+        ))
     })
+    .await
 }
 
 #[derive(Default, Deserialize)]

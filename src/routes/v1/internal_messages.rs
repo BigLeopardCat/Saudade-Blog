@@ -4,10 +4,10 @@
 //! messages and/or sensitive notifications (up to 4000 chars, title-only to Agent) idempotently.
 
 use axum::{
-    extract::State,
-    http::{HeaderMap, StatusCode},
+    body::Bytes,
+    extract::{OriginalUri, State},
+    http::{HeaderMap, Method, StatusCode},
     response::Response,
-    Json,
 };
 use sea_orm::{ActiveModelTrait, EntityTrait, Set, TransactionTrait};
 use serde::{Deserialize, Serialize};
@@ -180,11 +180,27 @@ fn validate_body(
 pub async fn create_internal_message(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    Json(body): Json<InternalMessageBody>,
+    OriginalUri(uri): OriginalUri,
+    body_bytes: Bytes,
 ) -> Response {
-    if !rag_webhook::verify_internal_message_token(&headers) {
+    let path_and_query = uri
+        .path_and_query()
+        .map(|pq| pq.as_str())
+        .unwrap_or("/api/v1/internal/messages");
+    if !rag_webhook::verify_internal_message_signature(
+        &headers,
+        &Method::POST,
+        path_and_query,
+        &body_bytes,
+    ) {
         return envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "内部投递凭据无效");
     }
+    let body: InternalMessageBody = match serde_json::from_slice(&body_bytes) {
+        Ok(parsed) => parsed,
+        Err(_) => {
+            return envelope::err(StatusCode::BAD_REQUEST, "invalid_payload", "请求体格式无效");
+        }
+    };
 
     let key = match parse_key(&headers) {
         Ok(Some(k)) => k,
