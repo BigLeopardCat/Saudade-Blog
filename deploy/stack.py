@@ -289,7 +289,7 @@ def prepare(args, output):
         "JWT_SECRET": secrets.token_hex(32), "BLOG_DELEGATION_SECRET": secrets.token_hex(32),
         "AGENT_ASSERTION_SECRET": assertion, "RUN_SETTLE_SECRET": run_settle,
         "RAG_WEBHOOK_SECRET": rag_webhook, "INTERNAL_MESSAGE_SECRET": internal_message,
-        "AGENT_URL": "http://agent:8010" if args.with_agent else "",
+        "AGENT_URL": "http://agent:8010/chat" if args.with_agent else "",
         "TRUSTED_PROXY_CIDRS": "127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8,192.168.0.0/16",
         "UPLOAD_DIR": "/var/lib/saudade/uploads", "IOT_ENABLED": "0",
     }))

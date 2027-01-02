@@ -16,7 +16,7 @@ export const resolveApiAssetUrl = (url?: string) => {
     if (/^(https?:|blob:)/i.test(trimmed)) {
         return trimmed;
     }
-    if (/^data:image\/(png|jpe?g|gif|webp|avif);base64,/i.test(trimmed)) {
+    if (/^data:image\/(png|jpe?g|gif|webp|avif|svg\+xml)(;base64)?,/i.test(trimmed)) {
         return trimmed;
     }
     if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/i.test(trimmed)) {
