@@ -177,15 +177,19 @@ describe('FishingGame v2 catalog, 10% miss & crab revenge mechanics', () => {
         const finish = evaluateDredgeTap(wheel, 2500);
         expect(finish).toEqual({kind: 'hit', completed: true, nextRing: 3, bonusMs: 0});
 
-        // Enforces 3-ring minimum, higher sweep speeds, randomized varied-length segments (including 3-4 segments)
+        // Enforces 3-ring minimum, balanced brisk sweep speeds, fair innermost arcs (>=24°), and varied segment lengths
         const minWheel = createDredgeWheel(['up', 'left'], 5000, seededRandom);
         expect(minWheel.rings).toHaveLength(3);
-        expect(minWheel.rings[0].speedDegPerSec).toBeGreaterThanOrEqual(195);
+        expect(minWheel.rings[0].speedDegPerSec).toBeGreaterThanOrEqual(170);
         const maxWheel = createDredgeWheel(['up', 'right', 'down', 'left', 'up'], 7800, seededRandom);
         expect(maxWheel.rings).toHaveLength(5);
-        expect(maxWheel.rings[4].segments.length).toBeGreaterThanOrEqual(1);
+        expect(maxWheel.rings[4].segments.length).toBeGreaterThanOrEqual(2);
         expect(maxWheel.rings[4].segments.length).toBeLessThanOrEqual(3);
-        expect(maxWheel.rings[4].speedDegPerSec).toBeGreaterThanOrEqual(355);
+        expect(maxWheel.rings[4].speedDegPerSec).toBeGreaterThanOrEqual(275);
+        expect(maxWheel.rings[4].speedDegPerSec).toBeLessThanOrEqual(325);
+        for (const seg of maxWheel.rings[4].segments) {
+            expect(seg.spanDeg).toBeGreaterThanOrEqual(24);
+        }
 
         let sawThreePlusSegs = false;
         let sawMixedLengths = false;

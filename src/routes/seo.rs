@@ -840,8 +840,24 @@ fn render_not_found_html(template: &str, meta: &SiteMeta, site_url: Option<&str>
         .status(StatusCode::NOT_FOUND)
         .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
         .header(header::CACHE_CONTROL, "no-store, no-cache, must-revalidate")
+        .header("X-Robots-Tag", "noindex, nofollow")
         .body(axum::body::Body::from(html))
         .unwrap()
+}
+
+/// `GET /_site/not-found` — True HTTP 404 SPA shell for unknown frontend paths (eliminates Soft 404).
+pub async fn serve_not_found_html(State(st): State<Arc<AppState>>) -> Result<Response, StatusCode> {
+    let template = load_index_template().await.map_err(|error| {
+        tracing::error!(event = "not_found_html_read_failed", %error);
+        StatusCode::SERVICE_UNAVAILABLE
+    })?;
+    let meta = load_site_meta(&st.db).await;
+    let site = site_base();
+    Ok(render_not_found_html(
+        &template,
+        &meta,
+        site.as_ref().map(|u| u.as_str()),
+    ))
 }
 
 /// `GET /_site/home` — Homepage HTML shell with `WebSite` JSON-LD and semantic article links for crawlers.

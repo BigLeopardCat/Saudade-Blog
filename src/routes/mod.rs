@@ -206,6 +206,7 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/public/pinned-announcements", get(announcement_pins::list))
         .route("/_site/index.html", get(seo::serve_index_html))
         .route("/_site/home", get(seo::serve_home_html))
+        .route("/_site/not-found", get(seo::serve_not_found_html))
         .route("/sitemap.xml", get(sitemap::sitemap_xml))
         .route("/rss.xml", get(seo::rss_xml))
         .route("/llms.txt", get(seo::llms_txt))

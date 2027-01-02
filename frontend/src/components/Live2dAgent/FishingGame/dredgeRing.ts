@@ -53,11 +53,11 @@ export type DredgeTapResult =
 
 export const DREDGE_MIN_RINGS = 3;
 export const DREDGE_MAX_RINGS = 5;
-const EDGE_FORGIVENESS_DEG = 1.6;
-const GOLD_FORGIVENESS_DEG = 1.4;
-export const DREDGE_MISS_PENALTY_MS = 650;
-export const DREDGE_MISS_COOLDOWN_MS = 270;
-export const DREDGE_PERFECT_BONUS_MS = 220;
+const EDGE_FORGIVENESS_DEG = 3.5;
+const GOLD_FORGIVENESS_DEG = 2.5;
+export const DREDGE_MISS_PENALTY_MS = 450;
+export const DREDGE_MISS_COOLDOWN_MS = 220;
+export const DREDGE_PERFECT_BONUS_MS = 300;
 
 const MIN_SEGMENT_GAP_DEG = 22;
 const RING0_START_SAFE_DEG = 48;
@@ -93,34 +93,40 @@ function buildVariedSegments(
     const isInnermost = ringIdx === ringCount - 1;
     const isOuter = ringIdx === 0;
     const rCount = Math.max(0, Math.min(0.999999, random()));
-    // Variable cadence: outer/mid rings spawn 2–4 segments; innermost core spawns 1–3 tighter segments.
+    // Variable cadence: outer/mid rings spawn 2–4 varied segments;
+    // innermost core spawns 2 (or 2–3 on 3–4 ring casts) readable arcs so players aren't stuck on a 2-frame sliver.
     let targetCount: number;
     if (isInnermost) {
-        targetCount = ringCount >= 5 ? (rCount < 0.5 ? 1 : 2) : rCount < 0.35 ? 1 : rCount < 0.8 ? 2 : 3;
+        targetCount = ringCount >= 5 ? 2 : rCount < 0.65 ? 2 : 3;
     } else if (isOuter) {
         targetCount = rCount < 0.25 ? 2 : rCount < 0.7 ? 3 : 4;
     } else {
         targetCount = rCount < 0.3 ? 2 : rCount < 0.78 ? 3 : 4;
     }
 
-    // Mix short micro-taps, medium arcs, and occasional longer arcs so rhythm varies within each ring.
-    const tierShrink = ringCount >= 5 ? 4 : ringCount >= 4 ? 2 : 0;
-    const innerShrink = Math.min(8, ringIdx * 2);
-    const shortSpan = () => Math.max(11, Math.round(randRange(random, 13, 18) - tierShrink * 0.4));
-    const medSpan = () => Math.max(16, Math.round(randRange(random, 20, 27) - innerShrink * 0.5 - tierShrink * 0.5));
-    const longSpan = () => Math.max(22, Math.round(randRange(random, 28, 36) - innerShrink * 0.7 - tierShrink * 0.6));
+    // Mix short micro-taps, medium arcs, and longer arcs while keeping innermost ring fair (>= 24°).
+    const tierShrink = ringCount >= 5 ? 3 : ringCount >= 4 ? 1.5 : 0;
+    const innerShrink = Math.min(6, ringIdx * 1.5);
+    const shortSpan = () => Math.max(18, Math.round(randRange(random, 20, 26) - tierShrink * 0.4));
+    const medSpan = () => Math.max(24, Math.round(randRange(random, 28, 35) - innerShrink * 0.5 - tierShrink * 0.4));
+    const longSpan = () => Math.max(32, Math.round(randRange(random, 36, 45) - innerShrink * 0.6 - tierShrink * 0.5));
+    const coreSpan = (primary: boolean) => {
+        const baseMin = ringCount >= 5 ? 24 : 26;
+        const baseMax = ringCount >= 5 ? (primary ? 32 : 28) : (primary ? 36 : 31);
+        return Math.max(24, Math.round(randRange(random, baseMin, baseMax)));
+    };
 
     const spans: number[] = [];
     for (let i = 0; i < targetCount; i++) {
         if (isInnermost) {
-            spans.push(i === 0 && targetCount === 1 ? medSpan() : shortSpan());
+            spans.push(coreSpan(i === 0));
         } else if (i === 0) {
             spans.push(random() < 0.55 ? longSpan() : medSpan());
         } else if (i === 1) {
             spans.push(shortSpan());
         } else {
             const pick = random();
-            spans.push(pick < 0.58 ? shortSpan() : pick < 0.88 ? medSpan() : longSpan());
+            spans.push(pick < 0.52 ? shortSpan() : pick < 0.85 ? medSpan() : longSpan());
         }
     }
 
@@ -194,18 +200,18 @@ export function createDredgeWheel(
 ): DredgeWheelState {
     const count = Math.max(DREDGE_MIN_RINGS, Math.min(DREDGE_MAX_RINGS, sequence.length || DREDGE_MIN_RINGS));
     const radiusPresets: Record<number, number[]> = {
-        3: [0.88, 0.64, 0.40],
-        4: [0.91, 0.72, 0.53, 0.34],
-        5: [0.93, 0.77, 0.61, 0.45, 0.29],
+        3: [0.89, 0.66, 0.43],
+        4: [0.92, 0.74, 0.56, 0.38],
+        5: [0.94, 0.79, 0.64, 0.49, 0.34],
     };
     const radii = radiusPresets[count] ?? radiusPresets[3];
 
     const rings: DredgeRing[] = Array.from({length: count}, (_, idx) => {
         const direction: 1 | -1 = idx % 2 === 0 ? 1 : -1;
-        // High-tension Dredge cadence: brisk base sweep with sharp inner acceleration + slight random jitter.
-        const tierBoost = count >= 5 ? 30 : count >= 4 ? 16 : 0;
-        const jitter = Math.round(randRange(random, -6, 10));
-        const speedDegPerSec = 202 + idx * 36 + tierBoost + jitter;
+        // Balanced Dredge cadence: brisk outer-to-inner ramp that stays readable (~105–190ms inner hit window).
+        const tierBoost = count >= 5 ? 20 : count >= 4 ? 10 : 0;
+        const jitter = Math.round(randRange(random, -5, 8));
+        const speedDegPerSec = 178 + idx * 24 + tierBoost + jitter;
         const segments = buildVariedSegments(idx, count, random);
 
         return {

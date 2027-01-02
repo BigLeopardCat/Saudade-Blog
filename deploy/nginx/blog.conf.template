@@ -127,11 +127,46 @@ server {
     }
 
     # SPA 兜底：任何未命中的路径回 index.html（前端路由）
-    location / {
+    # Known public SPA routes return 200 OK with the SPA shell.
+    location ~ ^/(about|support|profile|talk|times|guestbook)/?$ {
         include /etc/nginx/snippets/blog-headers/*.conf;
-        try_files $uri $uri/ /index.html;
+        try_files /index.html =404;
         expires -1;
         add_header Cache-Control "no-store, no-cache, must-revalidate";
+    }
+
+    # Private SPA routes explicitly emit first-byte X-Robots-Tag: noindex, nofollow.
+    location = /login {
+        include /etc/nginx/snippets/blog-headers/*.conf;
+        try_files /index.html =404;
+        expires -1;
+        add_header Cache-Control "no-store, no-cache, must-revalidate";
+        add_header X-Robots-Tag "noindex, nofollow" always;
+    }
+
+    location ^~ /dashboard {
+        include /etc/nginx/snippets/blog-headers/*.conf;
+        try_files /index.html =404;
+        expires -1;
+        add_header Cache-Control "no-store, no-cache, must-revalidate";
+        add_header X-Robots-Tag "noindex, nofollow" always;
+    }
+
+    # Serve real static files; unknown paths proxy to Rust /_site/not-found for true HTTP 404 (no Soft 404).
+    location / {
+        include /etc/nginx/snippets/blog-headers/*.conf;
+        try_files $uri $uri/ @notfound;
+        expires -1;
+        add_header Cache-Control "no-store, no-cache, must-revalidate";
+    }
+
+    location @notfound {
+        include /etc/nginx/snippets/blog-headers/*.conf;
+        proxy_pass http://127.0.0.1:3000/_site/not-found;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
     }
 
 
@@ -324,11 +359,46 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
-    location / {
+    # Known public SPA routes return 200 OK with the SPA shell.
+    location ~ ^/(about|support|profile|talk|times|guestbook)/?$ {
         include /etc/nginx/snippets/blog-headers/*.conf;
-        try_files $uri $uri/ /index.html;
+        try_files /index.html =404;
         expires -1;
         add_header Cache-Control "no-store, no-cache, must-revalidate";
+    }
+
+    # Private SPA routes explicitly emit first-byte X-Robots-Tag: noindex, nofollow.
+    location = /login {
+        include /etc/nginx/snippets/blog-headers/*.conf;
+        try_files /index.html =404;
+        expires -1;
+        add_header Cache-Control "no-store, no-cache, must-revalidate";
+        add_header X-Robots-Tag "noindex, nofollow" always;
+    }
+
+    location ^~ /dashboard {
+        include /etc/nginx/snippets/blog-headers/*.conf;
+        try_files /index.html =404;
+        expires -1;
+        add_header Cache-Control "no-store, no-cache, must-revalidate";
+        add_header X-Robots-Tag "noindex, nofollow" always;
+    }
+
+    # Serve real static files; unknown paths proxy to Rust /_site/not-found for true HTTP 404 (no Soft 404).
+    location / {
+        include /etc/nginx/snippets/blog-headers/*.conf;
+        try_files $uri $uri/ @notfound;
+        expires -1;
+        add_header Cache-Control "no-store, no-cache, must-revalidate";
+    }
+
+    location @notfound {
+        include /etc/nginx/snippets/blog-headers/*.conf;
+        proxy_pass http://127.0.0.1:3000/_site/not-found;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
     }
 
     location = /api/login {
