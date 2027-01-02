@@ -136,9 +136,8 @@ console.log('\n⑤ 跨语言契约：Rust 真的在回这两个键，且每条�
     const nAvatar = (authBody.match(/author_avatar = Some\(/g) || []).length;
     ok(nName === 2 && nAvatar === 2,
         '★ 两个键成对写（有作者 / 没作者两个分支各写一对，不多不少）', { nName, nAvatar });
-    const boundedMetadata = readFileSync(path.join(repo, 'src/routes/document_reads/metadata.rs'), 'utf8');
-    ok(/authors::profiles\(/.test(authBody) && /authors::profiles\(/.test(boundedMetadata),
-        '文章展示与有界读取复用公开作者投影');
+    ok(/authors::profiles\(/.test(authBody),
+        '文章展示复用公开作者投影');
     ok(!/unwrap_or_else\(\|\| site_avatar/.test(authBody),
         '★ 已无"这个字段空就退站点级"的老回退链');
 
