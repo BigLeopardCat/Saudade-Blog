@@ -1,5 +1,4 @@
-import {clearAuthToken} from '../../../utils/authSession';
-import {readCsrfToken} from '../../../utils/csrf';
+import {buildAuthHeaders, clearAuthToken} from '../../../utils/authSession';
 import {
     DAILY_BAIT_REFRESH,
     MAX_BAIT_CAP,
@@ -142,7 +141,7 @@ async function parseEnvelope<T>(resp: Response): Promise<T> {
 export async function fetchMyFishingStats(token: string): Promise<FishingStateData> {
     const resp = await fetchWithTimeout('/api/v1/me/fishing', {
         credentials: 'include',
-        headers: {Authorization: `Bearer ${token}`},
+        headers: buildAuthHeaders(token, 'GET'),
         cache: 'no-store',
     });
     if (resp.status === 401) clearAuthToken(token);
@@ -151,14 +150,10 @@ export async function fetchMyFishingStats(token: string): Promise<FishingStateDa
 }
 
 export async function startServerCast(token: string): Promise<CastChallenge> {
-    const csrf = readCsrfToken();
     const resp = await fetchWithTimeout('/api/v1/me/fishing/cast', {
         method: 'POST',
         credentials: 'include',
-        headers: {
-            Authorization: `Bearer ${token}`,
-            ...(csrf ? {'X-CSRF-Token': csrf} : {}),
-        },
+        headers: buildAuthHeaders(token, 'POST'),
     });
     if (resp.status === 401) clearAuthToken(token);
     const data = await parseEnvelope<{
@@ -184,15 +179,10 @@ export async function settleServerReel(
     castId: string,
     inputs: Direction[],
 ): Promise<ServerReelResult> {
-    const csrf = readCsrfToken();
     const resp = await fetchWithTimeout('/api/v1/me/fishing/reel', {
         method: 'POST',
         credentials: 'include',
-        headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-            ...(csrf ? {'X-CSRF-Token': csrf} : {}),
-        },
+        headers: buildAuthHeaders(token, 'POST', {'Content-Type': 'application/json'}),
         body: JSON.stringify({cast_id: castId, inputs}),
     });
     if (resp.status === 401) clearAuthToken(token);

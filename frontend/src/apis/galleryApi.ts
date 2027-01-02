@@ -1,7 +1,7 @@
 import {createApi, fetchBaseQuery, type FetchArgs, type BaseQueryFn} from '@reduxjs/toolkit/query/react'
 import {runtimeBaseURL} from '../utils/runtimeApi'
 import getToken from './getToken'
-import {clearAuthToken} from '../utils/authSession'
+import {clearAuthToken, isCookieSessionMarker} from '../utils/authSession'
 import {readCsrfToken} from '../utils/csrf'
 import type {R2Usage} from '../interface/Setting'
 
@@ -30,7 +30,7 @@ export type GalleryPatch = Partial<Pick<GalleryImage,'displayName'|'description'
 
 const request=fetchBaseQuery({baseUrl:runtimeBaseURL,credentials:'include',timeout:15000,prepareHeaders:headers=>{
   const token=getToken()
-  if(token) headers.set('Authorization',token.startsWith('Bearer ')?token:`Bearer ${token}`)
+  if(token && !isCookieSessionMarker(token)) headers.set('Authorization',token.startsWith('Bearer ')?token:`Bearer ${token}`)
   const csrf=readCsrfToken()
   if(csrf) headers.set('X-CSRF-Token',csrf)
   return headers

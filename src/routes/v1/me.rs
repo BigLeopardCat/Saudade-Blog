@@ -1632,10 +1632,11 @@ pub async fn change_password(
     )
     .await
     {
-        Ok(dto) => {
+        Ok(mut dto) => {
             let secure = crate::routes::auth::is_secure_cookie_request(&headers);
             let (auth_cookie, csrf_cookie) =
                 crate::auth_jwt::build_auth_cookies(&dto.token, secure);
+            dto.token = crate::auth_jwt::build_session_marker(&dto.token);
             let mut resp = envelope::ok(dto);
             if let Ok(v) = axum::http::HeaderValue::from_str(&auth_cookie) {
                 resp.headers_mut().append(axum::http::header::SET_COOKIE, v);

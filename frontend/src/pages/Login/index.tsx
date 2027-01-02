@@ -6,6 +6,7 @@ import { EyeInvisibleOutlined, EyeOutlined } from '@ant-design/icons';
 import { useEffect, useState } from 'react';
 import * as React from 'react';
 import { useDispatch } from 'react-redux';
+import { readCsrfToken } from "../../utils/csrf";
 import { fetchToken } from "../../store/components/user.tsx";
 import { useNavigate } from 'react-router-dom';
 import { getLiveAuthToken } from '../../utils/useAuthToken';
@@ -161,9 +162,14 @@ const Login: React.FC = () => {
         }
         setResetLoading(true);
         try {
+            const csrf = readCsrfToken();
             const response = await fetch('/api/password/reset', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
+                },
                 body: JSON.stringify({
                     username: resetUsername,
                     recovery_code: resetCode,

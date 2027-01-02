@@ -1,12 +1,14 @@
-import {clearAuthToken} from '../utils/authSession';
+import {clearAuthToken, isCookieSessionMarker} from '../utils/authSession';
 import axios from "axios";
-import type { AxiosError } from "axios";
+import type { AxiosError, InternalAxiosRequestConfig } from "axios";
 import getToken from "./getToken.tsx"
 import { message } from "antd";
 import { runtimeBaseURL } from "../utils/runtimeApi";
 import { reportError } from "../utils/report";
 import { isOwnReport, shouldReportStatus } from "../utils/reportCore";
 import { isMutatingMethod, readCsrfToken } from "../utils/csrf";
+
+type AuthAxiosConfig = InternalAxiosRequestConfig & { _authSession?: string | null };
 
 const http = axios.create({
     baseURL: runtimeBaseURL,
@@ -18,8 +20,9 @@ const http = axios.create({
 http.interceptors.request.use(
     function (config) {
         const token = getToken();
-        if (token) {
-            // 后端统一 Bearer 解析（strip_prefix("Bearer ")），裸 token 会导致鉴权失败
+        (config as AuthAxiosConfig)._authSession = token;
+        if (token && !isCookieSessionMarker(token)) {
+            // 正式浏览器会话走 HttpOnly Cookie + CSRF，仅对非 Cookie 会话（如测试夹具）保留 Bearer
             config.headers.Authorization = token.startsWith('Bearer ') ? token : 'Bearer ' + token;
         }
         if (isMutatingMethod(config.method)) {
@@ -68,9 +71,10 @@ http.interceptors.response.use(
     },
     function (error) {
         if (error.response && error.response.status === 401) {
-            // 清除本地过期的 token
-            const sent = error.config?.headers?.Authorization;
-            if (typeof sent !== 'string' || !clearAuthToken(sent)) return Promise.reject(error);
+            // 清除本地过期的会话标记（cookie 会话无 Authorization 头，使用请求发出时记录的会话锚点）
+            const cfg = error.config as AuthAxiosConfig | undefined;
+            const sent = cfg?._authSession ?? (typeof cfg?.headers?.Authorization === 'string' ? cfg.headers.Authorization : null);
+            if (typeof sent !== 'string' || !sent || !clearAuthToken(sent)) return Promise.reject(error);
             // 提示用户
             message.error("登录状态已过期，请重新登录");
             // 延时 1 秒后跳转，让用户看得到提示

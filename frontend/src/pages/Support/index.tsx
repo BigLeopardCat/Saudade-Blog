@@ -4,6 +4,7 @@ import SeoHelmet from '../../components/SeoHelmet';
 import {t, useLocale} from '../../i18n';
 import HoneypotField from '../../components/HoneypotField';
 import {useAuthToken} from '../../utils/useAuthToken';
+import {buildAuthHeaders} from '../../utils/authSession';
 import {useSupportTopicsQuery} from '../../store/publicContentApi';
 import {useOptionalQueryParam} from '../../utils/useOptionalQueryParam';
 import {runtimeBaseURL} from '../../utils/runtimeApi';
@@ -76,8 +77,7 @@ function PrivateAttachmentImage({url, alt, token}: {url: string; alt: string; to
         let createdUrl: string | null = null;
         const controller = new AbortController();
         const apiUrl = runtimeBaseURL + normalizeAttachmentPath(url);
-        const headers: Record<string, string> = {};
-        if (token) headers.Authorization = 'Bearer ' + token;
+        const headers = buildAuthHeaders(token, 'GET');
 
         fetch(apiUrl, {headers, credentials: 'same-origin', signal: controller.signal})
             .then(res => {

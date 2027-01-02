@@ -45,15 +45,32 @@ export function reportError(payload: ReportPayload): void {
         } catch {
             /* 隐私模式 / 存储被禁 */
         }
+        let csrf = ''
+        try {
+            if (typeof document !== 'undefined' && document.cookie) {
+                for (const part of document.cookie.split(';')) {
+                    const idx = part.indexOf('=')
+                    if (idx > 0 && part.slice(0, idx).trim() === 'saudade_csrf') {
+                        csrf = decodeURIComponent(part.slice(idx + 1).trim())
+                        break
+                    }
+                }
+            }
+        } catch {
+            /* ignore */
+        }
+        const bareToken = token.replace(/^Bearer\s+/i, '')
         fetch(runtimeBaseURL + REPORT_URL, {
             method: 'POST',
+            credentials: 'same-origin',
             // 与 boot.js 一致：导航/关闭页面时也尽量把这一条送出去
             keepalive: true,
             headers: {
                 'Content-Type': 'application/json',
-                ...(token
-                    ? { Authorization: token.startsWith('Bearer ') ? token : 'Bearer ' + token }
+                ...(bareToken && !bareToken.startsWith('cookie.')
+                    ? { Authorization: 'Bearer ' + bareToken }
                     : {}),
+                ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
             },
             body: JSON.stringify(body),
         }).catch(() => {

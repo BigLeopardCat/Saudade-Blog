@@ -1,6 +1,6 @@
 import type {AutosaveDraftPayload, AutosaveDraftResult} from '../../../../apis/NoteMethods';
 import type {V1Response} from '../../../../apis/v1Adapter';
-import {readCsrfToken} from '../../../../utils/csrf';
+import {buildAuthHeaders} from '../../../../utils/authSession';
 
 // Fetch 的 keepalive 限额按 UTF-8 字节计，同一 fetch group 中多个请求共享 64KiB。
 // 留余量仍不能保证浏览器接收请求；调用方必须等待业务回执，未确认时保持脏状态。
@@ -15,15 +15,10 @@ export async function postDraftKeepalive(
         throw new Error('草稿超过 keepalive 字节限制，返回页面后重试');
     }
     if (!token) throw new Error('登录状态失效');
-    const csrf = readCsrfToken();
     const response = await fetch(`${baseURL}/api/v1/admin/notes/drafts/autosave`, {
         method: 'POST',
         credentials: 'include',
-        headers: {
-            'Content-Type': 'application/json',
-            Authorization: token.startsWith('Bearer ') ? token : `Bearer ${token}`,
-            ...(csrf ? {'X-CSRF-Token': csrf} : {}),
-        },
+        headers: buildAuthHeaders(token, 'POST', {'Content-Type': 'application/json'}),
         body,
         keepalive: true,
     });

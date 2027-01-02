@@ -1,8 +1,63 @@
 import {getTokenClaims} from './auth';
-import {readCsrfToken} from './csrf';
+import {isMutatingMethod, readCsrfToken} from './csrf';
 
 const key = 'tokenKey';
 const bare = (token: string | null | undefined) => token?.replace(/^Bearer\s+/i, '') || null;
+
+export function isCookieSessionMarker(token?: string | null): boolean {
+    const clean = bare(token);
+    return Boolean(clean && clean.startsWith('cookie.'));
+}
+
+/** Strip header + HMAC signature from a legacy JWT, leaving only the unsigned payload marker. */
+export function toSessionMarker(token: string): string {
+    const clean = bare(token) || '';
+    if (clean.startsWith('cookie.')) return clean;
+    const parts = clean.split('.');
+    if (parts.length === 3 && parts[1]) {
+        return `cookie.${parts[1]}.session`;
+    }
+    return clean;
+}
+
+/** Upgrade any legacy JWT in localStorage to a signature-free cookie session marker once csrf cookie exists. */
+export function scrubLegacyJwtInStorage(): void {
+    try {
+        purgeLegacyJwtCacheKeys();
+        const current = localStorage.getItem(key);
+        if (!current || isCookieSessionMarker(current)) return;
+        if (!readCsrfToken()) return;
+        const marker = toSessionMarker(current);
+        if (marker !== current && marker.startsWith('cookie.')) {
+            localStorage.setItem(key, marker);
+        }
+    } catch { /* ignore storage restrictions */ }
+}
+
+/**
+ * Build request headers for same-origin fetch calls:
+ * - Cookie-backed sessions (`cookie.<payload>.session`) omit `Authorization`.
+ * - Non-cookie tokens (e.g. test fixtures) retain `Authorization: Bearer`.
+ * - Mutating methods attach `X-CSRF-Token` from the `saudade_csrf` cookie.
+ */
+export function buildAuthHeaders(
+    token: string | null | undefined,
+    method: string = 'GET',
+    extra: Record<string, string> = {},
+): Record<string, string> {
+    const headers: Record<string, string> = {...extra};
+    const clean = bare(token);
+    if (clean && !clean.startsWith('cookie.')) {
+        headers.Authorization = `Bearer ${clean}`;
+    }
+    if (isMutatingMethod(method)) {
+        const csrf = readCsrfToken();
+        if (csrf && !headers['X-CSRF-Token'] && !headers['x-csrf-token']) {
+            headers['X-CSRF-Token'] = csrf;
+        }
+    }
+    return headers;
+}
 
 function purgeLegacyJwtCacheKeys(): void {
     try {
@@ -51,6 +106,7 @@ export function startAuthExpiry(): () => void {
         let timer: number | undefined;
         const refresh = () => {
             window.clearTimeout(timer);
+            scrubLegacyJwtInStorage();
             const token = localStorage.getItem(key);
             if (!token) return;
             const exp = getTokenClaims(token)?.exp;

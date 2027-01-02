@@ -154,7 +154,8 @@ pub async fn login(
         let token = crate::auth_jwt::create_token(u.id, &u.role, u.token_version);
         let (auth_cookie, csrf_cookie) =
             crate::auth_jwt::build_auth_cookies(&token, is_secure_cookie_request(&headers));
-        let mut resp = Json(ApiResponse::success(token)).into_response();
+        let marker = crate::auth_jwt::build_session_marker(&token);
+        let mut resp = Json(ApiResponse::success(marker)).into_response();
         if let Ok(v) = axum::http::HeaderValue::from_str(&auth_cookie) {
             resp.headers_mut().append(axum::http::header::SET_COOKIE, v);
         }

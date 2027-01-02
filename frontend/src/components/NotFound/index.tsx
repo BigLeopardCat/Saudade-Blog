@@ -7,6 +7,7 @@ import {useAutoThemeSwitch, useIsDarkMode} from '../../theme'
 import {runtimeBaseURL} from '../../utils/runtimeApi'
 import {reportError} from '../../utils/report'
 import {getLiveAuthToken} from '../../utils/useAuthToken'
+import {buildAuthHeaders} from '../../utils/authSession'
 import neutral from './assets/neutral.webp'
 import neutralSmall from './assets/neutral-672.webp'
 import pain from './assets/pain.webp'
@@ -216,8 +217,7 @@ const NotFound = () => {
         ].filter(Boolean).join(' | ')
 
         const token = getLiveAuthToken()
-        const headers: Record<string, string> = {'Content-Type': 'application/json'}
-        if (token) headers.Authorization = `Bearer ${token}`
+        const headers = buildAuthHeaders(token, 'POST', {'Content-Type': 'application/json'})
 
         try {
             const uploadedUrls: string[] = []
@@ -227,7 +227,8 @@ const NotFound = () => {
                     form.append('file', s.file, s.file.name || 'screenshot.png')
                     const upRes = await fetch(runtimeBaseURL + '/api/v1/me/support/attachments', {
                         method: 'POST',
-                        headers: {Authorization: `Bearer ${token}`},
+                        credentials: 'same-origin',
+                        headers: buildAuthHeaders(token, 'POST'),
                         body: form,
                     })
                     if (!upRes.ok) {
@@ -266,6 +267,7 @@ const NotFound = () => {
                 ].filter(Boolean).join('\n')
                 const tRes = await fetch(runtimeBaseURL + '/api/v1/me/support/cases', {
                     method: 'POST',
+                    credentials: 'same-origin',
                     headers: {
                         ...headers,
                         'Idempotency-Key': `fb404-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,

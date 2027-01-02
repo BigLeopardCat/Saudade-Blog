@@ -50,6 +50,15 @@ pub fn extract_token(headers: &HeaderMap) -> Option<&str> {
     extract_cookie(headers, AUTH_COOKIE_NAME)
 }
 
+/// Build an unsigned, non-secret session marker (`cookie.<base64url_payload>.session`)
+/// for browser UI state. Contains only the public payload segment (`sub`, `role`, `exp`)
+/// with no header or HMAC signature, so `verify_token()` rejects it if stolen or replayed.
+/// The real signed JWT lives exclusively in the `HttpOnly` `saudade_auth` cookie.
+pub fn build_session_marker(jwt: &str) -> String {
+    let payload = jwt.split('.').nth(1).unwrap_or("");
+    format!("cookie.{payload}.session")
+}
+
 /// Build `(auth_cookie, csrf_cookie)` `Set-Cookie` header values for browser sessions.
 pub fn build_auth_cookies(token: &str, secure: bool) -> (String, String) {
     let secure_flag = if secure { "; Secure" } else { "" };
@@ -361,5 +370,22 @@ mod cookie_csrf_tests {
             HeaderValue::from_static("secret_nonce_123"),
         );
         assert!(verify_cookie_csrf(&h));
+    }
+
+    #[test]
+    fn session_marker_strips_signature_and_cannot_authenticate() {
+        // SAFETY: unit test sets deterministic secret before signing
+        unsafe {
+            env::set_var("JWT_SECRET", "test-session-marker-secret-32-bytes!");
+        }
+        let jwt = create_token(42, "admin", 3);
+        let marker = build_session_marker(&jwt);
+        assert!(marker.starts_with("cookie."));
+        assert!(marker.ends_with(".session"));
+        assert_ne!(marker, jwt);
+        let sig = jwt.split('.').nth(2).unwrap();
+        assert!(!marker.contains(sig));
+        assert!(verify_token(&jwt).is_some());
+        assert!(verify_token(&marker).is_none());
     }
 }

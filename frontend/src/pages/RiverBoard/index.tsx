@@ -4,6 +4,7 @@ import SeoHelmet from '../../components/SeoHelmet';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./index.scss";
 import { runtimeBaseURL } from "../../utils/runtimeApi";
+import { buildAuthHeaders } from "../../utils/authSession";
 import { LanternArt } from "./LanternArt";
 import { useRiverScene, riverImage } from "./useRiverScene";
 import { flameIntensity, WATER_TOP } from "./sceneBudget";
@@ -411,7 +412,8 @@ export default function RiverBoard() {
             const token = localStorage.getItem("tokenKey");
             const res = await fetch(`${runtimeBaseURL}/api/public/board`, {
                 method: "POST",
-                headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+                credentials: "same-origin",
+                headers: buildAuthHeaders(token, "POST", { "Content-Type": "application/json" }),
                 body: JSON.stringify({
                     content: msg,
                     cat: wishCat,
@@ -480,7 +482,8 @@ export default function RiverBoard() {
             try {
                 const token = localStorage.getItem("tokenKey");
                 const res = await fetch(`${runtimeBaseURL}/api/v1/me/profile`, {
-                    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+                    credentials: "same-origin",
+                    headers: buildAuthHeaders(token, "GET"),
                 });
                 const j = (await res.json()) as { data?: { nickname?: string } };
                 if (j?.data?.nickname) {
@@ -498,7 +501,8 @@ export default function RiverBoard() {
         if (!token) return null;
         try {
             const res = await fetch(`${runtimeBaseURL}/api/v1/me/board`, {
-                headers: { Authorization: `Bearer ${token}` },
+                credentials: "same-origin",
+                headers: buildAuthHeaders(token, "GET"),
             });
             const j = (await res.json()) as { data?: unknown };
             const arr = Array.isArray(j?.data)
@@ -594,7 +598,8 @@ export default function RiverBoard() {
             const token = localStorage.getItem("tokenKey");
             const res = await fetch(`${runtimeBaseURL}/api/v1/me/board/${tk}`, {
                 method: "DELETE",
-                headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+                credentials: "same-origin",
+                headers: buildAuthHeaders(token, "DELETE"),
             });
             const j = (await res.json()) as { code?: number; message?: string; error?: { message?: string } };
             if (!res.ok || (j?.code !== undefined && j.code !== 200) || j?.error) {
@@ -631,7 +636,8 @@ export default function RiverBoard() {
         try {
             const token = localStorage.getItem("tokenKey");
             const res = await fetch(`${runtimeBaseURL}/api/public/board`, {
-                headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+                credentials: "same-origin",
+                headers: buildAuthHeaders(token, "GET"),
             });
             const j = (await res.json()) as { data?: unknown };
             const arr = Array.isArray(j?.data)
@@ -674,7 +680,8 @@ export default function RiverBoard() {
     const syncPublicBoard = async () => {
         const token = localStorage.getItem("tokenKey");
         const res = await fetch(`${runtimeBaseURL}/api/public/board`, {
-            headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+            credentials: "same-origin",
+            headers: buildAuthHeaders(token, "GET"),
         });
         const j = (await res.json()) as { data?: unknown };
         const arr = Array.isArray(j?.data)

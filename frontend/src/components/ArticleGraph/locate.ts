@@ -1,6 +1,7 @@
 import type { GraphData, LocateHit } from './types';
 import { wordKey } from './engine';
 import { runtimeBaseURL } from '../../utils/runtimeApi';
+import { buildAuthHeaders } from '../../utils/authSession';
 
 export interface LocateResult {
     hits: LocateHit[];
@@ -44,10 +45,10 @@ async function queryVector(q: string, version: string, signal?: AbortSignal): Pr
     try {
         const res = await fetch(`${runtimeBaseURL}/api/public/graph/query`, {
             method: 'POST',
-            headers: {
+            credentials: 'same-origin',
+            headers: buildAuthHeaders(localStorage.getItem('tokenKey'), 'POST', {
                 'Content-Type': 'application/json',
-                Authorization: `Bearer ${localStorage.getItem('tokenKey') || ''}`,
-            },
+            }),
             body: JSON.stringify({ q, version }),
             signal: ac.signal,
         });

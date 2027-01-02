@@ -5,6 +5,7 @@ test.use({ entry: 'axios' })
 for (const [label, token, expected] of [
   ['bare token', 'session-token', 'Bearer session-token'],
   ['Bearer token', 'Bearer session-token', 'Bearer session-token'],
+  ['cookie marker', 'cookie.eyJzdWIiOjF9.session', undefined],
   ['guest', null, undefined],
 ] as const) {
   test(`200 preserves the response and normalizes authorization: ${label}`, async ({ page, sandboxURL }) => {

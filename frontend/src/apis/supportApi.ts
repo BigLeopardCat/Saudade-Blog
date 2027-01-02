@@ -1,8 +1,8 @@
 import {createApi, fakeBaseQuery} from '@reduxjs/toolkit/query/react';
-import {clearAuthToken} from '../utils/authSession';
+import {buildAuthHeaders, clearAuthToken} from '../utils/authSession';
 import {getLiveAuthToken} from '../utils/useAuthToken';
 import {runtimeBaseURL} from '../utils/runtimeApi';
-import {isMutatingMethod, readCsrfToken} from '../utils/csrf';
+import {isMutatingMethod} from '../utils/csrf';
 
 export type CaseKind = 'question' | 'ticket';
 export type Status = 'waiting_staff' | 'waiting_user' | 'resolved';
@@ -64,12 +64,12 @@ async function supportRequest<T>(
     if (token && token !== getLiveAuthToken()) {
         return {error: {message: '登录状态已变化', status: 401}};
     }
-    const headers: Record<string, string> = {};
-    if (token) headers.Authorization = 'Bearer ' + token;
-    if (init.body) headers['Content-Type'] = 'application/json';
+    const headers = buildAuthHeaders(
+        token,
+        init.method || 'GET',
+        init.body ? {'Content-Type': 'application/json'} : {},
+    );
     if (isMutatingMethod(init.method)) {
-        const csrf = readCsrfToken();
-        if (csrf) headers['X-CSRF-Token'] = csrf;
         if (typeof init.body === 'string') {
             try {
                 const parsed = JSON.parse(init.body) as {requestId?: unknown};
