@@ -21,11 +21,6 @@ fn storage_error(error: DbErr) -> Failure {
     tracing::error!("automation result storage failed: {error}");
     failure(StatusCode::SERVICE_UNAVAILABLE, "任务结果服务暂不可用")
 }
-#[derive(Serialize)]
-pub struct Actor {
-    id: i32,
-    role: String,
-}
 
 pub(super) async fn authorized<C: ConnectionTrait>(
     db: &C,
@@ -48,19 +43,6 @@ pub(super) async fn authorized<C: ConnectionTrait>(
         ));
     }
     Ok(actor)
-}
-pub async fn actor(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-) -> Result<Json<ApiResponse<Actor>>, Failure> {
-    let uid = crate::auth_jwt::auth_uid(&state.db, &headers)
-        .await
-        .map_err(|_| failure(StatusCode::UNAUTHORIZED, "未登录或账号已失效"))?;
-    let row = authorized(&state.db, uid, false).await?;
-    Ok(Json(ApiResponse::success(Actor {
-        id: row.id,
-        role: row.role,
-    })))
 }
 
 #[derive(Clone, Deserialize)]

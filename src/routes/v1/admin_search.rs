@@ -199,7 +199,6 @@ pub async fn search_all(
     let encoded_q = url_encode_query(raw_q);
     let db = &state.db;
 
-    // 1. Articles (draft_of IS NULL; includes title, description, content, tags, id)
     let articles_fut = async {
         if !want_kind(kind_filter, "articles") {
             return Vec::new();
@@ -256,7 +255,6 @@ pub async fn search_all(
             .collect::<Vec<_>>()
     };
 
-    // 2. Talks (src = 'talk')
     let talks_fut = async {
         if !want_kind(kind_filter, "talks") {
             return Vec::new();
@@ -296,7 +294,6 @@ pub async fn search_all(
             .collect::<Vec<_>>()
     };
 
-    // 3. Riverboard / Guestbook (src = 'board')
     let board_fut = async {
         if !want_kind(kind_filter, "board") {
             return Vec::new();
@@ -343,7 +340,6 @@ pub async fn search_all(
             .collect::<Vec<_>>()
     };
 
-    // 4. Comments
     let comments_fut = async {
         if !want_kind(kind_filter, "comments") {
             return Vec::new();
@@ -391,7 +387,6 @@ pub async fn search_all(
             .collect::<Vec<_>>()
     };
 
-    // 5. Categories
     let categories_fut = async {
         if !want_kind(kind_filter, "categories") {
             return Vec::new();
@@ -435,7 +430,6 @@ pub async fn search_all(
             .collect::<Vec<_>>()
     };
 
-    // 6. Tags (tag_one + tag_two)
     let tags_fut = async {
         if !want_kind(kind_filter, "tags") {
             return Vec::new();
@@ -472,7 +466,6 @@ pub async fn search_all(
             .collect::<Vec<_>>()
     };
 
-    // 7. Announcements
     let announcements_fut = async {
         if !want_kind(kind_filter, "announcements") {
             return Vec::new();
@@ -511,7 +504,7 @@ pub async fn search_all(
             .collect::<Vec<_>>()
     };
 
-    // 8. Accounts (listable roles only; never selects password)
+    // Listable roles only; never selects password column.
     let accounts_fut = async {
         if !want_kind(kind_filter, "accounts") {
             return Vec::new();
@@ -557,7 +550,6 @@ pub async fn search_all(
             .collect::<Vec<_>>()
     };
 
-    // 9. Quota requests
     let quota_fut = async {
         if !want_kind(kind_filter, "quota_requests") {
             return Vec::new();
@@ -603,7 +595,6 @@ pub async fn search_all(
             .collect::<Vec<_>>()
     };
 
-    // 10. Support cases
     let support_fut = async {
         if !want_kind(kind_filter, "support_cases") {
             return Vec::new();
@@ -650,7 +641,6 @@ pub async fn search_all(
             .collect::<Vec<_>>()
     };
 
-    // 11. Gallery (folders + images)
     let gallery_fut = async {
         if !want_kind(kind_filter, "gallery") {
             return Vec::new();
@@ -731,7 +721,7 @@ pub async fn search_all(
         items
     };
 
-    // 12. Dashboard Todos (strictly scoped to current admin actor)
+    // Scoped strictly to current admin actor.
     let todos_fut = async {
         if !want_kind(kind_filter, "todos") {
             return Vec::new();

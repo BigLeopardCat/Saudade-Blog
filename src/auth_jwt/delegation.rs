@@ -156,7 +156,7 @@ mod tests {
         assert!(allows(
             Scope::Background,
             &Method::GET,
-            "/api/protected/automation-actor"
+            "/api/v1/admin/overview"
         ));
         assert!(allows(
             Scope::Background,

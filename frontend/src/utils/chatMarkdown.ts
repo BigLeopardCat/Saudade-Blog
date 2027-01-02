@@ -184,9 +184,6 @@ export const decorateCodeBlocks = (root: HTMLElement | null): void => {
   })
 }
 
-export const chatColorPalette = ['#1677ff', '#52c41a', '#fa8c16', '#eb2f96',
-                                 '#722ed1', '#13c2c2', '#f5222d', '#a0d911'] as const
-
 const HEX_IN_TEXT_RE = /#[0-9a-fA-F]{6}\b/g
 // 非 /g 版本只用于"这段文本里有没有色值"的预筛——/g 正则带 lastIndex 状态，
 // 混用会在多次调用间留下陈旧游标

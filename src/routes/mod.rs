@@ -3,7 +3,6 @@ mod health;
 mod diagnostics;
 pub mod notes;
 pub mod document_visibility;
-pub mod document_reads;
 pub mod categories;
 pub mod tags;
 pub mod web_info;
@@ -39,19 +38,13 @@ pub mod public_content;
 pub mod article_actions;
 pub mod article_deletions;
 pub mod talk_actions;
-pub mod article_tag_actions;
-pub mod category_actions;
 pub mod account_actions;
-pub mod tag_actions;
 pub mod announcement_actions;
-pub mod removal_actions;
 pub mod notice_actions;
 pub mod automation_results;
 pub mod automation_announcements;
-pub mod automation_changes;
 pub mod quota_actions;
 pub mod moderation_actions;
-pub mod public_activity;
 pub mod note_stats;
 pub mod moderation;
 pub mod comments;
@@ -132,8 +125,6 @@ pub fn create_router(state: AppState) -> Router {
             "/api/protected/favorites/{note_id}",
             get(profile::favorite_state).delete(profile::remove_favorite),
         )
-        .route("/api/protected/notification-deletions/prepare", post(removal_actions::prepare_notifications))
-        .route("/api/protected/notification-deletions", post(removal_actions::change_notifications))
         .route("/api/protected/notifications", get(profile::list_notifications))
         .route(
             "/api/protected/notifications/{id}",
@@ -160,11 +151,6 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/protect/board/mine/{id}", delete(talks::delete_my_board))
         
         // Public Notes
-        .route("/api/public/activity/announcements", get(public_activity::announcements::list))
-        .route("/api/public/activity/guestbook", get(public_activity::messages::guestbook))
-        .route("/api/public/activity/talks", get(public_activity::messages::talks))
-        .route("/api/public/activity/search", post(public_activity::search::search)
-            .layer(DefaultBodyLimit::max(8192)))
         .route("/api/public/articles", get(public_catalog::articles))
         .route("/api/public/categories", get(public_catalog::categories::list))
         .route("/api/public/tags", get(public_catalog::tags::list))
@@ -177,7 +163,6 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/device-gateway/{*path}", axum::routing::any(device_gateway::proxy)
             .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)))
         .route("/api/public/rag/corpus", get(rag_corpus::export))
-        .route("/api/public/documents/{kind}/{id}/read", get(document_reads::read))
         .route("/api/public/documents/validate", post(document_visibility::validate).layer(DefaultBodyLimit::max(32768)))
         .route("/api/public/notes/page", get(notes::list_public_notes)) 
         .route("/api/public/notes/feed", get(public_content::article_feed))
@@ -313,16 +298,11 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/protected/quota/actions/accounts/{id}", get(quota_actions::account_target))
         .route("/api/protected/quota/actions/requests/{id}/review", post(quota_actions::review))
         .route("/api/protected/quota/actions/accounts/{id}/reset", post(quota_actions::reset))
-        .route("/api/protected/article-tag-actions/batch/prepare", post(article_tag_actions::batch::prepare))
-        .route("/api/protected/article-tag-actions/batch", post(article_tag_actions::batch::change))
-        .route("/api/protected/article-tag-actions/{id}/prepare", post(article_tag_actions::prepare))
-        .route("/api/protected/article-tag-actions/{id}", post(article_tag_actions::change))
         .route("/api/protected/article-deletions/prepare", post(article_deletions::prepare))
         .route("/api/protected/article-deletions", post(article_deletions::change))
         .route("/api/protected/talk-actions", get(talk_actions::list).post(talk_actions::change))
         .route("/api/protect/gallery/image-actions/prepare", post(gallery::actions::prepare).layer(DefaultBodyLimit::max(gallery::actions::MAX_BODY_BYTES)))
         .route("/api/protect/gallery/image-actions", post(gallery::actions::change).layer(DefaultBodyLimit::max(gallery::actions::MAX_BODY_BYTES)))
-        .route("/api/protect/gallery/folder-actions", post(gallery::folder_actions::change))
         .route("/api/protected/article-actions/batch/prepare", post(article_actions::batch::prepare))
         .route("/api/protected/article-actions/batch", post(article_actions::batch::change))
         .route("/api/protected/article-actions/{id}", get(article_actions::target).post(article_actions::change))
@@ -349,23 +329,17 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/protected/draft/autosave", post(notes::autosave_note))
         .route("/api/protected/draft/editor/{id}", get(notes::get_note_for_edit))
 
-        .route("/api/protected/tag-actions", post(tag_actions::change))
-        .route("/api/protected/automation-actor", get(automation_results::actor))
         .route("/api/protected/automation-results", post(automation_results::deliver))
         .route("/api/protected/automation-results/{id}", get(chat_completions::read))
         .route("/api/chat/completions", get(chat_completions::list))
         .route("/api/chat/completions/read", post(chat_completions::mark_read))
         .route("/api/protected/automation-announcements", post(automation_announcements::publish))
-        .route("/api/protected/automation-changes", post(automation_changes::change))
         .route("/api/protected/notice-actions", post(notice_actions::change))
-        .route("/api/protected/announcement-deletions/prepare", post(removal_actions::prepare_announcements))
-        .route("/api/protected/announcement-deletions", post(removal_actions::change_announcements))
         .route("/api/protected/announcement-actions", post(announcement_actions::change))
         .route("/api/protected/announcement-operations", post(announcement_actions::operations::change))
         .route("/api/protected/announcement-operations/{id}", get(announcement_actions::operations::read))
         .route("/api/protected/account-actions/eligibility", get(account_actions::eligibility::read))
         .route("/api/protected/account-actions", post(account_actions::change))
-        .route("/api/protected/category-actions", post(category_actions::change))
 
         // Categories
         .route("/api/protected/category", 
@@ -404,7 +378,7 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/knowledge", post(knowledge::add_knowledge))
         .route("/api/knowledge/{id}", delete(knowledge::delete_knowledge))
         
-        // Temp Users
+        // Accounts & Admin Operations
         .route("/api/temp-users", get(temp_user::list_temp_users).post(temp_user::create_temp_user))
         .route("/api/temp-users/{id}", delete(temp_user::delete_temp_user))
                 .route("/api/temp-users/{id}/password", post(temp_user::change_password))

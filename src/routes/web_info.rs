@@ -189,14 +189,6 @@ pub(crate) async fn site_author<C: sea_orm::ConnectionTrait>(db: &C) -> (String,
     site_author_values(&infos, owner.as_ref())
 }
 
-pub(crate) async fn site_author_checked<C: sea_orm::ConnectionTrait>(
-    db: &C,
-) -> Result<(String, String), DbErr> {
-    let infos = web_info::Entity::find().all(db).await?;
-    let owner = user::Entity::find_by_id(1).one(db).await?;
-    Ok(site_author_values(&infos, owner.as_ref()))
-}
-
 fn site_author_values(infos: &[web_info::Model], owner: Option<&user::Model>) -> (String, String) {
     let get_val = |k: &str| -> String {
         infos

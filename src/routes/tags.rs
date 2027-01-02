@@ -603,21 +603,6 @@ async fn do_move<C: ConnectionTrait>(db: &C, spec: &MoveSpec) -> Result<MoveTagR
     })
 }
 
-pub(crate) async fn move_in_transaction<C: ConnectionTrait>(
-    db: &C,
-    request: &MoveTagRequest,
-) -> Result<MoveTagResult, String> {
-    let spec = parse_move(
-        &request.level,
-        request.id,
-        request.to_level.as_deref(),
-        request.father_id,
-        request.title.as_deref(),
-        request.color.as_deref(),
-    )?;
-    do_move(db, &spec).await
-}
-
 pub async fn move_tag(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<MoveTagRequest>,

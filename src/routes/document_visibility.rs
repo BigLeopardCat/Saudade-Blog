@@ -14,6 +14,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
+#[cfg(test)]
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -28,6 +29,7 @@ pub enum DocumentType {
     Note,
 }
 
+#[cfg(test)]
 pub(crate) fn content_revision(title: &str, body: &str) -> String {
     hex::encode(Sha256::digest(
         serde_json::to_vec(&(title, body)).expect("serializable text"),

@@ -3,7 +3,6 @@
 pub mod actions;
 pub mod covers;
 pub(crate) mod deletions;
-pub mod folder_actions;
 pub mod folders;
 pub mod metadata;
 pub mod storage;

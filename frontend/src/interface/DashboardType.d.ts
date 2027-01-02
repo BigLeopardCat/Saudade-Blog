@@ -4,8 +4,3 @@ export interface DashboardTodo {
     done: boolean;
     date?: string | null;
 }
-
-/** PUT /api/protected/todos 的请求体：整份列表 */
-export interface SaveTodoPayload {
-    todos: DashboardTodo[];
-}

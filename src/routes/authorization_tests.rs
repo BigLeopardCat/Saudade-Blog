@@ -19,8 +19,8 @@ async fn native_actions_require_authentication_before_reading_or_writing() {
     for path in [
         "/api/protect/gallery/transfers/prepare",
         "/api/protect/gallery/transfers",
-        "/api/protected/category-actions",
-        "/api/protected/tag-actions",
+        "/api/protected/category",
+        "/api/protected/tagone",
         "/api/protected/announcement-actions",
         "/api/protected/announcement-operations",
         "/api/protected/notice-actions",
