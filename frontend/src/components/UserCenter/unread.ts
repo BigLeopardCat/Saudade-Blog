@@ -21,9 +21,10 @@ export function useUnread(enabled: boolean) {
         skipPollingIfUnfocused: true,
         refetchOnMountOrArgChange: true,
     })
+    const { isUninitialized, refetch, currentData } = query
     const refresh = useCallback(() => {
-        if (!query.isUninitialized) void query.refetch()
-    }, [query.isUninitialized, query.refetch])
+        if (!isUninitialized) void refetch()
+    }, [isUninitialized, refetch])
 
     useEffect(() => {
         if (!active) return
@@ -39,7 +40,7 @@ export function useUnread(enabled: boolean) {
     }, [active, refresh])
 
     return {
-        counts: active ? query.currentData ?? EMPTY : EMPTY,
+        counts: active ? currentData ?? EMPTY : EMPTY,
         refresh,
     }
 }

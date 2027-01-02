@@ -16,3 +16,10 @@ CREATE TABLE IF NOT EXISTS api_idempotency_key (
 
 CREATE INDEX IF NOT EXISTS idx_api_idempotency_key_created_at
     ON api_idempotency_key (created_at);
+
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'saudade_app') THEN
+        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE api_idempotency_key TO saudade_app;
+    END IF;
+END $$;

@@ -59,7 +59,7 @@ jobs:
             echo 'build=true' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if git diff --quiet "$BASE" HEAD -- src Cargo.toml Cargo.lock .github/workflows/deploy.yml frontend/widget.lock.json deploy/docker/agent.lock.json; then
+          if git diff --quiet "$BASE" HEAD -- src Cargo.toml Cargo.lock scripts/migration/pg .github/workflows/deploy.yml frontend/widget.lock.json deploy/docker/agent.lock.json; then
             echo 'build=false' >> "$GITHUB_OUTPUT"
           else
             echo 'build=true' >> "$GITHUB_OUTPUT"

@@ -144,9 +144,13 @@ const NotFound = () => {
     const shotInputRef = useRef<HTMLInputElement>(null)
     const hasLogin = Boolean(getLiveAuthToken())
 
-    useEffect(() => () => {
-        shots.forEach(s => { try { URL.revokeObjectURL(s.previewUrl) } catch { /* ignore */ } })
+    const shotsRef = useRef(shots)
+    useEffect(() => {
+        shotsRef.current = shots
     }, [shots])
+    useEffect(() => () => {
+        shotsRef.current.forEach(s => { try { URL.revokeObjectURL(s.previewUrl) } catch { /* ignore */ } })
+    }, [])
 
     const addShotFiles = (files: FileList | null) => {
         if (!files || !files.length) return

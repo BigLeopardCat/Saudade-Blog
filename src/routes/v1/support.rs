@@ -1,11 +1,11 @@
 //! Unified `/api/v1/{public,me,admin}/support/*` endpoints for chat-native support tickets & 5-star ratings.
 
 use axum::{
+    Json,
     body::{Body, Bytes},
     extract::{DefaultBodyLimit, Multipart, Path, Query, State},
-    http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header},
     response::{IntoResponse, Response},
-    Json,
 };
 use governor::{Quota, RateLimiter};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
@@ -17,17 +17,16 @@ use tokio::io::AsyncWriteExt;
 use crate::{
     entity::user,
     routes::{
-        notice,
-        support::{self, store, Change, Desk, Failure, Opening, Window},
-        AppState,
+        AppState, notice,
+        support::{self, Change, Desk, Failure, Opening, Window, store},
     },
-    utils::{image_ext_allowed, sniff_image_ext, upload_dir, ALLOWED_IMAGE_EXTS_TEXT},
+    utils::{ALLOWED_IMAGE_EXTS_TEXT, image_ext_allowed, sniff_image_ext, upload_dir},
 };
 
 use super::{
     auth::{require_admin, require_user},
     envelope,
-    idempotency::{hash_payload, parse_key, run_idempotent, IdempotencyContext},
+    idempotency::{IdempotencyContext, hash_payload, parse_key, run_idempotent},
     rag_webhook,
 };
 
@@ -480,10 +479,9 @@ pub async fn open_my_case(
         Ok(s) => s,
         Err(err) => return map_failure(err),
     };
-    if !is_staff
-        && let Err(err) = support::limit_open(actor.id) {
-            return map_failure(err);
-        }
+    if !is_staff && let Err(err) = support::limit_open(actor.id) {
+        return map_failure(err);
+    }
     let key = match parse_key(&headers) {
         Ok(k) => k,
         Err(resp) => return *resp,
@@ -806,24 +804,25 @@ async fn apply_case_action(
     support::annotate_case(&mut updated, &approvable_cats);
 
     if !desk.staff()
-        && let Some(score) = rating {
-            let tid = updated.source_trace_id.clone().or_else(|| {
-                current
-                    .events
-                    .items
-                    .iter()
-                    .find_map(|ev| extract_trace_id_from_text(&ev.body))
-            });
-            if let Some(trace_id) = tid {
-                emit_observability_score(
-                    trace_id,
-                    "user_rating",
-                    f64::from(score),
-                    rating_comment.unwrap_or_else(|| updated.subject.clone()),
-                    "support_rate",
-                );
-            }
+        && let Some(score) = rating
+    {
+        let tid = updated.source_trace_id.clone().or_else(|| {
+            current
+                .events
+                .items
+                .iter()
+                .find_map(|ev| extract_trace_id_from_text(&ev.body))
+        });
+        if let Some(trace_id) = tid {
+            emit_observability_score(
+                trace_id,
+                "user_rating",
+                f64::from(score),
+                rating_comment.unwrap_or_else(|| updated.subject.clone()),
+                "support_rate",
+            );
         }
+    }
 
     if desk.staff() {
         let outbox_event = match action.as_str() {
@@ -1048,6 +1047,22 @@ pub async fn create_my_escalation(
             StatusCode::BAD_REQUEST,
             "invalid_conversation_id",
             "会话编号无效",
+        );
+    }
+    if !matches!(
+        crate::routes::conversation::resolve_conversation_id(
+            &state.db,
+            actor.id,
+            Some(body.conversation_id),
+            false,
+        )
+        .await,
+        Ok(Some(_))
+    ) {
+        return envelope::err(
+            StatusCode::NOT_FOUND,
+            "conversation_not_found",
+            "会话不存在或不属于当前账号",
         );
     }
     let category = match support::normalize_category(Some(&body.category)) {
@@ -1363,14 +1378,14 @@ pub async fn auto_approve_pretriage(
     if updated.category.as_deref() == Some("quota_adjust")
         && let Err(msg) =
             crate::routes::quota_actions::service::reset(&state.db, updated.owner_id, None).await
-        {
-            tracing::warn!(
-                case_id = updated.id,
-                owner_id = updated.owner_id,
-                reason = %msg,
-                "pretriage quota reset skipped or already clean"
-            );
-        }
+    {
+        tracing::warn!(
+            case_id = updated.id,
+            owner_id = updated.owner_id,
+            reason = %msg,
+            "pretriage quota reset skipped or already clean"
+        );
+    }
     super::domain_events::record(
         &state.db,
         super::domain_events::EV_SUPPORT_CASE_APPROVED,

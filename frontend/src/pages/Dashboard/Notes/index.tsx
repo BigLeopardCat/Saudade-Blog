@@ -23,12 +23,19 @@ function getItem(
         to
     } as MenuItem;
 }
+const NOTE_ROUTES: Record<string, string> = {
+    '1': '/dashboard/notes',
+    '2': '/dashboard/notes/newnote',
+    '3': '/dashboard/notes/allcategorize',
+    '4': '/dashboard/notes/alltags',
+}
+
 const items: MenuItem[] = [
     getItem('导航', 'sub2', <AppstoreOutlined />, [
-        getItem('全部文章', '1','',undefined,' '),
-        getItem('编辑文章', '2','',undefined,'newnote'),
-        getItem('全部分类', '3','',undefined,'allcategorize'),
-        getItem('全部标签', '4','',undefined,'alltags'),
+        getItem('全部文章', '1','',undefined,'/dashboard/notes'),
+        getItem('编辑文章', '2','',undefined,'/dashboard/notes/newnote'),
+        getItem('全部分类', '3','',undefined,'/dashboard/notes/allcategorize'),
+        getItem('全部标签', '4','',undefined,'/dashboard/notes/alltags'),
     ]),
 ];
 
@@ -51,8 +58,8 @@ const Notes = () => {
 
     // 回调函数区域
     const ClickMenu: MenuProps['onClick'] = (e) => {
-        // @ts-ignore
-        navigate(e.item.props.to)
+        const target = NOTE_ROUTES[e.key]
+        if (target) navigate(target)
     };
 
     return <>

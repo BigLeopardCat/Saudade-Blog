@@ -281,28 +281,81 @@ export const enhanceChatContent = (root: HTMLElement): void => {
       } catch { /* Mermaid 单图失败不影响正文 */ }
     })
   }
-  // 代码高亮
+  // 代码高亮（按需注册常用语言，避免打包 190+ 语言 890KB 全量包）
   if (root.querySelector('pre>code')) {
-    import('highlight.js').then((m) => {
+    void Promise.all([
+      import('highlight.js/lib/core'),
+      import('highlight.js/lib/languages/javascript'),
+      import('highlight.js/lib/languages/typescript'),
+      import('highlight.js/lib/languages/python'),
+      import('highlight.js/lib/languages/rust'),
+      import('highlight.js/lib/languages/bash'),
+      import('highlight.js/lib/languages/json'),
+      import('highlight.js/lib/languages/sql'),
+      import('highlight.js/lib/languages/css'),
+      import('highlight.js/lib/languages/xml'),
+      import('highlight.js/lib/languages/yaml'),
+      import('highlight.js/lib/languages/markdown'),
+      import('highlight.js/lib/languages/c'),
+      import('highlight.js/lib/languages/cpp'),
+      import('highlight.js/lib/languages/go'),
+      import('highlight.js/lib/languages/java'),
+      import('highlight.js/lib/languages/diff'),
+      import('highlight.js/lib/languages/nginx'),
+    ]).then(([
+      core, js, ts, py, rs, sh, json, sql, css, xml, yaml, md, c, cpp, go, java, diff, nginx,
+    ]) => {
+      const hljs = core.default
+      const regs: Array<[string, Parameters<typeof hljs.registerLanguage>[1]]> = [
+        ['javascript', js.default], ['js', js.default],
+        ['typescript', ts.default], ['ts', ts.default],
+        ['python', py.default], ['py', py.default],
+        ['rust', rs.default], ['rs', rs.default],
+        ['bash', sh.default], ['sh', sh.default], ['shell', sh.default],
+        ['json', json.default],
+        ['sql', sql.default],
+        ['css', css.default], ['scss', css.default], ['sass', css.default],
+        ['xml', xml.default], ['html', xml.default],
+        ['yaml', yaml.default], ['yml', yaml.default],
+        ['markdown', md.default], ['md', md.default],
+        ['c', c.default],
+        ['cpp', cpp.default], ['c++', cpp.default],
+        ['go', go.default],
+        ['java', java.default],
+        ['diff', diff.default],
+        ['nginx', nginx.default],
+      ]
+      for (const [name, lang] of regs) {
+        if (!hljs.getLanguage(name)) hljs.registerLanguage(name, lang)
+      }
       root.querySelectorAll<HTMLElement>('pre>code').forEach((el) => {
         if (/(?:^|\s)language-mermaid(?:\s|$)/.test(el.className)) return
+        if (el.dataset.highlighted === 'yes') return
         try {
-          m.default.highlightElement(el)
+          hljs.highlightElement(el)
         } catch {
           /* 单个代码块高亮失败不影响正文 */
         }
       })
     })
   }
-  // 公式渲染
+  // 公式渲染（幂等：避免 StrictMode / 重渲染二次解析破坏公式）
   if (root.querySelector('.math')) {
     import('katex').then((m) => {
       const katex = m.default
       root.querySelectorAll<HTMLElement>('.math.math-inline').forEach((el) => {
-        try { katex.render(el.innerText, el, { throwOnError: false, displayMode: false }) } catch { /* ignore */ }
+        if (el.dataset.katexDone === '1') return
+        const src = el.dataset.texSrc ?? el.textContent ?? ''
+        el.dataset.texSrc = src
+        el.dataset.katexDone = '1'
+        try { katex.render(src, el, { throwOnError: false, displayMode: false }) } catch { /* ignore */ }
       })
       root.querySelectorAll<HTMLElement>('.math.math-display').forEach((el) => {
-        try { katex.render(el.innerText, el, { throwOnError: false, displayMode: true }) } catch { /* ignore */ }
+        if (el.dataset.katexDone === '1') return
+        const src = el.dataset.texSrc ?? el.textContent ?? ''
+        el.dataset.texSrc = src
+        el.dataset.katexDone = '1'
+        try { katex.render(src, el, { throwOnError: false, displayMode: true }) } catch { /* ignore */ }
       })
     })
   }

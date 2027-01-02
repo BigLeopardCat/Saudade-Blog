@@ -68,8 +68,8 @@ run_rust() {
   if (( ${#changed_rs[@]} > 0 )); then
     for rs_file in "${changed_rs[@]}"; do
       [[ -f "$rs_file" ]] || continue
-      if ! rustfmt --edition 2021 < "$rs_file" | diff -u --label "$rs_file" "$rs_file" --label "${rs_file} (formatted)" -; then
-        echo "Format check failed for $rs_file (run: rustfmt --edition 2021 $rs_file)" >&2
+      if ! rustfmt --edition 2024 < "$rs_file" | diff -u --label "$rs_file" "$rs_file" --label "${rs_file} (formatted)" -; then
+        echo "Format check failed for $rs_file (run: rustfmt --edition 2024 $rs_file)" >&2
         exit 1
       fi
     done

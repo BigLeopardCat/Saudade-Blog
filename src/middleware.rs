@@ -1,9 +1,9 @@
 use crate::entity::user;
 use crate::routes::AppState;
 use axum::{
-    body::{to_bytes, Body},
+    body::{Body, to_bytes},
     extract::{Request, State},
-    http::{header, HeaderValue, Method, StatusCode},
+    http::{HeaderValue, Method, StatusCode, header},
     middleware::Next,
     response::Response,
 };
@@ -118,9 +118,10 @@ pub async fn public_read_cache(req: Request, next: Next) -> Response {
         header::CACHE_CONTROL,
         HeaderValue::from_static(PUBLIC_CACHE_CONTROL),
     );
-    parts
-        .headers
-        .insert(header::VARY, HeaderValue::from_static("Authorization"));
+    parts.headers.insert(
+        header::VARY,
+        HeaderValue::from_static("Authorization, Cookie"),
+    );
 
     if if_none_match
         .as_deref()
@@ -262,7 +263,7 @@ pub async fn auth_guard(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{routing::get, Json, Router};
+    use axum::{Json, Router, routing::get};
     use tower::ServiceExt;
 
     fn test_router() -> Router {
@@ -303,7 +304,10 @@ mod tests {
             res1.headers().get(header::CACHE_CONTROL).unwrap(),
             PUBLIC_CACHE_CONTROL
         );
-        assert_eq!(res1.headers().get(header::VARY).unwrap(), "Authorization");
+        assert_eq!(
+            res1.headers().get(header::VARY).unwrap(),
+            "Authorization, Cookie"
+        );
 
         let req2 = Request::builder()
             .uri("/api/public/notes/42")

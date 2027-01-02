@@ -1,6 +1,6 @@
 //! PostgreSQL pool initialization for the site's existing local timestamp columns.
 
-use sqlx::{postgres::PgPoolOptions, PgPool};
+use sqlx::{PgPool, postgres::PgPoolOptions};
 use std::time::Duration;
 
 fn env_u32(var: &str, default: u32, min: u32, max: u32) -> u32 {
@@ -34,7 +34,10 @@ pub async fn connect(url: &str) -> Result<PgPool, sqlx::Error> {
             Box::pin(async move {
                 // SQLx sends TimeZone=UTC during startup, overriding startup options.
                 sqlx::query("SET TIME ZONE 'Asia/Shanghai'")
-                    .execute(connection)
+                    .execute(&mut *connection)
+                    .await?;
+                sqlx::query("SET statement_timeout = '15000ms'")
+                    .execute(&mut *connection)
                     .await?;
                 Ok(())
             })

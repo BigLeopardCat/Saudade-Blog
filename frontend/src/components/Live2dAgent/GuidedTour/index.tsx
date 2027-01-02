@@ -16,9 +16,11 @@ const TourOverlay = lazy(() => import('./TourOverlay'));
 function isDarkNow(): boolean {
     if (typeof document === 'undefined') return false;
     return (
+        document.documentElement.dataset.sceneDark === 'true' ||
         document.documentElement.classList.contains('frontDark') ||
         document.body.classList.contains('frontDark') ||
         document.body.classList.contains('washiDark') ||
+        Boolean(document.querySelector('.frontDark')) ||
         Boolean((window as Window & {__darkMode?: boolean}).__darkMode)
     );
 }

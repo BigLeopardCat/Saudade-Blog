@@ -9,17 +9,24 @@ export const resolveApiAssetUrl = (url?: string) => {
     if (!url) {
         return '';
     }
-
-    if (/^(https?:|data:|blob:)/i.test(url)) {
-        return url;
+    const trimmed = url.trim();
+    if (!trimmed || trimmed.startsWith('//')) {
+        return '';
     }
-
-    if (url.startsWith('/api/')) {
-        if (cdnBaseURL && CDN_ASSET_PREFIXES.some(prefix => url.startsWith(prefix))) {
-            return `${cdnBaseURL}${url}`;
+    if (/^(https?:|blob:)/i.test(trimmed)) {
+        return trimmed;
+    }
+    if (/^data:image\/(png|jpe?g|gif|webp|avif);base64,/i.test(trimmed)) {
+        return trimmed;
+    }
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/i.test(trimmed)) {
+        return '';
+    }
+    if (trimmed.startsWith('/api/')) {
+        if (cdnBaseURL && CDN_ASSET_PREFIXES.some(prefix => trimmed.startsWith(prefix))) {
+            return `${cdnBaseURL}${trimmed}`;
         }
-        return `${runtimeBaseURL}${url}`;
+        return `${runtimeBaseURL}${trimmed}`;
     }
-
-    return url;
+    return trimmed.startsWith('/') ? trimmed : '';
 };

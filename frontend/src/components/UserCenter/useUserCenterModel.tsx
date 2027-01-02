@@ -39,8 +39,9 @@ export function useUserCenterModel({open,onClose}: {open:boolean; onClose:()=>vo
     // 各页签数据（null = 还没加载过）。收藏**不在本组件里存**——它是共享状态（详情页那颗
     // ★ 看的是同一份），见 favorites.ts。enabled = 「这一页这一刻真的在看收藏」：窗没开、
     // 没登录、没点开收藏页签都不拉（其余三个页签同理，都是点了才拉）。
+    const [searchActivated, setSearchActivated] = useState(false)
     const { list: favorites, failed: favFailed } = useFavorites(
-        open && loggedIn && tab === 'favorites',
+        open && loggedIn && (tab === 'favorites' || searchActivated),
     )
     const [talks, setTalks] = useState<MyTalk[] | null>(null)
     const [notices, setNotices] = useState<NotificationItem[] | null>(null)
@@ -243,6 +244,7 @@ export function useUserCenterModel({open,onClose}: {open:boolean; onClose:()=>vo
     const [searchLoading, setSearchLoading] = useState(false)
     const ensureSearchDataLoaded = useCallback(async () => {
         if (!loggedIn) return
+        setSearchActivated(true)
         const tasks: Promise<unknown>[] = []
         if (talks === null) {
             tasks.push(

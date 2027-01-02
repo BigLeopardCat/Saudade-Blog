@@ -6,7 +6,7 @@
 //! - Immutable high-blast-radius tools (`IMMUTABLE_CONFIRM_TOOLS`) are server-side locked and
 //!   can never be persisted or forwarded as `auto`.
 
-use axum::{extract::State, http::HeaderMap, response::Response, Json};
+use axum::{Json, extract::State, http::HeaderMap, response::Response};
 use sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseConnection, FromQueryResult, Statement};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
@@ -14,7 +14,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use crate::routes::AppState;
 
 use super::{
-    auth::{require_user, Actor},
+    auth::{Actor, require_user},
     envelope,
 };
 
@@ -169,11 +169,29 @@ const TOOL_CATALOG: &[ToolPolicySpec] = &[
     },
     ToolPolicySpec {
         name: "ops_memory",
-        label: "运营记忆与预审规则",
+        label: "运营记忆与限时口径",
         group: "admin_ops",
-        description: "保存站点运营偏好与白名单预审配置",
+        description: "保存站点运营偏好、预审规则或全站限时行为口径",
+        base_tier: 2,
+        admin_only: true,
+        locked: false,
+    },
+    ToolPolicySpec {
+        name: "admin_image_generation",
+        label: "AI 生图任务管理",
+        group: "admin_ops",
+        description: "管理、审阅或重试 AI 生图任务",
         base_tier: 1,
         admin_only: true,
+        locked: false,
+    },
+    ToolPolicySpec {
+        name: "iot_oled_display",
+        label: "更新设备 OLED 屏幕",
+        group: "personal",
+        description: "向已绑定 IoT 设备的 OLED 屏幕发送展示文字",
+        base_tier: 1,
+        admin_only: false,
         locked: false,
     },
     ToolPolicySpec {
@@ -203,16 +221,16 @@ const TOOL_CATALOG: &[ToolPolicySpec] = &[
         admin_only: true,
         locked: false,
     },
+    // Immutable safety floor (locked = true, cannot be downgraded)
     ToolPolicySpec {
         name: "schedule_action",
         label: "创建定时执行动作",
-        group: "admin_ops",
-        description: "创建定时发公告、清理通知、发说说或公开文章任务",
+        group: "safety_floor",
+        description: "创建定时发公告、清理通知、发说说或公开文章任务（安全红线，始终确认）",
         base_tier: 2,
         admin_only: true,
-        locked: false,
+        locked: true,
     },
-    // Immutable safety floor (locked = true, cannot be downgraded)
     ToolPolicySpec {
         name: "admin_delete_records",
         label: "永久删除站点记录",
@@ -255,7 +273,7 @@ const TOOL_CATALOG: &[ToolPolicySpec] = &[
         group: "safety_floor",
         description: "向物理 IoT 设备发送控制命令（安全红线，始终确认）",
         base_tier: 2,
-        admin_only: true,
+        admin_only: false,
         locked: true,
     },
 ];
@@ -535,18 +553,24 @@ mod tests {
                 .map(String::as_str),
             Some("auto")
         );
-        assert!(!user_out
-            .approval
-            .overrides
-            .contains_key("admin_manage_article"));
-        assert!(!user_out
-            .approval
-            .overrides
-            .contains_key("admin_delete_records"));
-        assert!(!user_out
-            .approval
-            .overrides
-            .contains_key("unknown_external_tool"));
+        assert!(
+            !user_out
+                .approval
+                .overrides
+                .contains_key("admin_manage_article")
+        );
+        assert!(
+            !user_out
+                .approval
+                .overrides
+                .contains_key("admin_delete_records")
+        );
+        assert!(
+            !user_out
+                .approval
+                .overrides
+                .contains_key("unknown_external_tool")
+        );
 
         // Superadmin: keeps admin_manage_article=auto, still refuses to relax immutable floor tools.
         let admin_out = sanitize_preferences(input, "superadmin");
@@ -558,14 +582,18 @@ mod tests {
                 .map(String::as_str),
             Some("auto")
         );
-        assert!(!admin_out
-            .approval
-            .overrides
-            .contains_key("admin_delete_records"));
-        assert!(!admin_out
-            .approval
-            .overrides
-            .contains_key("admin_sanction_account"));
+        assert!(
+            !admin_out
+                .approval
+                .overrides
+                .contains_key("admin_delete_records")
+        );
+        assert!(
+            !admin_out
+                .approval
+                .overrides
+                .contains_key("admin_sanction_account")
+        );
     }
 
     #[test]

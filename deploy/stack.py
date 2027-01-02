@@ -217,6 +217,7 @@ def nginx_text(tls, site):
         "    location = /rss.xml { proxy_pass http://backend:3000/rss.xml; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; proxy_set_header X-Forwarded-Proto $scheme; }\n"
         "    location = /llms.txt { proxy_pass http://backend:3000/llms.txt; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; proxy_set_header X-Forwarded-Proto $scheme; }\n"
         "    location ~ ^/article/[0-9]+\\.md$ { proxy_pass http://backend:3000; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; proxy_set_header X-Forwarded-Proto $scheme; }\n"
+        "    location ^~ /api/v1/internal/ { return 404; }\n"
         "    location /api/ {"))
     if tls:
         server = server.replace("listen 8080;", "listen 8443 ssl;\n    ssl_certificate /etc/nginx/tls/site.crt;\n    ssl_certificate_key /etc/nginx/tls/site.key;")
@@ -288,7 +289,8 @@ def prepare(args, output):
         "JWT_SECRET": secrets.token_hex(32), "BLOG_DELEGATION_SECRET": secrets.token_hex(32),
         "AGENT_ASSERTION_SECRET": assertion, "RUN_SETTLE_SECRET": run_settle,
         "RAG_WEBHOOK_SECRET": rag_webhook, "INTERNAL_MESSAGE_SECRET": internal_message,
-        "AGENT_URL": "http://agent:8010/chat" if args.with_agent else "",
+        "AGENT_URL": "http://agent:8010" if args.with_agent else "",
+        "TRUSTED_PROXY_CIDRS": "127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8,192.168.0.0/16",
         "UPLOAD_DIR": "/var/lib/saudade/uploads", "IOT_ENABLED": "0",
     }))
     private_file(output / "agent.env", environment({

@@ -11,7 +11,7 @@ export default function AnnouncementCard({item, number, preview = false, tabInde
     useLocale();
     return <article className="AnnouncementCard" onClick={() => {if (!preview) onOpen()}}>
         <span className="announcementNumber">{String(number).padStart(2, '0')}</span>
-        <div className="announcementMeta"><span>{tr("公告")}</span><time dateTime={item.createdAt.replace(' ', 'T') + (item.createdAt.includes('T') ? '' : '+08:00')}>{announcementTime(item.createdAt)}</time></div>
+        <div className="announcementMeta"><span>{tr("公告")}</span><time dateTime={item.createdAt ? item.createdAt.replace(' ', 'T') + (item.createdAt.includes('T') ? '' : '+08:00') : undefined}>{announcementTime(item.createdAt)}</time></div>
         <h3>{preview ? item.title : <button type="button" tabIndex={tabIndex}>{item.title}</button>}</h3>
         <p>{item.content}</p>
         <div className="announcementCardFooter">{tr("查看公告")}<span aria-hidden="true">↗</span></div>

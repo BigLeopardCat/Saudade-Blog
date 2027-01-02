@@ -245,6 +245,7 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
 
     const openUserCenter = () => {
         closePhoneBar();
+        setCenterMounted(true);
         setCenterOpen(true);
     }
 
@@ -334,7 +335,7 @@ const Head = ({ setDark, isDark, scrollHeight }: HeadProps) => {
                                 }}></i>
                                 <ul>
                                     {categoryList.map((item: { categoryKey: Key | null | undefined; pathName: string; icon: string; categoryTitle: string | number | boolean | ReactElement | Iterable<ReactNode> | ReactPortal | null | undefined; }) => (
-                                        <li key={item.categoryKey} onClick={() => navigate(`category/${item.pathName}`)}><i className={`iconfont ${item.icon}`} style={{fontSize: 20}}></i>{item.categoryTitle}</li>
+                                        <li key={item.categoryKey} onClick={() => navigate(`category/${item.pathName}`)}><i className={`fa ${item.icon || 'fa-folder-open'}`} aria-hidden="true" style={{fontSize: 16, marginRight: 6}}></i>{item.categoryTitle}</li>
                                     ))}
                                 </ul>
                             </div>

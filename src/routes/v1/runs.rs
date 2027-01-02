@@ -236,6 +236,25 @@ pub async fn create_run(
         Err(resp) => return *resp,
     };
     let text = req.message.trim().to_owned();
+    if text.chars().count() > 8000 {
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "message_too_long",
+            "单条消息不能超过 8000 字",
+        );
+    }
+    if let Some(ref pc) = req.page_context
+        && serde_json::to_string(pc)
+            .map(|s| s.len())
+            .unwrap_or(usize::MAX)
+            > 16 * 1024
+    {
+        return envelope::err(
+            StatusCode::BAD_REQUEST,
+            "page_context_too_large",
+            "页面上下文过大",
+        );
+    }
     let images = match super::chat::validate_chat_images(req.images.as_deref()) {
         Ok(imgs) => imgs,
         Err(msg) => return envelope::err(StatusCode::BAD_REQUEST, "invalid_images", msg),
@@ -741,12 +760,11 @@ async fn load_legacy_thread_messages(
             } else {
                 "assistant"
             };
-            let created_at = row
-                .created_at
-                .and_local_timezone(chrono::Local)
-                .single()
+            let shanghai = chrono::FixedOffset::east_opt(8 * 3600);
+            let created_at = shanghai
+                .and_then(|tz| row.created_at.and_local_timezone(tz).single())
                 .map(|dt| dt.to_rfc3339())
-                .unwrap_or_else(|| row.created_at.format("%Y-%m-%dT%H:%M:%S").to_string());
+                .unwrap_or_else(|| row.created_at.format("%Y-%m-%dT%H:%M:%S+08:00").to_string());
             serde_json::json!({
                 "message_id": format!("legacy_{}", row.id),
                 "legacy_id": row.id,
@@ -1115,23 +1133,29 @@ pub async fn settle_run(
         // where `settle_run` arrived before `create_run` committed the reservation row.
         let exists_stmt = Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
-            "SELECT 1 FROM chat_run_quota_settlement WHERE run_id = $1",
+            "SELECT status FROM chat_run_quota_settlement WHERE run_id = $1",
             [run_id.clone().into()],
         );
-        let exists = match txn.query_one(exists_stmt).await {
-            Ok(row) => row.is_some(),
+        let settled_status: Option<String> = match txn.query_one(exists_stmt).await {
+            Ok(Some(row)) => row.try_get("", "status").ok(),
+            Ok(None) => None,
             Err(err) => return envelope::db_err("settle_run_exists", &err),
         };
-        if !exists {
+        let Some(actual_status) = settled_status else {
             return envelope::err(
                 StatusCode::CONFLICT,
                 "reservation_pending",
                 "run 结算记录尚未就绪，请稍后重试",
             );
+        };
+        if let Err(err) = txn.commit().await {
+            return envelope::db_err("settle_run_commit", &err);
         }
-        if payload.conversation_id > 0 && target_status == "committed" {
-            touch_conversation(&txn, payload.conversation_id, None).await;
-        }
+        return envelope::ok(serde_json::json!({
+            "run_id": run_id,
+            "status": actual_status,
+            "refunded": actual_status == "refunded",
+        }));
     }
 
     if let Err(err) = txn.commit().await {

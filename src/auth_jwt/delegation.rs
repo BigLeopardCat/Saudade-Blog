@@ -5,7 +5,7 @@ use axum::{
     middleware::Next,
     response::Response,
 };
-use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
+use jsonwebtoken::{DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use serde::{Deserialize, Serialize};
 
 pub const BACKGROUND_TTL_SECS: usize = 14 * 86400;
@@ -95,9 +95,10 @@ pub fn allows(scope: Scope, method: &Method, path: &str) -> bool {
 pub async fn boundary(request: Request, next: Next) -> Result<Response, StatusCode> {
     // Reject delegation tokens smuggled via browser session cookie (defense-in-depth).
     if let Some(cookie_tok) = super::extract_cookie(request.headers(), super::AUTH_COOKIE_NAME)
-        && verify(cookie_tok).is_some() {
-            return Err(StatusCode::FORBIDDEN);
-        }
+        && verify(cookie_tok).is_some()
+    {
+        return Err(StatusCode::FORBIDDEN);
+    }
     if let Some(token) = request
         .headers()
         .get("authorization")
@@ -105,16 +106,23 @@ pub async fn boundary(request: Request, next: Next) -> Result<Response, StatusCo
         .map(|v| v.strip_prefix("Bearer ").unwrap_or(v).trim())
         .filter(|t| !t.is_empty())
         && let Some(grant) = verify(token)
-            && !allows(grant.scope, request.method(), request.uri().path()) {
-                return Err(StatusCode::FORBIDDEN);
-            }
+        && !allows(grant.scope, request.method(), request.uri().path())
+    {
+        return Err(StatusCode::FORBIDDEN);
+    }
     Ok(next.run(request).await)
 }
 
 pub async fn exchange(
     axum::extract::State(state): axum::extract::State<std::sync::Arc<crate::routes::AppState>>,
     headers: axum::http::HeaderMap,
-) -> Result<axum::Json<crate::utils::ApiResponse<serde_json::Value>>, StatusCode> {
+) -> Result<
+    (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        axum::Json<crate::utils::ApiResponse<serde_json::Value>>,
+    ),
+    StatusCode,
+> {
     use sea_orm::EntityTrait;
     let claims = super::claims_from_headers(&headers).ok_or(StatusCode::UNAUTHORIZED)?;
     let actor = crate::entity::user::Entity::find_by_id(claims.sub)
@@ -132,9 +140,12 @@ pub async fn exchange(
         chrono::Utc::now().timestamp() as usize,
     )
     .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(axum::Json(crate::utils::ApiResponse::success(
-        serde_json::json!({"uid": actor.id, "token": token, "expiresIn": 300}),
-    )))
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "private, no-store")],
+        axum::Json(crate::utils::ApiResponse::success(
+            serde_json::json!({"uid": actor.id, "token": token, "expiresIn": 300}),
+        )),
+    ))
 }
 
 #[cfg(test)]

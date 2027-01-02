@@ -278,7 +278,7 @@
     border-left: 4px solid var(--rz-vermilion);
   }
 
-  .rz-modal {
+  &:not(.rz-cinematic) .rz-modal {
     background: rgba(3, 14, 19, 0.66);
 
     .rz-modal-box {
@@ -464,9 +464,9 @@
 }
 
 /* 状态标签：两处复用（灯影集条目内、细读弹窗状态行） */
-.rz-root .rz-album-modal .rz-album-box .rz-minetag,
-.rz-root .rz-modal .rz-modal-box .rz-minetag,
-.rz-root .rz-wish-modal .rz-wish-box .rz-minetag {
+.rz-root:not(.rz-cinematic) .rz-album-modal .rz-album-box .rz-minetag,
+.rz-root:not(.rz-cinematic) .rz-modal .rz-modal-box .rz-minetag,
+.rz-root:not(.rz-cinematic) .rz-wish-modal .rz-wish-box .rz-minetag {
   background: rgba(16, 35, 43, 0.05);
   border-color: rgba(16, 35, 43, 0.28);
   color: rgba(16, 35, 43, 0.78);
@@ -491,12 +491,12 @@
 }
 
 /* 细读弹窗：「自己的河灯」那一簇 */
-.rz-root .rz-modal .rz-modal-box .rz-reject {
+.rz-root:not(.rz-cinematic) .rz-modal .rz-modal-box .rz-reject {
   border-left-color: rgba(133, 54, 48, 0.55);
   color: var(--rz-vermilion-ink);
 }
 
-.rz-root .rz-modal .rz-modal-box .rz-reject-label {
+.rz-root:not(.rz-cinematic) .rz-modal .rz-modal-box .rz-reject-label {
   border-right-color: rgba(133, 54, 48, 0.35);
   color: var(--rz-vermilion-ink);
 }

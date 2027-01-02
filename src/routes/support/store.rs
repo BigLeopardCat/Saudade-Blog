@@ -1,4 +1,4 @@
-use super::{conflict, missing, Change, Desk, Failure, Opening, Result, Window};
+use super::{Change, Desk, Failure, Opening, Result, Window, conflict, missing};
 use chrono::{DateTime, Utc};
 use sea_orm::{
     ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend, FromQueryResult,
@@ -7,29 +7,12 @@ use sea_orm::{
 use serde::Serialize;
 
 const PAGE_SIZE: usize = 30;
-const FIELDS: &str =
-    "id, owner_id, kind, category, subject, status, version, updated_at, rating, rating_comment, rated_at, \
+const FIELDS: &str = "id, owner_id, kind, category, subject, status, version, updated_at, rating, rating_comment, rated_at, \
      conversation_id, source_trace_id, escalation_mode, expires_at, context_injected_at";
 
-static SUPPORT_CATEGORY_READY: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
-
-pub(crate) async fn ensure_schema(db: &DatabaseConnection) -> Result<()> {
-    SUPPORT_CATEGORY_READY
-        .get_or_try_init(|| async {
-            db.execute(sql(
-                "ALTER TABLE support_case \
-                 ADD COLUMN IF NOT EXISTS category TEXT, \
-                 ADD COLUMN IF NOT EXISTS conversation_id INTEGER, \
-                 ADD COLUMN IF NOT EXISTS source_trace_id VARCHAR(64), \
-                 ADD COLUMN IF NOT EXISTS escalation_mode VARCHAR(24) NOT NULL DEFAULT 'manual', \
-                 ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ, \
-                 ADD COLUMN IF NOT EXISTS context_injected_at TIMESTAMPTZ",
-                vec![],
-            ))
-            .await?;
-            Ok::<(), sea_orm::DbErr>(())
-        })
-        .await?;
+pub(crate) async fn ensure_schema(_db: &DatabaseConnection) -> Result<()> {
+    // Schema columns are owned by migrations 0044 and 0047 (avoid runtime ALTER TABLE DDL
+    // which fails under least-privilege `saudade_app` and takes ACCESS EXCLUSIVE locks).
     Ok(())
 }
 
@@ -214,7 +197,7 @@ async fn receipt(
 
 struct Entry<'a> {
     case_id: i32,
-    uid: i32,
+    uid: Option<i32>,
     desk: Desk,
     action: &'a str,
     body: &'a str,
@@ -323,7 +306,7 @@ pub(crate) async fn open(
     };
     let evt = Entry {
         case_id: case.id,
-        uid,
+        uid: Some(uid),
         desk: Desk::Customer,
         action: if p.kind == "question" {
             "open_question"
@@ -391,7 +374,7 @@ pub(crate) async fn open_resolved(
     };
     let open_evt = Entry {
         case_id: case.id,
-        uid,
+        uid: Some(uid),
         desk: Desk::Customer,
         action: "open_question",
         body: &body,
@@ -408,7 +391,7 @@ pub(crate) async fn open_resolved(
         let resolve_key = uuid::Uuid::new_v4().to_string();
         let resolve_evt = Entry {
             case_id: case.id,
-            uid,
+            uid: Some(uid),
             desk: Desk::Customer,
             action: "resolve",
             body: &resolve_body,
@@ -439,7 +422,7 @@ pub(crate) async fn change(
     let case = locked(&tx, uid, desk, id, true).await?;
     let evt = Entry {
         case_id: id,
-        uid,
+        uid: Some(uid),
         desk,
         action: &p.action,
         body: &p.body,
@@ -505,7 +488,7 @@ pub(crate) async fn change(
                     return Err(Failure(
                         axum::http::StatusCode::CONFLICT,
                         "当前状态无法执行该操作，请刷新记录",
-                    ))
+                    ));
                 }
             };
             Case::find_by_statement(sql(
@@ -640,7 +623,7 @@ pub(crate) async fn open_escalation(
 
     let evt = Entry {
         case_id: case.id,
-        uid,
+        uid: Some(uid),
         desk: Desk::Customer,
         action: "open_ticket",
         body: &input.body,
@@ -768,7 +751,7 @@ pub(crate) async fn expire_stale_escalations(
         let key = format!("expire-stale-{}-v{}", row.id, row.version);
         let evt = Entry {
             case_id: row.id,
-            uid: 0,
+            uid: None,
             desk: Desk::Staff,
             action: "reply",
             body: "实时协作挂起窗口（24 小时）已到期，本申请已自动转为常规工单继续跟进，处理结果将通过站内通知送达。",
@@ -868,7 +851,7 @@ pub(crate) async fn auto_approve_pretriage(
     let key = format!("pretriage-approve-{case_id}-v{}", next.version);
     let evt = Entry {
         case_id,
-        uid: 0,
+        uid: None,
         desk: Desk::Staff,
         action: "resolve",
         body: &body,

@@ -2,8 +2,11 @@
 use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
 use std::collections::HashMap;
 use std::num::NonZeroU32;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicU64, Ordering},
+};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const LOCKOUTS_MAX_ENTRIES: usize = 10_000;
 const LOCKOUTS_EVICT_TARGET: usize = 7_500;
@@ -59,12 +62,12 @@ fn build_keyed_limiter(
     window_duration: Duration,
 ) -> DefaultKeyedRateLimiter<String> {
     let burst = NonZeroU32::new(max_attempts.max(1)).unwrap_or(NonZeroU32::MIN);
-    let replenish = if window_duration.is_zero() {
+    let per_token = if window_duration.is_zero() {
         Duration::from_secs(1)
     } else {
-        window_duration
+        (window_duration / max_attempts.max(1)).max(Duration::from_millis(1))
     };
-    let quota = Quota::with_period(replenish)
+    let quota = Quota::with_period(per_token)
         .unwrap_or_else(|| Quota::per_second(NonZeroU32::MIN))
         .allow_burst(burst);
     RateLimiter::keyed(quota)
@@ -75,6 +78,7 @@ fn build_keyed_limiter(
 pub struct LoginRateLimiter {
     hit_limiter: Arc<DefaultKeyedRateLimiter<String>>,
     ip_limiter: Arc<DefaultKeyedRateLimiter<String>>,
+    last_prune_secs: Arc<AtomicU64>,
     lockouts: Arc<Mutex<HashMap<String, LockoutEntry>>>,
     max_attempts: u32,
     window_duration: Duration,
@@ -88,6 +92,7 @@ impl LoginRateLimiter {
         Self {
             hit_limiter: Arc::new(build_keyed_limiter(max_attempts, window_duration)),
             ip_limiter: Arc::new(build_keyed_limiter(ip_max, window_duration)),
+            last_prune_secs: Arc::new(AtomicU64::new(0)),
             lockouts: Arc::new(Mutex::new(HashMap::new())),
             max_attempts,
             window_duration,
@@ -158,10 +163,23 @@ impl LoginRateLimiter {
 
     fn check_governor(
         limiter: &DefaultKeyedRateLimiter<String>,
+        last_prune_secs: &AtomicU64,
         key: String,
     ) -> Result<(), String> {
         if limiter.len() >= 10_000 {
-            limiter.retain_recent();
+            let now_secs = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let prev = last_prune_secs.load(Ordering::Relaxed);
+            if now_secs.saturating_sub(prev) >= 30
+                && last_prune_secs
+                    .compare_exchange(prev, now_secs, Ordering::Relaxed, Ordering::Relaxed)
+                    .is_ok()
+            {
+                limiter.retain_recent();
+                limiter.shrink_to_fit();
+            }
         }
         limiter
             .check_key(&key)
@@ -170,7 +188,11 @@ impl LoginRateLimiter {
 
     /// 原子判定并计数（由 `governor` GCRA 驱动），供凭据入口与匿名监控使用。
     pub fn hit(&self, ip: &str, subject: &str) -> Result<(), String> {
-        Self::check_governor(&self.hit_limiter, format!("{ip}:{subject}"))
+        Self::check_governor(
+            &self.hit_limiter,
+            &self.last_prune_secs,
+            format!("{ip}:{subject}"),
+        )
     }
 
     /// 凭据校验前预占；额外按 IP 总量限流，更换用户名不能获得无限配额。
@@ -178,8 +200,16 @@ impl LoginRateLimiter {
         if username.len() > 512 || ip.len() > 128 {
             return Err("账号或请求格式不正确".to_string());
         }
-        Self::check_governor(&self.ip_limiter, format!("auth-ip/{ip}"))?;
-        Self::check_governor(&self.hit_limiter, format!("auth-account/{ip}:{username}"))
+        Self::check_governor(
+            &self.ip_limiter,
+            &self.last_prune_secs,
+            format!("auth-ip/{ip}"),
+        )?;
+        Self::check_governor(
+            &self.hit_limiter,
+            &self.last_prune_secs,
+            format!("auth-account/{ip}:{username}"),
+        )
     }
 
     /// 成功登录时重置该组合的计数

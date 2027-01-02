@@ -143,8 +143,10 @@ const DREDGE_CANVAS_SIZE = 252;
 function isDarkTheme(): boolean {
     if (typeof document === 'undefined') return false;
     return (
+        document.documentElement.dataset.sceneDark === 'true' ||
         document.documentElement.classList.contains('frontDark') ||
         document.body.classList.contains('frontDark') ||
+        Boolean(document.querySelector('.frontDark')) ||
         Boolean((window as Window & {__darkMode?: boolean}).__darkMode)
     );
 }

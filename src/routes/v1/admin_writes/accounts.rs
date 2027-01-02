@@ -1,8 +1,8 @@
 use axum::{
+    Json,
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
     response::Response,
-    Json,
 };
 use chrono::Duration;
 use sea_orm::{ActiveModelTrait, EntityTrait, QuerySelect, Set, TransactionTrait};
@@ -12,13 +12,13 @@ use std::sync::Arc;
 use crate::{
     authz,
     entity::user,
-    routes::{notice, quota as quota_route, quota_actions, AppState},
+    routes::{AppState, notice, quota as quota_route, quota_actions},
 };
 
 use super::super::{
     auth::{now_local, require_admin},
     envelope,
-    idempotency::{hash_payload, parse_key, run_idempotent, IdempotencyContext},
+    idempotency::{IdempotencyContext, hash_payload, parse_key, run_idempotent},
 };
 
 #[derive(Deserialize, Serialize)]
@@ -83,11 +83,11 @@ pub async fn account_action(
             };
             if body.action == "notify" {
                 let content = body.content.as_deref().unwrap_or("").trim();
-                if content.is_empty() {
+                if content.is_empty() || content.chars().count() > 1000 {
                     return Err(envelope::err(
                         StatusCode::BAD_REQUEST,
-                        "empty_content",
-                        "通知正文不能为空",
+                        "invalid_content",
+                        "通知正文须为 1 至 1000 字",
                     ));
                 }
                 let title = body
@@ -96,13 +96,21 @@ pub async fn account_action(
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .unwrap_or(notice::DEFAULT_TITLE);
+                if title.chars().count() > 128 {
+                    return Err(envelope::err(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_title",
+                        "通知标题不能超过 128 字",
+                    ));
+                }
                 notice::push_notice_checked(db, target.id, title, Some(content.to_owned()), None)
                     .await
                     .map_err(|msg| {
+                        tracing::error!(error = %msg, target_id = target.id, "v1_account_notify_failed");
                         envelope::err(
                             StatusCode::INTERNAL_SERVER_ERROR,
                             "v1_account_notify_failed",
-                            msg,
+                            "发送通知失败，请稍后重试",
                         )
                     })?;
                 return Ok((

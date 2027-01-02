@@ -1,14 +1,14 @@
 //! Browser task management delegates to the Agent's checkpoint and DBOS services.
 use crate::{auth_jwt, entity::user, routes::AppState};
 use axum::{
+    Json,
     extract::State,
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    Json,
 };
 use sea_orm::EntityTrait;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
 
 fn failure(status: StatusCode, error: &str) -> Response {
@@ -104,6 +104,20 @@ pub async fn service_status() -> Response {
             .build()
             .unwrap_or_else(|_| reqwest::Client::new())
     });
+    static STATUS_CACHE: std::sync::LazyLock<
+        std::sync::RwLock<Option<(std::time::Instant, bool)>>,
+    > = std::sync::LazyLock::new(|| std::sync::RwLock::new(None));
+
+    if let Ok(guard) = STATUS_CACHE.read()
+        && let Some((at, cached_ready)) = *guard
+        && at.elapsed() < Duration::from_secs(5)
+    {
+        return (
+            [("Cache-Control", "public, max-age=10")],
+            Json(json!({"ready": cached_ready})),
+        )
+            .into_response();
+    }
     let ready = match STATUS_HTTP
         .get(format!("{}/ready", crate::ai_services::agent_base_url()))
         .timeout(Duration::from_secs(3))
@@ -113,9 +127,12 @@ pub async fn service_status() -> Response {
         Ok(response) => response.status().is_success(),
         Err(_) => false,
     };
+    if let Ok(mut guard) = STATUS_CACHE.write() {
+        *guard = Some((std::time::Instant::now(), ready));
+    }
     (
         [("Cache-Control", "public, max-age=10")],
-        Json(json!({"ready":ready})),
+        Json(json!({"ready": ready})),
     )
         .into_response()
 }

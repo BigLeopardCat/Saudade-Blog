@@ -1,16 +1,16 @@
 //! Server-authoritative fishing mini-game API (anti-cheat, append-only ledger, daily bait, and cached leaderboard).
 
 use axum::{
+    Json,
     body::Bytes,
     extract::{ConnectInfo, Extension, Query, State},
     http::{HeaderMap, StatusCode},
     response::Response,
-    Json,
 };
 use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
 use sea_orm::{ConnectionTrait, DatabaseBackend, FromQueryResult, Statement, TransactionTrait};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value as JsonValue};
+use serde_json::{Value as JsonValue, json};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     net::SocketAddr,
@@ -19,7 +19,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::routes::{auth::client_ip_from_connect, AppState};
+use crate::routes::{AppState, auth::client_ip_from_connect};
 
 use super::{auth::require_user, envelope, rag_webhook};
 
@@ -233,9 +233,10 @@ fn parse_counts_map(val: &JsonValue) -> BTreeMap<String, i32> {
         for (k, v) in obj {
             if is_fish_id(k)
                 && let Some(n) = v.as_i64()
-                    && n > 0 {
-                        out.insert(k.clone(), n.min(i32::MAX as i64) as i32);
-                    }
+                && n > 0
+            {
+                out.insert(k.clone(), n.min(i32::MAX as i64) as i32);
+            }
         }
     }
     out
@@ -246,9 +247,10 @@ fn parse_discovered(val: &JsonValue) -> BTreeSet<String> {
     if let Some(arr) = val.as_array() {
         for item in arr {
             if let Some(id) = item.as_str()
-                && (is_fish_id(id) || is_trash_id(id) || id == CRAB_ID) {
-                    out.insert(id.to_owned());
-                }
+                && (is_fish_id(id) || is_trash_id(id) || id == CRAB_ID)
+            {
+                out.insert(id.to_owned());
+            }
         }
     }
     out
@@ -1199,7 +1201,29 @@ pub async fn public_leaderboard(
     Query(query): Query<LeaderboardQuery>,
 ) -> Response {
     let ip = client_ip_from_connect(peer.map(|Extension(ConnectInfo(addr))| addr), &headers);
-    if leaderboard_ip_limiter().check_key(&ip).is_err() {
+    let ip_limiter = leaderboard_ip_limiter();
+    if ip_limiter.len() >= 5_000 {
+        static LAST_PRUNE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let now_secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let prev = LAST_PRUNE.load(std::sync::atomic::Ordering::Relaxed);
+        if now_secs.saturating_sub(prev) >= 60
+            && LAST_PRUNE
+                .compare_exchange(
+                    prev,
+                    now_secs,
+                    std::sync::atomic::Ordering::Relaxed,
+                    std::sync::atomic::Ordering::Relaxed,
+                )
+                .is_ok()
+        {
+            ip_limiter.retain_recent();
+            ip_limiter.shrink_to_fit();
+        }
+    }
+    if ip_limiter.check_key(&ip).is_err() {
         return envelope::err(
             StatusCode::TOO_MANY_REQUESTS,
             "RATE_LIMITED",
@@ -1217,9 +1241,10 @@ pub async fn public_leaderboard(
 
     if let Ok(cache) = leaderboard_cache().lock()
         && let Some(hit) = cache.get(&cache_key)
-            && Instant::now() < hit.expires_at {
-                return envelope::ok(hit.payload.clone());
-            }
+        && Instant::now() < hit.expires_at
+    {
+        return envelope::ok(hit.payload.clone());
+    }
 
     let (where_metric, order_clause) = match sort {
         "stolen" => (

@@ -14,7 +14,6 @@ pub(super) fn allows(scope: Scope, method: &Method, path: &str) -> bool {
                     | "/api/v1/admin/automation-results"
                     | "/api/v1/admin/automation-actions"
                     | "/api/protected/automation-announcements"
-                    | "/api/protected/automation-changes"
                     | "/api/protected/catalog/search"
             );
     }
@@ -54,6 +53,7 @@ pub(super) fn allows(scope: Scope, method: &Method, path: &str) -> bool {
         Some(tail) => {
             let parts: Vec<_> = tail.split('/').collect();
             match parts.as_slice() {
+                ["", id, "telemetry"] => identifier(id) && method == Method::GET,
                 ["", id, "cmd"] => identifier(id) && method == Method::PUT,
                 ["", id, "cmd", request] => {
                     identifier(id) && identifier(request) && method == Method::GET
@@ -426,6 +426,10 @@ mod tests {
             (Method::PUT, "/api/protect/gallery/images/7"),
             (Method::DELETE, "/api/protected/favorites/7"),
             (Method::PUT, "/api/device-gateway/api/devices/desk_1/cmd"),
+            (
+                Method::GET,
+                "/api/device-gateway/api/devices/desk_1/telemetry",
+            ),
         ] {
             assert!(allows(Scope::Tools, &method, path), "{method} {path}");
         }

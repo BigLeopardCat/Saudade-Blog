@@ -2,6 +2,7 @@ import {useEffect, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Link} from 'react-router-dom';
 import {t, useLocale} from '../../i18n';
+import {getUidFromToken} from '../../utils/auth';
 import {useAuthToken} from '../../utils/useAuthToken';
 import {Desk} from '../../pages/Support';
 import './support-mode.css';
@@ -78,7 +79,7 @@ export default function SupportMode() {
                     <button type="button" onClick={() => launchInChat('帮我看看我的对话额度，如需重置请帮我申请', true)}>{t('额度与申请')}</button>
                 </>}
             </div>
-            {token ? <Desk key={token} token={token} staff={false} compact/> :
+            {token ? <Desk key={String(getUidFromToken(token) ?? 'auth')} token={token} staff={false} compact/> :
                 <p><Link to="/login?returnTo=support">{t('请先登录')}</Link></p>}
         </section>, outlet)}
     </>;

@@ -7,15 +7,15 @@
 use std::sync::Arc;
 
 use axum::{
+    Json,
     extract::State,
     http::{HeaderMap, StatusCode},
     response::Response,
-    Json,
 };
 use chrono::Duration;
 use sea_orm::{
-    prelude::Expr, ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, Set,
-    TransactionTrait,
+    ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, Set, TransactionTrait,
+    prelude::Expr,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -28,8 +28,8 @@ use crate::{
 use super::{
     auth::{now_local, require_admin},
     domain_events, envelope,
-    idempotency::{hash_payload, parse_key, run_idempotent, IdempotencyContext},
-    rag_webhook::{emit_article_change, RagEventKind},
+    idempotency::{IdempotencyContext, hash_payload, parse_key, run_idempotent},
+    rag_webhook::{RagEventKind, emit_article_change},
 };
 
 const fn default_true() -> bool {
@@ -112,18 +112,25 @@ pub async fn execute_automation_action(
         AutomationActionBody::PublishTalk { title, content } => {
             let trimmed_title = title.as_deref().unwrap_or("").trim();
             let trimmed_content = content.trim();
-            if trimmed_title.chars().count() > 120 {
+            if trimmed_title.contains('\0') || trimmed_content.contains('\0') {
                 return envelope::err(
                     StatusCode::BAD_REQUEST,
                     "invalid_talk",
-                    "说说标题不能超过 120 字",
+                    "说说内容不能包含非法控制字符",
                 );
             }
-            if trimmed_content.is_empty() || trimmed_content.chars().count() > 2000 {
+            if trimmed_title.chars().count() > 100 {
                 return envelope::err(
                     StatusCode::BAD_REQUEST,
                     "invalid_talk",
-                    "说说正文不能为空且不能超过 2000 字",
+                    "说说标题不能超过 100 字",
+                );
+            }
+            if trimmed_content.is_empty() || trimmed_content.chars().count() > 1000 {
+                return envelope::err(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_talk",
+                    "说说正文不能为空且不能超过 1000 字",
                 );
             }
         }
@@ -303,10 +310,14 @@ pub async fn execute_automation_action(
                 ))
             }
             AutomationActionBody::PublishArticle { article_id } => {
-                let db = &state_op.db;
+                let txn = state_op
+                    .db
+                    .begin()
+                    .await
+                    .map_err(|e| envelope::db_err("v1_auto_publish_article_tx", &e))?;
                 let Some(existing) = note::Entity::find_by_id(article_id)
                     .filter(note::Column::DraftOf.is_null())
-                    .one(db)
+                    .one(&txn)
                     .await
                     .map_err(|e| envelope::db_err("v1_auto_publish_article_find", &e))?
                 else {
@@ -316,25 +327,42 @@ pub async fn execute_automation_action(
                         format!("未找到可公开的文章 #{article_id}"),
                     ));
                 };
-                let res = note::Entity::update_many()
-                    .col_expr(note::Column::IsPublic, Expr::value(true))
-                    .col_expr(note::Column::Status, Expr::value(Some("public".to_owned())))
-                    .col_expr(note::Column::UpdatedAt, Expr::value(now))
-                    .filter(note::Column::Id.eq(article_id))
-                    .filter(note::Column::DraftOf.is_null())
-                    .exec(db)
+                let already_public =
+                    existing.is_public && existing.status.as_deref() == Some("public");
+                let affected = if already_public {
+                    0
+                } else {
+                    let res = note::Entity::update_many()
+                        .col_expr(note::Column::IsPublic, Expr::value(true))
+                        .col_expr(note::Column::Status, Expr::value(Some("public".to_owned())))
+                        .col_expr(note::Column::UpdatedAt, Expr::value(now))
+                        .filter(note::Column::Id.eq(article_id))
+                        .filter(note::Column::DraftOf.is_null())
+                        .exec(&txn)
+                        .await
+                        .map_err(|e| envelope::db_err("v1_auto_publish_article", &e))?;
+                    res.rows_affected
+                };
+                txn.commit()
                     .await
-                    .map_err(|e| envelope::db_err("v1_auto_publish_article", &e))?;
-                emit_article_change(db, RagEventKind::Upsert, article_id, now).await;
+                    .map_err(|e| envelope::db_err("v1_auto_publish_article_commit", &e))?;
+                if affected > 0 {
+                    emit_article_change(&state_op.db, RagEventKind::Upsert, article_id, now).await;
+                }
                 let title = existing.title;
+                let detail = if already_public {
+                    format!("文章 #{article_id}《{title}》已处于公开状态，无需重复修改。")
+                } else {
+                    format!("已按计划公开文章 #{article_id}《{title}》。")
+                };
                 Ok((
                     StatusCode::OK,
                     AutomationActionOutcome {
                         action: "publish_article",
-                        affected: res.rows_affected,
+                        affected,
                         remaining_unread: None,
                         resource_id: Some(article_id),
-                        detail: format!("已按计划公开文章 #{article_id}《{title}》。"),
+                        detail,
                     },
                 ))
             }

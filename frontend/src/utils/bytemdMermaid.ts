@@ -342,7 +342,8 @@ export const renderMermaidBlocks = (root: HTMLElement, isDark: boolean): (() => 
         const id = `saudade-mermaid-${++renderSeq}`
         try {
           const result = await mermaid.render(id, source)
-          if (cancelled || !pre.isConnected) return
+          if (cancelled) return
+          if (!pre.isConnected) continue
           const svg = parseSvgFragment(result.svg)
           if (!svg) {
             delete pre.dataset.mermaidRendering
@@ -495,7 +496,11 @@ export const renderMermaidBlocks = (root: HTMLElement, isDark: boolean): (() => 
           const enterFullscreen = () => {
             if (isFullscreen) return
             isFullscreen = true
-            const darkNow = Boolean(wrapper.closest('.frontDark'))
+            const darkNow = Boolean(
+              wrapper.closest('.frontDark, .washiDark, .ucDark')
+              || document.documentElement.dataset.sceneDark === 'true'
+              || document.querySelector('.frontDark')
+            )
             placeholder = document.createComment('mermaid-fullscreen-anchor')
             wrapper.parentNode?.insertBefore(placeholder, wrapper)
 

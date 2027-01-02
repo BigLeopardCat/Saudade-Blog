@@ -2,12 +2,12 @@
   "//": "看板娘源码位于 Agent 仓库（MIT）；更新组件时同步 sha 与 trees，构建由 fetch-widget.mjs 拉取。",
   "//repo": "Fork 可用 WIDGET_REPO 覆盖源仓地址。",
   "repo": "https://github.com/BigLeopardCat/saudade-blog-agent.git",
-  "sha": "8d2f20c05708e760e78058e5ee923a70841abdcb",
+  "sha": "c1080855f3fa4636e0dca6db694358c0c19d11a5",
   "bootIntegrity": "sha384-IdLBm4GvRBGlZOdC1VBLOdBZ9QwQJUnW5hgB4RJ81IXizQ10oajgia7M3PjPNRWD",
   "base": "frontend/public",
   "//trees": "构建逐项验证检出提交与子树哈希。",
   "trees": {
-    "frontend/public/live2d-widgets": "258e9a353f8e74d843a828f1baeed12585176444",
+    "frontend/public/live2d-widgets": "8da602136903e0e0b08ee0c525ed1ccb4217ac0d",
     "frontend/public/live2d_model": "556f5ea9c844018ebf8b1a4ea847694aebfca794"
   }
 }

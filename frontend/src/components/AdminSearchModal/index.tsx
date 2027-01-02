@@ -84,26 +84,31 @@ export default function AdminSearchModal({
     const [selectedKind, setSelectedKind] = useState<string>('all');
     const [activeIndex, setActiveIndex] = useState(0);
     const [composing, setComposing] = useState(false);
+    const [debouncedQuery, setDebouncedQuery] = useState('');
     const [trigger, result] = useLazyAdminSearchQuery();
     const inputRef = useRef<HTMLInputElement>(null);
     const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const reqRef = useRef<ReturnType<typeof trigger> | null>(null);
 
     useEffect(() => {
-        if (open) {
-            if (initialQuery) setKeyword(initialQuery);
-            setSelectedKind('all');
-            setActiveIndex(0);
-            window.setTimeout(() => inputRef.current?.focus(), 40);
-        }
+        if (!open) return;
+        if (initialQuery) setKeyword(initialQuery);
+        setSelectedKind('all');
+        setActiveIndex(0);
+        const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 40);
+        return () => window.clearTimeout(focusTimer);
     }, [open, initialQuery]);
 
     const query = keyword.trim();
 
     useEffect(() => {
-        if (!open || !query || composing) return;
+        if (!open || !query || composing) {
+            setDebouncedQuery('');
+            return;
+        }
         timerRef.current = setTimeout(() => {
             timerRef.current = null;
+            setDebouncedQuery(query);
             reqRef.current = trigger({ q: query, limit: 8 }, true);
         }, 200);
         return () => {
@@ -130,7 +135,8 @@ export default function AdminSearchModal({
     }, [query]);
 
     const serverData = result.currentData && result.currentData.query === query ? result.currentData : undefined;
-    const serverGroups = serverData?.groups ?? [];
+    const serverGroups = useMemo(() => serverData?.groups ?? [], [serverData]);
+    const debouncePending = query.length > 0 && debouncedQuery !== query;
 
     const tabs = useMemo(() => {
         const list: { kind: string; label: string; count: number }[] = [];
@@ -289,11 +295,11 @@ export default function AdminSearchModal({
                                 ))}
                             </div>
                         </div>
-                    ) : result.isError && !fetching && flatRows.length === 0 ? (
+                    ) : result.isError && !fetching && !debouncePending && flatRows.length === 0 ? (
                         <div className="adminSearchEmpty">
                             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="搜索服务暂时不可用，请重试" />
                         </div>
-                    ) : flatRows.length === 0 && !fetching ? (
+                    ) : flatRows.length === 0 && !fetching && !debouncePending ? (
                         <div className="adminSearchEmpty">
                             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`后台未找到与「${query}」相关的内容`} />
                         </div>

@@ -352,11 +352,18 @@ const ArticleResource = ({id}: {id: string}) => {
             if (!markdownContainer) return;
 
             const link = target.closest('a');
-            if (link &&  markdownContainer.contains(link)) {
-                const href = link.getAttribute('href');
-                if (href && !href.startsWith('#')) {
-                    e.preventDefault();
-                    window.open(href, '_blank', 'noopener,noreferrer');
+            if (link && markdownContainer.contains(link)) {
+                const href = link.getAttribute('href')?.trim();
+                if (href && /^https?:\/\//i.test(href)) {
+                    try {
+                        const parsed = new URL(href);
+                        if (parsed.origin !== window.location.origin) {
+                            e.preventDefault();
+                            window.open(parsed.href, '_blank', 'noopener,noreferrer');
+                        }
+                    } catch {
+                        /* ignore invalid URL */
+                    }
                 }
             }
         };

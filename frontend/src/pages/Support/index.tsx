@@ -33,14 +33,16 @@ function renderInline(text: string): ReactNode[] {
         if (start > last) out.push(<Fragment key={`t-${idx++}`}>{text.slice(last, start)}</Fragment>);
         const [, , linkLabel, linkHref, codeText, boldText] = match;
         if (linkLabel && linkHref) {
-            if (linkHref.startsWith('/')) {
+            if (/^\/(?!\/)/.test(linkHref)) {
                 out.push(<Link key={`l-${idx++}`} to={linkHref} className="support-inline-link">{linkLabel}</Link>);
-            } else {
+            } else if (/^https?:\/\//i.test(linkHref)) {
                 out.push(
                     <a key={`a-${idx++}`} href={linkHref} target="_blank" rel="noopener noreferrer" className="support-inline-link">
                         {linkLabel}
                     </a>,
                 );
+            } else {
+                out.push(<Fragment key={`u-${idx++}`}>{linkLabel}</Fragment>);
             }
         } else if (codeText) {
             out.push(<code key={`c-${idx++}`} className="support-code">{codeText}</code>);

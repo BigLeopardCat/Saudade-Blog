@@ -140,11 +140,7 @@ fn build_match_clause(
     }
 }
 
-async fn run_query<C: ConnectionTrait>(
-    db: &C,
-    sql: String,
-    values: Vec<Value>,
-) -> Vec<RawRow> {
+async fn run_query<C: ConnectionTrait>(db: &C, sql: String, values: Vec<Value>) -> Vec<RawRow> {
     RawRow::find_by_statement(Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
         sql,
@@ -324,7 +320,7 @@ pub async fn search_all(
             "SELECT t.id, \
                     COALESCE(NULLIF(btrim(t.author), ''), NULLIF(btrim(u.nickname), ''), u.username, '匿名访客') AS title, \
                     LEFT(t.content, 200) AS body, \
-                    CASE t.approved WHEN 1 THEN 'approved' WHEN -1 THEN 'rejected' ELSE 'pending' END AS status, \
+                    CASE t.approved WHEN 1 THEN 'approved' WHEN 2 THEN 'rejected' ELSE 'pending' END AS status, \
                     to_char(t.created_at, 'YYYY-MM-DD HH24:MI') AS meta, \
                     NULL::integer AS extra_id \
              FROM talk t LEFT JOIN \"user\" u ON u.id = t.user_id \
@@ -370,7 +366,7 @@ pub async fn search_all(
             "SELECT c.id, \
                     COALESCE(NULLIF(btrim(n.title), ''), '文章 #' || c.note_id::text) AS title, \
                     LEFT(c.content, 200) AS body, \
-                    CASE WHEN c.is_deleted = 1 THEN 'deleted' WHEN c.approved = 1 THEN 'approved' WHEN c.approved = -1 THEN 'rejected' ELSE 'pending' END AS status, \
+                    CASE WHEN c.is_deleted = 1 THEN 'deleted' WHEN c.approved = 1 THEN 'approved' WHEN c.approved = 2 THEN 'rejected' ELSE 'pending' END AS status, \
                     COALESCE(NULLIF(btrim(u.nickname), ''), u.username, '') || ' · ' || to_char(c.created_at, 'YYYY-MM-DD HH24:MI') AS meta, \
                     c.note_id AS extra_id \
              FROM note_comment c \
@@ -444,13 +440,8 @@ pub async fn search_all(
         if !want_kind(kind_filter, "tags") {
             return Vec::new();
         }
-        let (cond, mut vals) = build_match_clause(
-            &["t.name"],
-            Some("t.id"),
-            &patterns,
-            numeric_id,
-            2,
-        );
+        let (cond, mut vals) =
+            build_match_clause(&["t.name"], Some("t.id"), &patterns, numeric_id, 2);
         let mut all_vals = vec![Value::from(limit)];
         all_vals.append(&mut vals);
         let sql = format!(

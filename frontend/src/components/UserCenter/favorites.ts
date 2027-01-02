@@ -32,11 +32,12 @@ export function useFavorites(enabled: boolean) {
     const owner = getUidFromToken(useAuthToken())
     const active = enabled && owner !== null
     const query = privateApi.useFavoritesQuery(owner ?? 0, {skip: !active, refetchOnMountOrArgChange: true})
+    const { isUninitialized, refetch, currentData, isError } = query
     return {
-        list: active ? query.currentData ?? null : null,
-        failed: active && query.isError,
-        refresh: useCallback(() => {if (!query.isUninitialized) void query.refetch()},
-            [query.isUninitialized, query.refetch]),
+        list: active ? currentData ?? null : null,
+        failed: active && isError,
+        refresh: useCallback(() => {if (!isUninitialized) void refetch()},
+            [isUninitialized, refetch]),
     }
 }
 

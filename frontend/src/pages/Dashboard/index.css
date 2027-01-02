@@ -523,53 +523,19 @@ li.search-box input {
     border-radius: 4px;
 }
 
-/* Force Scrollbar visibility globally */
-::-webkit-scrollbar {
-  -webkit-appearance: none;
-  width: 8px !important;
-  height: 8px !important;
-  display: block !important;
-}
-::-webkit-scrollbar-thumb {
-  background-color: rgba(120, 120, 120, 0.6) !important; 
-  border-radius: 4px;
-}
-::-webkit-scrollbar-track {
-  background: rgba(200, 200, 200, 0.1);
-}
-
-/* Force Calendar Text */
-
-
-
-
-/* 1. HIDE Scrollbar in Sidebar specifically (Restore sidebar) */
+/* Keep custom scrollbars scoped to explicit dashboard containers (never leak globally). */
 .menu-bar::-webkit-scrollbar {
     display: none !important;
 }
 
 /* 2. Active Sidebar Item Styling (Blue bg, Black text/icon) */
-/* .nav_select is the active class found in index.css */
 .nav_select {
-    background-color: #b7dcfa !important; /* Ensure blueish background */
+    background-color: #b7dcfa !important;
 }
 .nav_select .icon,
 .nav_select .text {
-    color: #000000 !important; /* Force Black Icon and Text */
+    color: #000000 !important;
 }
-
-/* 3. Global Home Text Fix (Ultra Specific) */
-/* Trying to target the structure in Home more aggressively */
-/* .SelfDescription .SayWords h2 */
-
-
-/* 4. Remove Global Scrollbar Force (It broke sidebar) */
-/* We will rely on default browser scrollbar or target specific containers */
-/* Overriding previous global block */
-::-webkit-scrollbar {
-    display: initial; /* Reset */
-}
-/* But we WANT it for the Table. */
 
 /* 5. Custom Table Scrollbar */
 .custom-scroll-container::-webkit-scrollbar {

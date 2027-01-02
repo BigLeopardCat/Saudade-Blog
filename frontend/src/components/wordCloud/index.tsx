@@ -1,9 +1,15 @@
 import './index.sass'
 import {useSelector} from "react-redux";
 import { TagCloud } from 'react-tagcloud'
+interface CategoryCloudItem {
+    categoryTitle: string;
+    noteCount: number;
+}
+interface CategorySliceState {
+    categories: { categories?: CategoryCloudItem[] };
+}
 const WordCloud = () => {
-    // @ts-ignore
-    const categories = useSelector((state) => state.categories.categories);
+    const categories = useSelector((state: CategorySliceState) => state.categories.categories);
     const categoryList = Array.isArray(categories) ? categories : [];
     const cloudTags = categoryList.map(item => {
         return {

@@ -508,12 +508,12 @@ const CommentSection = ({ noteId }: CommentSectionProps) => {
                 </div>
             )}
 
-            {items === null ? (
-                <p className="commentEmpty">{failed ? tr("讨论区读取失败") : tr("正在读取讨论…")}</p>
-            ) : failed ? (
+            {failed ? (
                 <p className="commentEmpty">
                     {tr("讨论区读取失败，")}<button type="button" className="commentRetry" onClick={() => void load()}>{tr("点此重试")}</button>
                 </p>
+            ) : items === null ? (
+                <p className="commentEmpty">{tr("正在读取讨论…")}</p>
             ) : tops.length === 0 ? (
                 <p className="commentEmpty">{tr("还没有人讨论，来说第一句吧")}</p>
             ) : (
