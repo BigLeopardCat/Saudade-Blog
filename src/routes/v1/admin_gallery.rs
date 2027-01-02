@@ -129,7 +129,7 @@ pub async fn list_gallery(
             );
         }
     };
-    let limit = query.limit.unwrap_or(20).clamp(1, 50);
+    let limit = query.limit.unwrap_or(30).clamp(1, 100);
 
     let summary_row = match GallerySummaryRow::find_by_statement(Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
@@ -230,6 +230,13 @@ pub async fn list_gallery(
 }
 
 #[derive(Deserialize, Serialize)]
+pub struct GalleryMoveGroup {
+    pub folder_id: i32,
+    #[serde(default)]
+    pub image_ids: Vec<i32>,
+}
+
+#[derive(Deserialize, Serialize)]
 pub struct GalleryActionBody {
     pub action: String,
     #[serde(default)]
@@ -238,6 +245,10 @@ pub struct GalleryActionBody {
     pub image_id: Option<i32>,
     #[serde(default)]
     pub folder_id: Option<i32>,
+    #[serde(default)]
+    pub source_folder_id: Option<i32>,
+    #[serde(default)]
+    pub moves: Vec<GalleryMoveGroup>,
     #[serde(default)]
     pub parent_id: Option<i32>,
     #[serde(default)]
@@ -641,6 +652,271 @@ async fn handle_set_article_cover(
     ))
 }
 
+async fn handle_batch_move(
+    state: &Arc<AppState>,
+    moves: &[GalleryMoveGroup],
+) -> Result<(StatusCode, GalleryActionResult), Response> {
+    if moves.is_empty() || moves.len() > 20 {
+        return Err(envelope::err(
+            StatusCode::BAD_REQUEST,
+            "invalid_batch_moves",
+            "batch_move 需要提供 1 到 20 组移动目标",
+        ));
+    }
+    let mut pairs: Vec<(i32, i32)> = Vec::new();
+    let mut seen_images = std::collections::HashSet::new();
+    let mut target_folders = std::collections::BTreeSet::new();
+    for group in moves {
+        if group.folder_id < 0 || group.image_ids.is_empty() {
+            return Err(envelope::err(
+                StatusCode::BAD_REQUEST,
+                "invalid_batch_moves",
+                "每组移动必须包含有效的 folder_id（>=0）与非空 image_ids",
+            ));
+        }
+        if group.folder_id > 0 {
+            target_folders.insert(group.folder_id);
+        }
+        for &iid in &group.image_ids {
+            if iid <= 0 || !seen_images.insert(iid) {
+                return Err(envelope::err(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_image_ids",
+                    "batch_move 中包含无效或重复的图片编号",
+                ));
+            }
+            pairs.push((iid, group.folder_id));
+        }
+    }
+    if pairs.len() > 200 {
+        return Err(envelope::err(
+            StatusCode::BAD_REQUEST,
+            "batch_too_large",
+            "单次 batch_move 最多支持 200 张图片",
+        ));
+    }
+
+    let txn = state
+        .db
+        .begin_with_config(Some(IsolationLevel::Serializable), None)
+        .await
+        .map_err(|e| envelope::db_err("v1_gallery_batch_move_txn", &e))?;
+
+    for fid in target_folders {
+        let found = txn
+            .query_one(Statement::from_sql_and_values(
+                DatabaseBackend::Postgres,
+                "SELECT id FROM image_folder WHERE id = $1",
+                vec![fid.into()],
+            ))
+            .await
+            .map_err(|e| envelope::db_err("v1_gallery_batch_move_folder", &e))?;
+        if found.is_none() {
+            return Err(envelope::err(
+                StatusCode::NOT_FOUND,
+                "folder_not_found",
+                format!("目标相册目录 #{fid} 不存在"),
+            ));
+        }
+    }
+
+    let mut changed_ids = Vec::with_capacity(pairs.len());
+    for (iid, fid) in pairs {
+        let exists = txn
+            .query_one(Statement::from_sql_and_values(
+                DatabaseBackend::Postgres,
+                "SELECT image_key FROM images WHERE image_key = $1 \
+                 AND NOT EXISTS (SELECT 1 FROM image_deletion d WHERE d.image_id = image_key)",
+                vec![iid.into()],
+            ))
+            .await
+            .map_err(|e| envelope::db_err("v1_gallery_batch_move_check", &e))?;
+        if exists.is_none() {
+            return Err(envelope::err(
+                StatusCode::NOT_FOUND,
+                "image_not_found",
+                format!("图片 #{iid} 不存在或已删除，已中止整批移动"),
+            ));
+        }
+        txn.execute(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "INSERT INTO image_metadata(image_id, display_name, description, folder_id) \
+             VALUES ($1, NULL, '', NULLIF($2, 0)) \
+             ON CONFLICT (image_id) DO UPDATE SET folder_id = EXCLUDED.folder_id",
+            vec![iid.into(), fid.into()],
+        ))
+        .await
+        .map_err(|e| envelope::db_err("v1_gallery_batch_move_exec", &e))?;
+        changed_ids.push(iid);
+    }
+
+    txn.commit()
+        .await
+        .map_err(|e| envelope::db_err("v1_gallery_batch_move_commit", &e))?;
+
+    Ok((
+        StatusCode::OK,
+        GalleryActionResult {
+            action: "batch_move".to_owned(),
+            changed: !changed_ids.is_empty(),
+            affected: changed_ids.len(),
+            folder: None,
+            changed_ids,
+            cleanup_pending_ids: Vec::new(),
+            article_id: None,
+            cover_url: None,
+        },
+    ))
+}
+
+async fn handle_merge_folder(
+    state: &Arc<AppState>,
+    source_folder_id: Option<i32>,
+    target_folder_id: Option<i32>,
+) -> Result<(StatusCode, GalleryActionResult), Response> {
+    let Some(src) = source_folder_id.filter(|v| *v > 0) else {
+        return Err(envelope::err(
+            StatusCode::BAD_REQUEST,
+            "invalid_source_folder_id",
+            "合并目录必须提供有效的 source_folder_id（>0）",
+        ));
+    };
+    let Some(dst) = target_folder_id.filter(|v| *v >= 0) else {
+        return Err(envelope::err(
+            StatusCode::BAD_REQUEST,
+            "invalid_folder_id",
+            "合并目录必须提供有效的目标 folder_id（0 表示未分类）",
+        ));
+    };
+    if src == dst {
+        return Err(envelope::err(
+            StatusCode::BAD_REQUEST,
+            "same_folder",
+            "源目录与目标目录不能相同",
+        ));
+    }
+
+    let txn = state
+        .db
+        .begin_with_config(Some(IsolationLevel::Serializable), None)
+        .await
+        .map_err(|e| envelope::db_err("v1_gallery_merge_txn", &e))?;
+
+    let src_row = txn
+        .query_one(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "SELECT id FROM image_folder WHERE id = $1 FOR UPDATE",
+            vec![src.into()],
+        ))
+        .await
+        .map_err(|e| envelope::db_err("v1_gallery_merge_src", &e))?;
+    if src_row.is_none() {
+        return Err(envelope::err(
+            StatusCode::NOT_FOUND,
+            "folder_not_found",
+            format!("源相册目录 #{src} 不存在"),
+        ));
+    }
+    if dst > 0 {
+        let dst_row = txn
+            .query_one(Statement::from_sql_and_values(
+                DatabaseBackend::Postgres,
+                "SELECT id FROM image_folder WHERE id = $1 FOR UPDATE",
+                vec![dst.into()],
+            ))
+            .await
+            .map_err(|e| envelope::db_err("v1_gallery_merge_dst", &e))?;
+        if dst_row.is_none() {
+            return Err(envelope::err(
+                StatusCode::NOT_FOUND,
+                "folder_not_found",
+                format!("目标相册目录 #{dst} 不存在"),
+            ));
+        }
+        let is_descendant = txn
+            .query_one(Statement::from_sql_and_values(
+                DatabaseBackend::Postgres,
+                "WITH RECURSIVE anc AS ( \
+                    SELECT id, parent_id, 1 AS depth FROM image_folder WHERE id = $1 \
+                    UNION ALL \
+                    SELECT f.id, f.parent_id, a.depth + 1 FROM image_folder f \
+                    JOIN anc a ON f.id = a.parent_id WHERE a.depth < 16 \
+                 ) SELECT 1 FROM anc WHERE id = $2 LIMIT 1",
+                vec![dst.into(), src.into()],
+            ))
+            .await
+            .map_err(|e| envelope::db_err("v1_gallery_merge_cycle", &e))?;
+        if is_descendant.is_some() {
+            return Err(envelope::err(
+                StatusCode::CONFLICT,
+                "invalid_folder_hierarchy",
+                "不能把父目录合并进它的子目录",
+            ));
+        }
+    }
+
+    let child_collision = txn
+        .query_one(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "SELECT c.name FROM image_folder c \
+             JOIN image_folder d ON COALESCE(d.parent_id, 0) = $1 AND lower(d.name) = lower(c.name) \
+             WHERE c.parent_id = $2 LIMIT 1",
+            vec![dst.into(), src.into()],
+        ))
+        .await
+        .map_err(|e| envelope::db_err("v1_gallery_merge_collision", &e))?;
+    if let Some(row) = child_collision {
+        let name: String = row.try_get("", "name").unwrap_or_default();
+        return Err(envelope::err(
+            StatusCode::CONFLICT,
+            "duplicate_folder_name",
+            format!("目标目录下已存在同名子目录「{name}」，请先合并或重命名该子目录"),
+        ));
+    }
+
+    let moved_rows = txn
+        .query_all(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "UPDATE image_metadata SET folder_id = NULLIF($1, 0) \
+             WHERE folder_id = $2 RETURNING image_id",
+            vec![dst.into(), src.into()],
+        ))
+        .await
+        .map_err(|e| envelope::db_err("v1_gallery_merge_images", &e))?;
+    let changed_ids: Vec<i32> = moved_rows
+        .into_iter()
+        .filter_map(|r| r.try_get("", "image_id").ok())
+        .collect();
+
+    let reparented = txn
+        .execute(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "UPDATE image_folder SET parent_id = NULLIF($1, 0) WHERE parent_id = $2",
+            vec![dst.into(), src.into()],
+        ))
+        .await
+        .map_err(|e| envelope::db_err("v1_gallery_merge_children", &e))?;
+
+    txn.commit()
+        .await
+        .map_err(|e| envelope::db_err("v1_gallery_merge_commit", &e))?;
+
+    let affected = changed_ids.len() + reparented.rows_affected() as usize;
+    Ok((
+        StatusCode::OK,
+        GalleryActionResult {
+            action: "merge_folder".to_owned(),
+            changed: affected > 0,
+            affected,
+            folder: None,
+            changed_ids,
+            cleanup_pending_ids: Vec::new(),
+            article_id: None,
+            cover_url: None,
+        },
+    ))
+}
+
 /// `POST /api/v1/admin/gallery/actions`
 pub async fn gallery_actions(
     State(state): State<Arc<AppState>>,
@@ -696,6 +972,10 @@ pub async fn gallery_actions(
                     },
                 )
                 .await
+            }
+            "batch_move" => handle_batch_move(&state_op, &body.moves).await,
+            "merge_folder" => {
+                handle_merge_folder(&state_op, body.source_folder_id, body.folder_id).await
             }
             "favorite" => {
                 let image_ids = resolve_image_ids(&body);

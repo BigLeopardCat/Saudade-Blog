@@ -148,7 +148,7 @@ pub async fn get_inbox(
     let unread_only = query.unread_only.unwrap_or(false);
     let important_only = query.important_only.unwrap_or(false);
     let page = query.page.unwrap_or(1).clamp(1, 1000);
-    let limit = query.limit.unwrap_or(20).clamp(1, 50);
+    let limit = query.limit.unwrap_or(25).clamp(1, 100);
     let offset = (page - 1) * limit;
     let notice_type = query
         .notice_type
@@ -398,7 +398,7 @@ pub async fn get_activity(
         Err(resp) => return *resp,
     };
     let kind = query.kind.as_deref().unwrap_or("favorites");
-    let limit = query.limit.unwrap_or(20).clamp(1, 50);
+    let limit = query.limit.unwrap_or(25).clamp(1, 100);
 
     let favorites = if matches!(kind, "all" | "favorites") {
         let favs = match user_favorite::Entity::find()
@@ -1110,7 +1110,7 @@ pub async fn delete_notifications(
         Ok(a) => a,
         Err(resp) => return *resp,
     };
-    let ids = match validate_batch_ids(&body.ids, 50) {
+    let ids = match validate_batch_ids(&body.ids, 100) {
         Ok(v) => v,
         Err((code, msg)) => return envelope::err(StatusCode::BAD_REQUEST, code, msg),
     };
@@ -1182,7 +1182,7 @@ pub async fn delete_messages(
         Ok(a) => a,
         Err(resp) => return *resp,
     };
-    let ids = match validate_batch_ids(&body.ids, 50) {
+    let ids = match validate_batch_ids(&body.ids, 100) {
         Ok(v) => v,
         Err((code, msg)) => return envelope::err(StatusCode::BAD_REQUEST, code, msg),
     };
