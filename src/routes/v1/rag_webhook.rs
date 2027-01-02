@@ -6,8 +6,8 @@
 
 use aws_lc_rs::{constant_time, hmac};
 use axum::{
-    extract::{Query, State},
-    http::{HeaderMap, StatusCode},
+    extract::{OriginalUri, Query, State},
+    http::{HeaderMap, Method, StatusCode},
     response::Response,
 };
 use chrono::{NaiveDateTime, Utc};
@@ -306,6 +306,7 @@ pub struct RagArticleItem {
     pub title: String,
     pub summary: String,
     pub content: String,
+    pub category_id: Option<i32>,
     pub category_name: Option<String>,
     pub tags: Vec<String>,
     pub updated_at: String,
@@ -349,9 +350,21 @@ pub(super) fn verify_internal_message_token(headers: &HeaderMap) -> bool {
 pub async fn export_incremental(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
     Query(query): Query<IncrementalRagQuery>,
 ) -> Response {
-    if !verify_rag_token(&headers) {
+    let path_and_query = uri
+        .path_and_query()
+        .map(|pq| pq.as_str())
+        .unwrap_or("/api/v1/internal/rag/articles");
+    let hmac_ok = verify_internal_request_signature_with_secret(
+        &headers,
+        &Method::GET,
+        path_and_query,
+        b"",
+        rag_webhook_secret(),
+    );
+    if !hmac_ok && !verify_rag_token(&headers) {
         return envelope::err(StatusCode::UNAUTHORIZED, "unauthorized", "内部同步凭据无效");
     }
 
@@ -438,6 +451,7 @@ pub async fn export_incremental(
                 title: n.title,
                 summary,
                 content: n.content,
+                category_id: n.category_id,
                 category_name,
                 tags,
                 updated_at: n.updated_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
