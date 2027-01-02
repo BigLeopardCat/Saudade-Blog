@@ -311,7 +311,7 @@ jobs:
       actions: read
     services:
       stack-postgres:
-        image: postgres:16
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_PASSWORD: isolated-stack-ci-password
           POSTGRES_DB: postgres
