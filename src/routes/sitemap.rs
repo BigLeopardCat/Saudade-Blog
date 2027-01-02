@@ -28,9 +28,6 @@ async fn entries(
     for path in ["times", "talk", "guestbook", "about"] {
         rows.push((page_url(site, &[path]), None));
     }
-    if crate::utils::iot_enabled() {
-        rows.push((page_url(site, &["device-console", ""]), None));
-    }
     let cats = category::Entity::find().all(db).await?;
     for cat in cats {
         if let Some(slug) = cat.path_name.filter(|value| !value.trim().is_empty()) {

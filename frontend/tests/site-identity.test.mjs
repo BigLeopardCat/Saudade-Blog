@@ -100,6 +100,10 @@ try {
     let emitted;
     pluginOf(cfgConfigured).generateBundle.call({ emitFile: (f) => { emitted = f; } });
     ok(emitted && emitted.fileName === 'robots.txt', 'robots.txt 由插件生成（public/ 下那份已删）', emitted && emitted.fileName);
+    has(String(emitted && emitted.source), 'Allow: /api/public/', 'robots.txt 放行公开 API 供搜索引擎 JS 渲染与封面抓取');
+    has(String(emitted && emitted.source), 'Allow: /api/v1/public/', 'robots.txt 放行 v1 公开 API');
+    has(String(emitted && emitted.source), 'Disallow: /api/', 'robots.txt 仍屏蔽私有/管理/内部 API');
+    has(String(emitted && emitted.source), 'Disallow: /mcp', 'robots.txt 屏蔽 MCP 端点避免爬虫 401 噪音');
     has(String(emitted && emitted.source), 'Sitemap: https://example.org/sitemap.xml', 'robots.txt 的 Sitemap 行是绝对 URL');
 
     console.log('③ 配置值里的引号与尖括号');

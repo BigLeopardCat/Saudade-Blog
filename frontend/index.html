@@ -9,11 +9,13 @@
     <meta name="author" content="__SITE_AUTHOR__" />
     <meta data-rh="true" name="robots" content="index, follow" />
     <!-- 站点图标 = 默认头像那张图（`public/default-avatar.png` 缩出来的）。
-         `?v=` 是给 nginx 那条 7 天短缓存用的换版键：这三个文件名都**不带 content hash**，
-         只换字节不换 URL 的话老访客最多 7 天看不到新图标。**换图必须同步 bump 这里。** -->
-    <link rel="icon" type="image/png" href="/favicon.png?v=4" />
-    <link rel="shortcut icon" href="/favicon.ico?v=4" />
-    <link rel="apple-touch-icon" href="/favicon.png?v=4" />
+         `favicon.ico` 为多分辨率（16/32/48）真 ICO 容器，供 Bing 等引擎直接解析；
+         `?v=` 是给 nginx 那条 7 天短缓存用的换版键，换图必须同步 bump 这里。 -->
+    <link rel="icon" href="/favicon.ico?v=5" sizes="any" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png?v=5" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png?v=5" />
+    <link rel="shortcut icon" href="/favicon.ico?v=5" />
+    <link rel="apple-touch-icon" sizes="192x192" href="/favicon.png?v=5" />
     <link rel="alternate" type="application/rss+xml" title="__SITE_TITLE__ RSS" href="__SITE_URL__/rss.xml" />
     <!-- Open Graph -->
     <meta data-rh="true" property="og:site_name" content="__SITE_TITLE__" />

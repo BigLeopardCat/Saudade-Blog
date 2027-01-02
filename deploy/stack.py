@@ -211,7 +211,7 @@ def nginx_text(tls, site):
 }
 """
     server = server.replace("    location /api/ {", (
-        "    location = /robots.txt { default_type text/plain; return 200 'User-agent: *\\nAllow: /\\nSitemap: "
+        "    location = /robots.txt { default_type text/plain; return 200 'User-agent: *\\nAllow: /\\nAllow: /api/public/\\nAllow: /api/v1/public/\\nDisallow: /dashboard\\nDisallow: /login\\nDisallow: /mcp\\nDisallow: /device-console/\\nDisallow: /api/\\n\\nSitemap: "
         + site + "/sitemap.xml\\n'; }\n"
         "    location = /sitemap.xml { proxy_pass http://backend:3000/sitemap.xml; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; proxy_set_header X-Forwarded-Proto $scheme; }\n"
         "    location = /rss.xml { proxy_pass http://backend:3000/rss.xml; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; proxy_set_header X-Forwarded-Proto $scheme; }\n"

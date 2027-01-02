@@ -465,8 +465,112 @@ fn strip_inline_html_tags(input: &str) -> String {
     out
 }
 
+fn is_safe_link_href(raw: &str) -> bool {
+    let href = raw.trim();
+    if href.is_empty()
+        || href
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>'))
+    {
+        return false;
+    }
+    if href.starts_with('/') {
+        return !href.starts_with("//");
+    }
+    href.starts_with("https://") || href.starts_with("http://")
+}
+
+fn strip_md_inline_markers(text: &str) -> String {
+    text.replace("**", "").replace("__", "").replace('`', "")
+}
+
+fn is_thematic_break(trimmed: &str) -> bool {
+    if trimmed.len() < 3 {
+        return false;
+    }
+    let first = trimmed.as_bytes()[0];
+    if !matches!(first, b'-' | b'*' | b'_') {
+        return false;
+    }
+    let count = trimmed.bytes().filter(|&b| b == first).count();
+    count >= 3 && trimmed.bytes().all(|b| b == first || b == b' ')
+}
+
+/// Render inline Markdown links `[text](url)` into safe HTML-escaped `<a>` elements
+/// while stripping raw `**`/`__`/`` ` `` markers and blocking unsafe URL schemes.
+fn render_inline_markdown_safe(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+
+    while let Some(open_bracket) = rest.find('[') {
+        let is_image = open_bracket > 0 && rest.as_bytes()[open_bracket - 1] == b'!';
+        let prefix_end = if is_image {
+            open_bracket - 1
+        } else {
+            open_bracket
+        };
+        let after_open = &rest[open_bracket + 1..];
+        let Some(close_bracket) = after_open.find("](") else {
+            out.push_str(&html_escape(&strip_md_inline_markers(
+                &rest[..open_bracket + 1],
+            )));
+            rest = after_open;
+            continue;
+        };
+        let label = &after_open[..close_bracket];
+        let after_mid = &after_open[close_bracket + 2..];
+        let Some(close_paren) = after_mid.find(')') else {
+            out.push_str(&html_escape(&strip_md_inline_markers(
+                &rest[..open_bracket + 1],
+            )));
+            rest = after_open;
+            continue;
+        };
+        let href = after_mid[..close_paren].trim();
+        out.push_str(&html_escape(&strip_md_inline_markers(&rest[..prefix_end])));
+        let clean_label = strip_md_inline_markers(label);
+        if !is_image && !clean_label.trim().is_empty() && is_safe_link_href(href) {
+            out.push_str(r#"<a href=""#);
+            out.push_str(&html_escape(href));
+            out.push_str(r#"">"#);
+            out.push_str(&html_escape(&clean_label));
+            out.push_str("</a>");
+        } else if !clean_label.is_empty() {
+            out.push_str(&html_escape(&clean_label));
+        }
+        rest = &after_mid[close_paren + 1..];
+    }
+
+    if !rest.is_empty() {
+        out.push_str(&html_escape(&strip_md_inline_markers(rest)));
+    }
+    out
+}
+
+fn author_person_json(meta: &SiteMeta, home: Option<&str>) -> Option<serde_json::Value> {
+    if meta.author.trim().is_empty() {
+        return None;
+    }
+    let mut person = serde_json::json!({
+        "@type": "Person",
+        "name": meta.author,
+    });
+    if let Some(url) = home {
+        person["url"] = serde_json::json!(url);
+    }
+    let same_as: Vec<&str> = [meta.github.as_str(), meta.bilibili.as_str()]
+        .into_iter()
+        .map(str::trim)
+        .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+        .collect();
+    if !same_as.is_empty() {
+        person["sameAs"] = serde_json::json!(same_as);
+    }
+    Some(person)
+}
+
 /// Convert Markdown into strictly HTML-escaped semantic blocks (`h2`..`h4`, `p`, `pre>code`)
-/// for search/AI crawlers. Never emits raw HTML from article content.
+/// with safe `<a href>` internal/external links for search & AI crawlers. Never emits raw HTML.
 fn markdown_to_safe_semantic_html(md: &str, max_chars: usize) -> String {
     let mut out = String::new();
     let mut consumed = 0usize;
@@ -484,7 +588,7 @@ fn markdown_to_safe_semantic_html(md: &str, max_chars: usize) -> String {
         let slice: String = cleaned.chars().take(remain).collect();
         *consumed += slice.chars().count();
         out.push_str("<p>");
-        out.push_str(&html_escape(&slice));
+        out.push_str(&render_inline_markdown_safe(&slice));
         out.push_str("</p>\n");
     };
 
@@ -523,7 +627,7 @@ fn markdown_to_safe_semantic_html(md: &str, max_chars: usize) -> String {
             code_buf.push_str(raw_line);
             continue;
         }
-        if trimmed.is_empty() {
+        if trimmed.is_empty() || is_thematic_break(trimmed) {
             flush_para(&mut out, &mut para_buf, &mut consumed);
             continue;
         }
@@ -545,17 +649,22 @@ fn markdown_to_safe_semantic_html(md: &str, max_chars: usize) -> String {
                 out.push('<');
                 out.push_str(tag);
                 out.push('>');
-                out.push_str(&html_escape(&slice));
+                out.push_str(&render_inline_markdown_safe(&slice));
                 out.push_str("</");
                 out.push_str(tag);
                 out.push_str(">\n");
             }
             continue;
         }
+        let line_text = trimmed.trim_start_matches('>').trim();
+        if line_text.is_empty() {
+            flush_para(&mut out, &mut para_buf, &mut consumed);
+            continue;
+        }
         if !para_buf.is_empty() {
             para_buf.push(' ');
         }
-        para_buf.push_str(trimmed);
+        para_buf.push_str(line_text);
     }
 
     if in_code_fence {
@@ -781,13 +890,28 @@ pub async fn serve_home_html(State(st): State<Arc<AppState>>) -> Result<Response
     }
 
     let json_ld = canonical_url.as_ref().map(|home| {
-        serde_json::json!({
-            "@context": "https://schema.org",
+        let author = author_person_json(&meta, Some(home));
+        let mut website = serde_json::json!({
             "@type": "WebSite",
             "name": meta.title,
             "description": meta.description,
             "url": home,
             "inLanguage": "zh-CN",
+        });
+        let mut blog = serde_json::json!({
+            "@type": "Blog",
+            "name": meta.title,
+            "description": meta.description,
+            "url": home,
+            "inLanguage": "zh-CN",
+        });
+        if let Some(ref person) = author {
+            website["author"] = person.clone();
+            blog["author"] = person.clone();
+        }
+        serde_json::json!({
+            "@context": "https://schema.org",
+            "@graph": [website, blog],
         })
     });
 
@@ -910,6 +1034,8 @@ async fn article_html(
         ));
     }
 
+    let word_count = row.content.chars().filter(|c| !c.is_whitespace()).count();
+    let home_url = site.as_ref().map(|s| page_url(s, &[]));
     let mut blog_posting = serde_json::json!({
         "@type": "BlogPosting",
         "headline": row.title,
@@ -917,6 +1043,7 @@ async fn article_html(
         "datePublished": published_iso,
         "dateModified": modified_iso,
         "inLanguage": "zh-CN",
+        "wordCount": word_count,
     });
     if let Some(ref c) = canonical {
         blog_posting["mainEntityOfPage"] = serde_json::json!({ "@type": "WebPage", "@id": c });
@@ -924,8 +1051,15 @@ async fn article_html(
     if let Some(ref img) = og_image {
         blog_posting["image"] = serde_json::json!(img);
     }
-    if !meta.author.is_empty() {
-        blog_posting["author"] = serde_json::json!({ "@type": "Person", "name": meta.author });
+    if let Some(person) = author_person_json(&meta, home_url.as_deref()) {
+        blog_posting["author"] = person;
+    }
+    if let Some(ref home) = home_url {
+        blog_posting["isPartOf"] = serde_json::json!({
+            "@type": "Blog",
+            "name": meta.title,
+            "url": home,
+        });
     }
     if let Some(b) = base_str {
         blog_posting["publisher"] = serde_json::json!({
@@ -1497,6 +1631,33 @@ mod tests {
         assert!(!html.contains("<script"));
         assert!(!html.contains("onerror="));
         assert!(!html.contains("<img"));
+    }
+
+    #[test]
+    fn markdown_semantic_snapshot_renders_safe_links_and_strips_rules() {
+        let md = "见[《Agent 架构》](/article/168)与[恶意](javascript:alert(1))和**重点**。\n\n---\n\n> 引用文字";
+        let html = markdown_to_safe_semantic_html(md, 4096);
+        assert!(html.contains(r#"<a href="/article/168">《Agent 架构》</a>"#), "{html}");
+        assert!(!html.contains("javascript:"), "{html}");
+        assert!(html.contains("恶意"), "{html}");
+        assert!(!html.contains("**重点**"), "{html}");
+        assert!(html.contains("重点"), "{html}");
+        assert!(!html.contains("<p>---</p>"), "{html}");
+        assert!(html.contains("<p>引用文字</p>"), "{html}");
+    }
+
+    #[test]
+    fn author_person_json_filters_safe_same_as_urls() {
+        let meta = SiteMeta {
+            title: "Saudade Blog".into(),
+            description: "desc".into(),
+            author: "Sora".into(),
+            github: "https://github.com/BigLeopardCat".into(),
+            bilibili: "javascript:evil()".into(),
+        };
+        let node = author_person_json(&meta, Some("https://saudade.site/")).unwrap();
+        assert_eq!(node["url"], "https://saudade.site/");
+        assert_eq!(node["sameAs"], serde_json::json!(["https://github.com/BigLeopardCat"]));
     }
 
     #[test]

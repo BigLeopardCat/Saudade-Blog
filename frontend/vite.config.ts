@@ -57,7 +57,15 @@ const siteIdentity = (): Plugin => ({
             type: 'asset',
             fileName: 'robots.txt',
             source:
-                'User-agent: *\nAllow: /\nDisallow: /dashboard\nDisallow: /login\nDisallow: /api/\n'
+                'User-agent: *\n'
+                + 'Allow: /\n'
+                + 'Allow: /api/public/\n'
+                + 'Allow: /api/v1/public/\n'
+                + 'Disallow: /dashboard\n'
+                + 'Disallow: /login\n'
+                + 'Disallow: /mcp\n'
+                + 'Disallow: /device-console/\n'
+                + 'Disallow: /api/\n'
                 + (SITE_URL ? `\nSitemap: ${SITE_URL}/sitemap.xml\n` : ''),
         });
     },
