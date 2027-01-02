@@ -1,6 +1,6 @@
 //! Bound user content before quota consumption, conversation creation or persistence.
 use super::ChatRequest;
-use base64::{engine::general_purpose::STANDARD, Engine};
+use base64::{Engine, engine::general_purpose::STANDARD};
 const MAX_TEXT_CHARS: usize = 4000;
 const MAX_IMAGES: usize = 6;
 const MAX_IMAGE_BYTES: usize = 1024 * 1024;

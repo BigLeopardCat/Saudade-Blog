@@ -25,6 +25,7 @@ import {
     type Wish,
 } from "./constants";
 import { AlbumModal, LoginNoticeModal, WishDetailModal } from "./RiverModals";
+import HoneypotField from "../../components/HoneypotField";
 const Live2dAgent = lazy(() => import("../../components/Live2dAgent"));
 
 export default function RiverBoard() {
@@ -56,6 +57,7 @@ export default function RiverBoard() {
     const [wishV, setWishV] = useState(0);
     const [wishCat, setWishCat] = useState("愿");
     const [wishText, setWishText] = useState("");
+    const [wishTrap, setWishTrap] = useState("");
     const [wishBusy, setWishBusy] = useState(false);
     const [wishError, setWishError] = useState("");
     const [wishDone, setWishDone] = useState(false);
@@ -410,7 +412,14 @@ export default function RiverBoard() {
             const res = await fetch(`${runtimeBaseURL}/api/public/board`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-                body: JSON.stringify({ content: msg, cat: wishCat, v: wishV, talkTitle: "", author }),
+                body: JSON.stringify({
+                    content: msg,
+                    cat: wishCat,
+                    v: wishV,
+                    talkTitle: "",
+                    author,
+                    ...(wishTrap ? { website_url: wishTrap } : {}),
+                }),
             });
             if (!res.ok) throw new Error("放灯暂时未能完成，请稍后重试");
             const jj = (await res.json()) as { code?: number; message?: string; data?: unknown };
@@ -453,6 +462,7 @@ export default function RiverBoard() {
         setWishPending(false);
         setWishBusy(false);
         setWishText("");
+        setWishTrap("");
         setWishAuthor("");
     };
 
@@ -933,6 +943,7 @@ export default function RiverBoard() {
 
                             {!wishDone ? (
                                 <div className="rz-wish-form">
+                                    <HoneypotField value={wishTrap} onChange={setWishTrap} />
                                     <div className="rz-wish-field">
                                         <textarea
                                             className="rz-wish-input"

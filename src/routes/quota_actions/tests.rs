@@ -197,9 +197,11 @@ async fn postgres_quota_actions_guard_exact_requests_and_accounts_in_rollback() 
     ))
     .await
     .unwrap();
-    assert!(service::reset_in(&tx, id, Some(&reset_version))
-        .await
-        .is_err());
+    assert!(
+        service::reset_in(&tx, id, Some(&reset_version))
+            .await
+            .is_err()
+    );
     assert_eq!(account(&tx, id, false).await.unwrap().chat_quota_used, 8);
     let updated = account(&tx, id, false).await.unwrap();
     let reset = service::reset_in(&tx, id, Some(&account_version(&updated)))

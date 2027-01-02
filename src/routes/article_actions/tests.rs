@@ -4,10 +4,12 @@ use serde_json::json;
 
 #[test]
 fn only_supported_state_fields_enter_the_endpoint() {
-    assert!(serde_json::from_value::<Change>(
-        json!({"version":"a".repeat(64),"content":"overwrite","status":"public"})
-    )
-    .is_err());
+    assert!(
+        serde_json::from_value::<Change>(
+            json!({"version":"a".repeat(64),"content":"overwrite","status":"public"})
+        )
+        .is_err()
+    );
     let args = serde_json::from_value(json!({"version":"a".repeat(64),"isTop":2})).unwrap();
     assert!(validate(1, &args).is_err());
     let args = serde_json::from_value(json!({"version":"a".repeat(64)})).unwrap();
@@ -44,9 +46,11 @@ async fn postgres_changes_are_guarded_and_never_edit_content_or_author() {
     let shadow: i32 = shadow.try_get("", "id").unwrap();
     assert!(read(&txn, shadow, false).await.is_err());
     let original = read(&txn, id, false).await.unwrap();
-    assert!(!serde_json::to_string(&original)
-        .unwrap()
-        .contains("content must survive"));
+    assert!(
+        !serde_json::to_string(&original)
+            .unwrap()
+            .contains("content must survive")
+    );
     let no_op = Change {
         version: original.version.clone(),
         status: Some(Status::Public),
@@ -73,11 +77,13 @@ async fn postgres_changes_are_guarded_and_never_edit_content_or_author() {
         .unwrap();
     assert_eq!(actual.content, "content must survive");
     assert_eq!(actual.user_id, None);
-    assert!(note::Entity::find_by_id(shadow)
-        .one(&txn)
-        .await
-        .unwrap()
-        .is_some());
+    assert!(
+        note::Entity::find_by_id(shadow)
+            .one(&txn)
+            .await
+            .unwrap()
+            .is_some()
+    );
     txn.execute(Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
         "UPDATE note SET content='changed without timestamp' WHERE id=$1",
@@ -139,9 +145,11 @@ async fn postgres_batch_freezes_all_versions_before_the_first_write() {
     }
     let applied = batch::apply(&tx, &request(false)).await.unwrap();
     assert_eq!(applied.len(), 2);
-    assert!(applied
-        .iter()
-        .all(|row| row.changed && !row.state.is_public));
+    assert!(
+        applied
+            .iter()
+            .all(|row| row.changed && !row.state.is_public)
+    );
     for id in &ids {
         let row = note::Entity::find_by_id(*id)
             .one(&tx)
@@ -151,14 +159,16 @@ async fn postgres_batch_freezes_all_versions_before_the_first_write() {
         assert_eq!(row.content, "must survive");
     }
     assert!(batch::apply(&tx, &request(false)).await.is_err());
-    assert!(batch::select(
-        &tx,
-        &batch::Selection {
-            article_ids: Some(vec![ids[0], i32::MAX]),
-            category: None
-        }
-    )
-    .await
-    .is_err());
+    assert!(
+        batch::select(
+            &tx,
+            &batch::Selection {
+                article_ids: Some(vec![ids[0], i32::MAX]),
+                category: None
+            }
+        )
+        .await
+        .is_err()
+    );
     tx.rollback().await.unwrap();
 }

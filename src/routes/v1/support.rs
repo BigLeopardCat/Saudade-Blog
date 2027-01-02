@@ -71,6 +71,8 @@ pub struct OpenSupportCaseBody {
     pub rating_comment: Option<String>,
     #[serde(default, alias = "requestId")]
     pub request_id: Option<String>,
+    #[serde(default, alias = "website")]
+    pub website_url: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -481,6 +483,33 @@ pub async fn open_my_case(
     };
     if !is_staff && let Err(err) = support::limit_open(actor.id) {
         return map_failure(err);
+    }
+    if crate::honeypot::triggered(body.website_url.as_deref()) {
+        tracing::warn!(
+            target: "honeypot",
+            route = "support_case",
+            uid = actor.id,
+            "form honeypot triggered; shadow-dropping submission"
+        );
+        return envelope::created(store::Case {
+            id: 0,
+            owner_id: actor.id,
+            kind: body.kind.unwrap_or_else(|| "question".to_owned()),
+            category: body.category,
+            subject: body.subject.chars().take(120).collect(),
+            status: "open".to_owned(),
+            version: 1,
+            updated_at: chrono::Utc::now(),
+            rating: None,
+            rating_comment: None,
+            rated_at: None,
+            conversation_id: None,
+            source_trace_id: None,
+            escalation_mode: "ticket".to_owned(),
+            expires_at: None,
+            context_injected_at: None,
+            supports_approval: false,
+        });
     }
     let key = match parse_key(&headers) {
         Ok(k) => k,

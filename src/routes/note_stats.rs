@@ -1,17 +1,17 @@
 mod periods;
 use axum::{
+    Json,
     extract::{Path, State},
     http::HeaderMap,
     response::{IntoResponse, Response},
-    Json,
 };
 #[cfg(test)]
-use periods::{last_day_of_month, period_at, Granularity};
-pub use periods::{note_period_report, PeriodReportDto, PeriodRow};
+use periods::{Granularity, last_day_of_month, period_at};
+pub use periods::{PeriodReportDto, PeriodRow, note_period_report};
 use sea_orm::{
-    sea_query::{Alias, Condition, Expr, OnConflict, SimpleExpr},
     ColumnTrait, ConnectionTrait, DatabaseConnection, DbErr, EntityTrait, PaginatorTrait,
     QueryFilter, QuerySelect, Set,
+    sea_query::{Alias, Condition, Expr, OnConflict, SimpleExpr},
 };
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -359,13 +359,13 @@ async fn like_prelude(
         Err(e) => {
             return Err(Box::new(
                 Json(ApiResponse::<LikeDto>::error(e.message())).into_response(),
-            ))
+            ));
         }
         // 既没登录也没带访客标识（正常前端永远带）——只有直接 curl 的用户见得到
         Ok(None) => {
             return Err(Box::new(
                 Json(ApiResponse::<LikeDto>::error("未登录")).into_response(),
-            ))
+            ));
         }
     };
     match visible_note_id(&state.db, id).await {
@@ -373,7 +373,7 @@ async fn like_prelude(
         Ok(false) => {
             return Err(Box::new(
                 Json(ApiResponse::<LikeDto>::error("这篇文章不存在")).into_response(),
-            ))
+            ));
         }
         Err(error) => return Err(Box::new(stats_unavailable(&error))),
     }
@@ -434,10 +434,11 @@ pub async fn like_note(
         Err(resp) => return *resp,
     };
     if !liked_by(&state.db, id, Some(&who)).await
-        && let Err(e) = insert_like(&state.db, id, &who).await {
-            tracing::error!("[note_stats] 点赞失败 note={} who={}: {}", id, who.tag(), e);
-            return Json(ApiResponse::<LikeDto>::error("点赞失败，请稍后再试")).into_response();
-        }
+        && let Err(e) = insert_like(&state.db, id, &who).await
+    {
+        tracing::error!("[note_stats] 点赞失败 note={} who={}: {}", id, who.tag(), e);
+        return Json(ApiResponse::<LikeDto>::error("点赞失败，请稍后再试")).into_response();
+    }
     like_dto(&state.db, id, true).await.into_response()
 }
 

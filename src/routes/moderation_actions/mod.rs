@@ -2,9 +2,9 @@
 
 use crate::{entity::user, routes::AppState, utils::ApiResponse};
 use axum::{
+    Json,
     extract::{Path, State},
     http::HeaderMap,
-    Json,
 };
 use sea_orm::{EntityTrait, QuerySelect};
 use serde::{Deserialize, Serialize};

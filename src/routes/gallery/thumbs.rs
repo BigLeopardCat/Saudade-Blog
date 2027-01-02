@@ -3,7 +3,7 @@ use super::storage;
 use crate::{routes::AppState, utils::upload_dir};
 use axum::{
     extract::{Path, State},
-    http::{header, HeaderMap, HeaderValue, StatusCode},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use sha2::{Digest, Sha256};
@@ -57,21 +57,35 @@ fn etag_matches(headers: &HeaderMap, expected: &str) -> bool {
         .get(header::IF_NONE_MATCH)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|raw| {
-            raw.split(',')
-                .map(str::trim)
-                .any(|tag| tag == "*" || tag == expected || tag.trim_start_matches("W/") == expected.trim_start_matches("W/"))
+            raw.split(',').map(str::trim).any(|tag| {
+                tag == "*"
+                    || tag == expected
+                    || tag.trim_start_matches("W/") == expected.trim_start_matches("W/")
+            })
         })
 }
 
-fn response_with_headers(bytes: Vec<u8>, content_type: &'static str, etag: &str, cache_control: &'static str) -> Response {
+fn response_with_headers(
+    bytes: Vec<u8>,
+    content_type: &'static str,
+    etag: &str,
+    cache_control: &'static str,
+) -> Response {
     (
         [
             (header::CONTENT_TYPE, HeaderValue::from_static(content_type)),
-            (header::CACHE_CONTROL, HeaderValue::from_static(cache_control)),
-            (header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static(cache_control),
+            ),
+            (
+                header::X_CONTENT_TYPE_OPTIONS,
+                HeaderValue::from_static("nosniff"),
+            ),
             (
                 header::ETAG,
-                HeaderValue::from_str(etag).unwrap_or_else(|_| HeaderValue::from_static("\"thumb\"")),
+                HeaderValue::from_str(etag)
+                    .unwrap_or_else(|_| HeaderValue::from_static("\"thumb\"")),
             ),
         ],
         bytes,
@@ -96,9 +110,10 @@ async fn read_cached_thumb(dir: &std::path::Path, key: &str) -> Option<(Vec<u8>,
     for (ext, ct) in [("jpg", "image/jpeg"), ("png", "image/png")] {
         let path = dir.join(format!("{key}.{ext}"));
         if let Ok(bytes) = tokio::fs::read(&path).await
-            && !bytes.is_empty() {
-                return Some((bytes, ct));
-            }
+            && !bytes.is_empty()
+        {
+            return Some((bytes, ct));
+        }
     }
     None
 }
@@ -137,9 +152,7 @@ pub(crate) fn encode_resized(
     };
     let mut out = Cursor::new(Vec::new());
     if has_meaningful_alpha(&resized) {
-        resized
-            .write_to(&mut out, image::ImageFormat::Png)
-            .ok()?;
+        resized.write_to(&mut out, image::ImageFormat::Png).ok()?;
         Some((out.into_inner(), "png", "image/png"))
     } else {
         let rgb = resized.to_rgb8();
@@ -169,23 +182,24 @@ pub(crate) async fn serve_resized_media(
     );
 
     if let Some(h) = headers
-        && etag_matches(h, &etag) {
-            return Ok((
-                StatusCode::NOT_MODIFIED,
-                [
-                    (
-                        header::CACHE_CONTROL,
-                        HeaderValue::from_static(IMMUTABLE_CACHE_CONTROL),
-                    ),
-                    (
-                        header::ETAG,
-                        HeaderValue::from_str(&etag)
-                            .unwrap_or_else(|_| HeaderValue::from_static("\"media\"")),
-                    ),
-                ],
-            )
-                .into_response());
-        }
+        && etag_matches(h, &etag)
+    {
+        return Ok((
+            StatusCode::NOT_MODIFIED,
+            [
+                (
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static(IMMUTABLE_CACHE_CONTROL),
+                ),
+                (
+                    header::ETAG,
+                    HeaderValue::from_str(&etag)
+                        .unwrap_or_else(|_| HeaderValue::from_static("\"media\"")),
+                ),
+            ],
+        )
+            .into_response());
+    }
 
     let dir = thumbs_dir();
     if let Some((cached, ct)) = read_cached_thumb(&dir, &variant_key).await {
@@ -197,10 +211,7 @@ pub(crate) async fn serve_resized_media(
         ));
     }
 
-    let _permit = DECODE_SLOTS
-        .acquire()
-        .await
-        .map_err(|_| storage::error())?;
+    let _permit = DECODE_SLOTS.acquire().await.map_err(|_| storage::error())?;
 
     if let Some((cached, ct)) = read_cached_thumb(&dir, &variant_key).await {
         return Ok(response_with_headers(
@@ -272,7 +283,10 @@ pub async fn serve_thumb(
                 (
                     StatusCode::NOT_MODIFIED,
                     [
-                        (header::CACHE_CONTROL, HeaderValue::from_static(IMMUTABLE_CACHE_CONTROL)),
+                        (
+                            header::CACHE_CONTROL,
+                            HeaderValue::from_static(IMMUTABLE_CACHE_CONTROL),
+                        ),
                         (
                             header::ETAG,
                             HeaderValue::from_str(&etag)
@@ -286,22 +300,34 @@ pub async fn serve_thumb(
 
         let dir = thumbs_dir();
         if let Some((cached, ct)) = read_cached_thumb(&dir, &key).await {
-            return Ok(response_with_headers(cached, ct, &etag, IMMUTABLE_CACHE_CONTROL));
+            return Ok(response_with_headers(
+                cached,
+                ct,
+                &etag,
+                IMMUTABLE_CACHE_CONTROL,
+            ));
         }
 
-        let _permit = DECODE_SLOTS
-            .acquire()
-            .await
-            .map_err(|_| storage::error())?;
+        let _permit = DECODE_SLOTS.acquire().await.map_err(|_| storage::error())?;
 
         if let Some((cached, ct)) = read_cached_thumb(&dir, &key).await {
-            return Ok(response_with_headers(cached, ct, &etag, IMMUTABLE_CACHE_CONTROL));
+            return Ok(response_with_headers(
+                cached,
+                ct,
+                &etag,
+                IMMUTABLE_CACHE_CONTROL,
+            ));
         }
 
         let raw = storage::read(&state.db, &loc).await?;
         if raw.len() <= SMALL_PASSTHROUGH_BYTES {
             let ct = sniff_content_type(&raw);
-            return Ok(response_with_headers(raw.to_vec(), ct, &etag, IMMUTABLE_CACHE_CONTROL));
+            return Ok(response_with_headers(
+                raw.to_vec(),
+                ct,
+                &etag,
+                IMMUTABLE_CACHE_CONTROL,
+            ));
         }
 
         let raw_for_encode = raw.clone();
@@ -311,13 +337,24 @@ pub async fn serve_thumb(
             .flatten();
 
         if let Some((thumb_bytes, ext, ct)) = encoded
-            && thumb_bytes.len() < raw.len() {
-                write_cached_thumb(&dir, &key, ext, &thumb_bytes).await;
-                return Ok(response_with_headers(thumb_bytes, ct, &etag, IMMUTABLE_CACHE_CONTROL));
-            }
+            && thumb_bytes.len() < raw.len()
+        {
+            write_cached_thumb(&dir, &key, ext, &thumb_bytes).await;
+            return Ok(response_with_headers(
+                thumb_bytes,
+                ct,
+                &etag,
+                IMMUTABLE_CACHE_CONTROL,
+            ));
+        }
 
         let ct = sniff_content_type(&raw);
-        Ok(response_with_headers(raw.to_vec(), ct, &etag, "public, max-age=300"))
+        Ok(response_with_headers(
+            raw.to_vec(),
+            ct,
+            &etag,
+            "public, max-age=300",
+        ))
     };
 
     match tokio::time::timeout(std::time::Duration::from_secs(30), result).await {

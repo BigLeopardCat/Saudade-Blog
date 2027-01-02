@@ -23,6 +23,7 @@ server {
 
     # Each location with add_header must re-include security headers (nginx does not inherit them).
     include /etc/nginx/snippets/blog-headers/*.conf;
+    include /etc/nginx/snippets/blog-honeypot.conf;
 
     # Live2D static assets (placed before the no-store regex below; script updates use ?v=).
     location ~* ^/(live2d_model|cubism5|live2d-widgets)/ {
@@ -168,6 +169,7 @@ server {
 
     # Never expose internal HMAC-signed endpoints on public internet ingress.
     location ^~ /api/v1/internal/ {
+        access_log /var/log/nginx/honeypot.log combined;
         return 404;
     }
 
@@ -223,6 +225,7 @@ server {
 
     # Each location with add_header must re-include security headers.
     include /etc/nginx/snippets/blog-headers/*.conf;
+    include /etc/nginx/snippets/blog-honeypot.conf;
 
     location ~* ^/(live2d_model|cubism5|live2d-widgets)/ {
         include /etc/nginx/snippets/blog-headers/*.conf;
@@ -362,6 +365,7 @@ server {
 
     # Never expose internal HMAC-signed endpoints on public internet ingress.
     location ^~ /api/v1/internal/ {
+        access_log /var/log/nginx/honeypot.log combined;
         return 404;
     }
 

@@ -18,10 +18,12 @@ fn invalid_targets_and_content_fail_without_database_access() {
     ] {
         assert!(validate(&intent(value)).is_err());
     }
-    assert!(serde_json::from_value::<Intent>(
-        json!({"action":"create","fields":{"content":"x"},"authorId":99})
-    )
-    .is_err());
+    assert!(
+        serde_json::from_value::<Intent>(
+            json!({"action":"create","fields":{"content":"x"},"authorId":99})
+        )
+        .is_err()
+    );
 }
 #[tokio::test]
 async fn postgres_posts_preserve_author_reject_guestbook_and_stale_or_revoked_operations() {
@@ -60,11 +62,13 @@ async fn postgres_posts_preserve_author_reject_guestbook_and_stale_or_revoked_op
             .await
             .is_err()
     );
-    assert!(talk::Entity::find_by_id(board)
-        .one(&txn)
-        .await
-        .unwrap()
-        .is_some());
+    assert!(
+        talk::Entity::find_by_id(board)
+            .one(&txn)
+            .await
+            .unwrap()
+            .is_some()
+    );
     let update = intent(json!({"action":"update","id":id,"fields":{"content":"新正文"}}));
     let old = plan(&txn, uid, &update).await.unwrap();
     txn.execute(Statement::from_sql_and_values(
@@ -74,16 +78,18 @@ async fn postgres_posts_preserve_author_reject_guestbook_and_stale_or_revoked_op
     ))
     .await
     .unwrap();
-    assert!(apply(
-        &txn,
-        uid,
-        &Change {
-            version: old.version,
-            intent: update.clone()
-        }
-    )
-    .await
-    .is_err());
+    assert!(
+        apply(
+            &txn,
+            uid,
+            &Change {
+                version: old.version,
+                intent: update.clone()
+            }
+        )
+        .await
+        .is_err()
+    );
     let fresh = plan(&txn, uid, &update).await.unwrap();
     let changed = apply(
         &txn,
@@ -104,13 +110,17 @@ async fn postgres_posts_preserve_author_reject_guestbook_and_stale_or_revoked_op
     ))
     .await
     .unwrap();
-    assert!(plan(&txn, uid, &intent(json!({"action":"delete","id":id})))
-        .await
-        .is_err());
-    assert!(talk::Entity::find_by_id(id)
-        .one(&txn)
-        .await
-        .unwrap()
-        .is_some());
+    assert!(
+        plan(&txn, uid, &intent(json!({"action":"delete","id":id})))
+            .await
+            .is_err()
+    );
+    assert!(
+        talk::Entity::find_by_id(id)
+            .one(&txn)
+            .await
+            .unwrap()
+            .is_some()
+    );
     txn.rollback().await.unwrap();
 }

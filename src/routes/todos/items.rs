@@ -1,13 +1,13 @@
 //! Actor-owned detail and version-bound deletion without transferring the whole list.
 mod batch;
-pub use batch::{delete_todos, prepare_deletions};
-use super::{begin_list_write, TodoDto};
+use super::{TodoDto, begin_list_write};
 use crate::{entity::dashboard_todo, routes::AppState, utils::ApiResponse};
 use axum::{
+    Json,
     extract::{Path, State},
     http::HeaderMap,
-    Json,
 };
+pub use batch::{delete_todos, prepare_deletions};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -255,11 +255,13 @@ mod tests {
                 0
             );
         }
-        assert!(dashboard_todo::Entity::find_by_id(row.id)
-            .one(&txn)
-            .await
-            .unwrap()
-            .is_some());
+        assert!(
+            dashboard_todo::Entity::find_by_id(row.id)
+                .one(&txn)
+                .await
+                .unwrap()
+                .is_some()
+        );
         assert_eq!(
             deletion(uid, row.id, &row.text, version)
                 .exec(&txn)

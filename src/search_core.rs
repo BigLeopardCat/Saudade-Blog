@@ -8,7 +8,9 @@ pub(crate) fn split_terms(kw: &str) -> Vec<String> {
             if !t.chars().any(|c| c.is_alphanumeric()) {
                 continue;
             }
-            if t.chars().count() < 2 && !(whole_piece && t.chars().all(|c| c.is_ascii_alphanumeric())) {
+            if t.chars().count() < 2
+                && !(whole_piece && t.chars().all(|c| c.is_ascii_alphanumeric()))
+            {
                 continue;
             }
             if !out.iter().any(|x| x == &t) {
@@ -87,7 +89,10 @@ pub(crate) fn score_term(kw_lower: &str, title: Option<&str>, tags: &[String], b
         return 0;
     }
     let mut score = 0i64;
-    if title.map(|t| t.to_lowercase().contains(kw_lower)).unwrap_or(false) {
+    if title
+        .map(|t| t.to_lowercase().contains(kw_lower))
+        .unwrap_or(false)
+    {
         score += 100;
     }
     if tags.iter().any(|t| t.to_lowercase().contains(kw_lower)) {
@@ -132,7 +137,7 @@ mod split_terms_tests {
         assert_eq!(terms("C++"), vec!["c++"]);
         assert_eq!(terms("node.js"), vec!["node.js"]);
         assert_eq!(terms("架构 设计"), vec!["架构", "设计"]);
-        assert_eq!(terms("1"), vec!["1"]);          // 整段就是一个字符：既有行为保留
+        assert_eq!(terms("1"), vec!["1"]); // 整段就是一个字符：既有行为保留
         assert_eq!(terms("a b"), vec!["a", "b"]);
         assert_eq!(terms("   "), Vec::<String>::new());
         assert_eq!(terms("的"), Vec::<String>::new()); // 单字中文无语义判别力
@@ -142,7 +147,10 @@ mod split_terms_tests {
     #[test]
     fn splits_mixed_script() {
         assert_eq!(terms("ESP32固件"), vec!["esp32", "固件"]);
-        assert_eq!(terms("ESP32-S3-OBC固件接入"), vec!["esp32-s3-obc", "固件接入"]);
+        assert_eq!(
+            terms("ESP32-S3-OBC固件接入"),
+            vec!["esp32-s3-obc", "固件接入"]
+        );
         // 中间夹一个单字中文：切成三段后该单字被长度规则丢掉，剩下的正是有判别力的两词
         assert_eq!(terms("Python的asyncio"), vec!["python", "asyncio"]);
         // ASCII 标点不断词（只有跨脚本才切）——"架构-设计" 切在 `-` 上是因为它两侧是不同脚本
@@ -218,7 +226,10 @@ mod like_escape_tests {
             "三个特殊字符各加一个反斜杠，其余一个不多一个不少"
         );
         for ch in s.chars() {
-            assert!(out.contains(ch), "字符 {ch} 转义后不见了（多字节被劈开？）：{out}");
+            assert!(
+                out.contains(ch),
+                "字符 {ch} 转义后不见了（多字节被劈开？）：{out}"
+            );
         }
     }
 }
@@ -238,7 +249,10 @@ mod score_tests {
         // 命中标题 +100
         assert_eq!(score_term("rust", Some("Rust 入门"), &[], ""), 100);
         // 标题 + 标签 + 正文 2 次
-        assert_eq!(score_term("rust", Some("Rust 入门"), &tags, "rust rust"), 132);
+        assert_eq!(
+            score_term("rust", Some("Rust 入门"), &tags, "rust rust"),
+            132
+        );
         // 正文出现 30 次也只算 10（防长文堆词刷分）
         let body = "rust ".repeat(30);
         assert_eq!(score_term("rust", None, &[], &body), 10);
@@ -282,9 +296,7 @@ mod snippet_tests {
 #[cfg(test)]
 mod keyword_prefilter_tests {
     use super::keyword_prefilter;
-    use sea_orm::sea_query::{
-        Alias, Expr, PostgresQueryBuilder, Query, SimpleExpr, Value,
-    };
+    use sea_orm::sea_query::{Alias, Expr, PostgresQueryBuilder, Query, SimpleExpr, Value};
 
     fn col(name: &str) -> SimpleExpr {
         SimpleExpr::from(Expr::col(Alias::new(name.to_string())))
@@ -298,7 +310,10 @@ mod keyword_prefilter_tests {
             .from(Alias::new("note"))
             .cond_where(cond)
             .build(PostgresQueryBuilder);
-        Some((sql, values.0.into_iter().next().expect("预筛至少该有一个绑定值")))
+        Some((
+            sql,
+            values.0.into_iter().next().expect("预筛至少该有一个绑定值"),
+        ))
     }
 
     /// SQL 预筛使用 ILIKE，与内存中的不区分大小写匹配保持一致。

@@ -19,7 +19,7 @@ pub use task_inputs::{
 };
 mod pending;
 mod persistence;
-use persistence::{save_execution_log, PERSISTENCE_ERROR};
+use persistence::{PERSISTENCE_ERROR, save_execution_log};
 mod protocol;
 mod synchronous;
 pub use synchronous::chat_handler;
@@ -27,24 +27,24 @@ pub use synchronous::chat_handler;
 mod stream_tests;
 use axum::response::sse::{KeepAlive, Sse};
 use eventsource_stream::Eventsource;
-use protocol::{event as stream_event, Frame};
+use protocol::{Frame, event as stream_event};
 mod approval;
 mod image_revision;
-pub use image_revision::handler as image_revision_handler;
 pub use approval::cancel_handler;
 use approval::claim_confirm_token;
 #[cfg(test)]
 use approval::{b64url_decode, token_jti};
+pub use image_revision::handler as image_revision_handler;
 
 use crate::auth_jwt;
 use crate::entity::user;
 use crate::routes::AppState;
 use axum::{
+    Json,
     body::Bytes,
     extract::{Query, Request, State},
-    http::{header, HeaderMap, StatusCode},
+    http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
-    Json,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -413,8 +413,8 @@ fn early_exit_response(status: StatusCode, body: ChatResponse, from: &str) -> Re
 
 fn agent_sse_response(
     stream: impl futures::Stream<Item = Result<axum::response::sse::Event, axum::Error>>
-        + Send
-        + 'static,
+    + Send
+    + 'static,
 ) -> Response {
     Sse::new(stream)
         .keep_alive(KeepAlive::new().text("ping"))

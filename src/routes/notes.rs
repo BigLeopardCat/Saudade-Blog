@@ -2,17 +2,17 @@ pub mod admin_list;
 pub(crate) mod authors;
 
 use crate::entity::{category, note};
-use crate::routes::note_tags::{self, attach_tags};
 use crate::routes::AppState;
+use crate::routes::note_tags::{self, attach_tags};
 use crate::search_core::{
     count_terms, keyword_given, keyword_prefilter, score_term_sum, split_terms,
 };
 use crate::utils::ApiResponse;
 use axum::{
+    Json,
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    Json,
 };
 use sea_orm::sea_query::{Expr, SimpleExpr};
 use sea_orm::{
@@ -834,9 +834,10 @@ pub async fn create_note(
 
 fn write_error<T: Default>(e: &sea_orm::DbErr) -> Json<ApiResponse<T>> {
     if let sea_orm::DbErr::RecordNotFound(message) = e
-        && matches!(message.as_str(), "文章不存在" | "原文章已删除") {
-            return Json(ApiResponse::error(message));
-        }
+        && matches!(message.as_str(), "文章不存在" | "原文章已删除")
+    {
+        return Json(ApiResponse::error(message));
+    }
     tracing::error!(error = %e, "article transaction failed");
     Json(ApiResponse::error("操作结果未确认，请先查询实际状态后重试"))
 }
@@ -888,10 +889,9 @@ pub async fn update_note(
         let current_status: Option<String> = n.status.clone();
         let mut active_model: note::ActiveModel = n.into();
 
-        if backfill_author
-            && let Ok(uid) = crate::auth_jwt::auth_uid(&state.db, &headers).await {
-                active_model.user_id = Set(Some(uid));
-            }
+        if backfill_author && let Ok(uid) = crate::auth_jwt::auth_uid(&state.db, &headers).await {
+            active_model.user_id = Set(Some(uid));
+        }
 
         if let Some(v) = payload.title {
             active_model.title = Set(v);
@@ -980,19 +980,19 @@ pub async fn update_note(
         };
         if new_tags.is_some()
             && let Err(e) = note_tags::replace_note_tags(&txn, target_id, new_tags.as_deref()).await
-            {
-                tracing::error!("[notes] 更新文章 {target_id}：写标签失败: {e}");
-                let _ = txn.rollback().await;
-                return write_error(&e);
-            }
+        {
+            tracing::error!("[notes] 更新文章 {target_id}：写标签失败: {e}");
+            let _ = txn.rollback().await;
+            return write_error(&e);
+        }
         if from_editor
             && let Err(e) = note::Entity::delete_many()
                 .filter(note::Column::DraftOf.eq(target_id))
                 .exec(&txn)
                 .await
-            {
-                return write_error(&e);
-            }
+        {
+            return write_error(&e);
+        }
         match txn.commit().await {
             Ok(_) => {
                 if updated.draft_of.is_none() {
@@ -1065,7 +1065,7 @@ pub async fn get_note_detail(State(state): State<Arc<AppState>>, Path(id): Path<
                 StatusCode::INTERNAL_SERVER_ERROR,
                 super::db_error::<Option<NoteDto>>("读取文章", &error),
             )
-                .into_response()
+                .into_response();
         }
     };
 

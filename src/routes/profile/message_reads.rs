@@ -1,18 +1,17 @@
 //! Small mailbox lists omit message bodies; detail reads require ownership.
 
 use axum::{
+    Json,
     extract::{Path, Query, State},
     http::HeaderMap,
-    Json,
 };
 use sea_orm::{
-    ConnectionTrait, DerivePartialModel, EntityTrait, QueryFilter,
-    QueryOrder, QuerySelect,
+    ConnectionTrait, DerivePartialModel, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-use super::{peer_map, to_message_dto, MessageDto};
+use super::{MessageDto, peer_map, to_message_dto};
 use crate::{entity::user_message, routes::AppState, utils::ApiResponse};
 
 #[derive(Clone, Copy, Default, Deserialize)]
@@ -221,10 +220,16 @@ mod tests {
         let uid: i32 = row.try_get("", "id").unwrap();
         let mut last_id = 0;
         for _ in 0..12 {
-            let row = txn.query_one(Statement::from_sql_and_values(DatabaseBackend::Postgres,
-                "INSERT INTO user_message (from_user_id,to_user_id,content,is_read,created_at) \
+            let row = txn
+                .query_one(Statement::from_sql_and_values(
+                    DatabaseBackend::Postgres,
+                    "INSERT INTO user_message (from_user_id,to_user_id,content,is_read,created_at) \
                  VALUES ($1,$1,'body only in detail',false,localtimestamp) RETURNING id",
-                vec![uid.into()])).await.unwrap().unwrap();
+                    vec![uid.into()],
+                ))
+                .await
+                .unwrap()
+                .unwrap();
             last_id = row.try_get("", "id").unwrap();
         }
         let (rows, more) = recent(&txn, uid, Folder::Inbox, 5).await.unwrap();
@@ -235,11 +240,13 @@ mod tests {
             recent(&txn, uid, Folder::Outbox, 10).await.unwrap().0.len(),
             10
         );
-        assert!(recent(&txn, uid + 1, Folder::Inbox, 5)
-            .await
-            .unwrap()
-            .0
-            .is_empty());
+        assert!(
+            recent(&txn, uid + 1, Folder::Inbox, 5)
+                .await
+                .unwrap()
+                .0
+                .is_empty()
+        );
         assert!(owned(&txn, uid + 1, last_id).await.unwrap().is_none());
         let detail = owned(&txn, uid, last_id).await.unwrap().unwrap();
         assert_eq!(detail.content, "body only in detail");

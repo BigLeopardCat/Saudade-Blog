@@ -1,10 +1,10 @@
 //! Unread aggregation, separate from notification and mailbox contents.
 
-use axum::{extract::State, http::HeaderMap, Json};
+use axum::{Json, extract::State, http::HeaderMap};
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
 use std::sync::Arc;
 
-use super::{board_pending_count, comment_pending_count, is_console_user, UnreadDto};
+use super::{UnreadDto, board_pending_count, comment_pending_count, is_console_user};
 use crate::{
     entity::{user_message, user_notification},
     routes::AppState,

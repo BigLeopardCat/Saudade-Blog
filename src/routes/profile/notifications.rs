@@ -1,6 +1,6 @@
 //! Notification lists and the latest announcement share per-user deletion state.
 
-use axum::{extract::State, http::HeaderMap, Json};
+use axum::{Json, extract::State, http::HeaderMap};
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder};
 use std::sync::Arc;
 
@@ -58,7 +58,7 @@ pub async fn pending_announcement(
 
 mod queries;
 pub use queries::{
-    list_notifications, notification_detail, notification_state, ListQuery as NotificationListQuery,
+    ListQuery as NotificationListQuery, list_notifications, notification_detail, notification_state,
 };
 
 mod read_markers;

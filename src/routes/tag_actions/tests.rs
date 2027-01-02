@@ -48,14 +48,16 @@ async fn postgres_tag_dictionary_changes_preserve_typed_references() {
     )
     .await;
     let source = created.state.after.unwrap().id.unwrap();
-    assert!(targets::snapshot(
-        &txn,
-        &intent(json!({"action":"delete",
+    assert!(
+        targets::snapshot(
+            &txn,
+            &intent(json!({"action":"delete",
         "target":{"id":source,"level":1,"name":"different"}})),
-        false
-    )
-    .await
-    .is_err());
+            false
+        )
+        .await
+        .is_err()
+    );
     let parent=prepare_apply(&txn,intent(json!({"action":"create","fields":{"name":format!("p_{}",uuid::Uuid::new_v4().simple())}}))).await.state.after.unwrap().id.unwrap();
     let nid:i32=txn.query_one(Statement::from_sql_and_values(DatabaseBackend::Postgres,
         "INSERT INTO note(title,content,status,is_public,created_at,updated_at) VALUES($1,'retain me','private',false,localtimestamp,localtimestamp) RETURNING id",vec![prefix.clone().into()])).await.unwrap().unwrap().try_get("","id").unwrap();
@@ -72,15 +74,17 @@ async fn postgres_tag_dictionary_changes_preserve_typed_references() {
     note_tags::replace_typed_note_tags(&txn, nid, &[(1, parent), (1, source)])
         .await
         .unwrap();
-    assert!(apply(
-        &txn,
-        &Change {
-            version: stale.version,
-            intent: move_intent.clone()
-        }
-    )
-    .await
-    .is_err());
+    assert!(
+        apply(
+            &txn,
+            &Change {
+                version: stale.version,
+                intent: move_intent.clone()
+            }
+        )
+        .await
+        .is_err()
+    );
     let moved = prepare_apply(&txn, move_intent).await;
     assert_eq!(moved.state.article_count, 1);
     let child = moved.state.after.unwrap().id.unwrap();
@@ -142,9 +146,11 @@ async fn postgres_tag_dictionary_changes_preserve_typed_references() {
     assert_eq!(note.content, "retain me");
     assert_eq!(note.tags.as_deref(), Some(parent.to_string().as_str()));
     txn.rollback().await.unwrap();
-    assert!(crate::entity::tag_one::Entity::find_by_id(parent)
-        .one(&db)
-        .await
-        .unwrap()
-        .is_none());
+    assert!(
+        crate::entity::tag_one::Entity::find_by_id(parent)
+            .one(&db)
+            .await
+            .unwrap()
+            .is_none()
+    );
 }

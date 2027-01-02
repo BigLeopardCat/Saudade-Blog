@@ -1,8 +1,8 @@
 //! One paid request per approved job. Transport errors are never automatically retried.
-use super::{settings::Settings, Request};
-use base64::{engine::general_purpose::STANDARD, Engine};
+use super::{Request, settings::Settings};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use futures::StreamExt;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 pub const OUTPUT_LIMIT: usize = 20 * 1024 * 1024;
 

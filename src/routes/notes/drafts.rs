@@ -1,17 +1,17 @@
 //! Versioned editor drafts; publication stays a separate operation.
 
 use super::write_error;
-use super::{clamp01, clamp_zoom, map_note, NoteDto};
+use super::{NoteDto, clamp_zoom, clamp01, map_note};
 use crate::{
     entity::{category, note},
-    routes::{note_tags, AppState},
+    routes::{AppState, note_tags},
     utils::ApiResponse,
 };
 use axum::{
+    Json,
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    Json,
 };
 use sea_orm::{
     ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, DatabaseTransaction,
@@ -214,10 +214,9 @@ pub async fn autosave_note(
     };
     let mut am: note::ActiveModel = target.into();
 
-    if author_missing
-        && let Ok(uid) = crate::auth_jwt::auth_uid(&state.db, &headers).await {
-            am.user_id = Set(Some(uid));
-        }
+    if author_missing && let Ok(uid) = crate::auth_jwt::auth_uid(&state.db, &headers).await {
+        am.user_id = Set(Some(uid));
+    }
 
     if let Some(v) = payload.title {
         am.title = Set(v);

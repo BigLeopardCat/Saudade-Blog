@@ -1,9 +1,9 @@
 use super::*;
 use axum::{
-    body::{to_bytes, Body},
+    Router,
+    body::{Body, to_bytes},
     http::Request as HttpRequest,
     routing::post,
-    Router,
 };
 use sea_orm::{DatabaseBackend, DbErr, MockDatabase, MockExecResult};
 use tower::ServiceExt;
@@ -41,16 +41,20 @@ fn bounded_identity_deduplication_rejects_invalid_types_and_revisions() {
     );
     assert!(identities(&(1..=65).map(input).collect::<Vec<_>>()).is_err());
     assert!(identities(&[input(0)]).is_err());
-    assert!(identities(&[Input {
-        revision: "A".repeat(64),
-        ..input(19)
-    }])
-    .is_err());
-    assert!(identities(&[Input {
-        revision: String::new(),
-        ..input(19)
-    }])
-    .is_err());
+    assert!(
+        identities(&[Input {
+            revision: "A".repeat(64),
+            ..input(19)
+        }])
+        .is_err()
+    );
+    assert!(
+        identities(&[Input {
+            revision: String::new(),
+            ..input(19)
+        }])
+        .is_err()
+    );
     for value in [
         json!({"type":"note","id":true,"revision":"a".repeat(64)}),
         json!({"type":"note","id":19.0,"revision":"a".repeat(64)}),

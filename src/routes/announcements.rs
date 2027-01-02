@@ -1,8 +1,8 @@
 use super::announcement_actions::{self, Action, Fields, Intent, Target};
 use crate::{entity::announcement, routes::AppState, utils::ApiResponse};
 use axum::{
-    extract::{Path, State},
     Json,
+    extract::{Path, State},
 };
 use sea_orm::{EntityTrait, IsolationLevel, QueryOrder, TransactionTrait};
 use serde::{Deserialize, Serialize};

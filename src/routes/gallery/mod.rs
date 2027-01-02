@@ -6,10 +6,10 @@ pub(crate) mod deletions;
 pub mod folder_actions;
 pub mod folders;
 pub mod metadata;
+pub(crate) mod references;
 pub mod storage;
 pub mod thumbs;
 pub mod transfers;
-pub(crate) mod references;
 
 use crate::{auth_jwt, routes::AppState, utils::ApiResponse};
 use axum::{
@@ -288,10 +288,10 @@ async fn register(
              DO UPDATE SET display_name=COALESCE(image_metadata.display_name,EXCLUDED.display_name)",
             [id.into(),name.into()])).await?;
     }
-    let current=read(&txn,0,id).await?;
+    let current = read(&txn, 0, id).await?;
     if storage::public_id(&current.image_url).is_none() {
-        let location=storage::resolve(&txn,&current).await?;
-        transfers::publish::bind(&txn,id,&current.image_url,&location,true).await?;
+        let location = storage::resolve(&txn, &current).await?;
+        transfers::publish::bind(&txn, id, &current.image_url, &location, true).await?;
     }
     txn.commit().await?;
     Ok(id)

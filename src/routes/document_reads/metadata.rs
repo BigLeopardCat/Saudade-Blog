@@ -4,7 +4,7 @@ use crate::{
     routes::{notes::authors, web_info},
 };
 use sea_orm::{ConnectionTrait, DbErr};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 const NAME_CHARS: usize = 80;
 const DESCRIPTION_CHARS: usize = 2000;

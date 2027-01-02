@@ -1,7 +1,7 @@
 //! Stable media identities resolve to typed provider paths; credentials never enter catalogue data.
-use super::{deletions, Image};
+use super::{Image, deletions};
 use crate::{r2, utils::upload_dir};
-use object_store::{local::LocalFileSystem, path::Path, ObjectStore, ObjectStoreExt};
+use object_store::{ObjectStore, ObjectStoreExt, local::LocalFileSystem, path::Path};
 use sea_orm::{ConnectionTrait, DatabaseBackend, DbErr, Statement};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -121,9 +121,10 @@ pub(crate) async fn store<C: ConnectionTrait>(
             }
             if let Ok(meta) =
                 tokio::fs::symlink_metadata(std::path::Path::new(&loc.scope).join(&loc.key)).await
-                && (!meta.is_file() || meta.file_type().is_symlink()) {
-                    return Err(error());
-                }
+                && (!meta.is_file() || meta.file_type().is_symlink())
+            {
+                return Err(error());
+            }
             Ok(Arc::new(
                 LocalFileSystem::new_with_prefix(&loc.scope)
                     .map_err(|_| error())?
@@ -276,7 +277,14 @@ async fn serve(
         let image = super::read(&state.db, 0, id).await?;
         let loc = resolve(&state.db, &image).await?;
         if let Some(target_w) = resize_w {
-            return super::thumbs::serve_resized_media(state.clone(), &image, &loc, target_w, headers).await;
+            return super::thumbs::serve_resized_media(
+                state.clone(),
+                &image,
+                &loc,
+                target_w,
+                headers,
+            )
+            .await;
         }
         if redirect && loc.storage == Kind::R2 {
             let cfg = r2::load_config(&state.db).await?;
@@ -297,7 +305,10 @@ async fn serve(
                     .into_response(),
             );
         }
-        let etag = format!("W/\"media-{}\"", &image.version[..image.version.len().min(16)]);
+        let etag = format!(
+            "W/\"media-{}\"",
+            &image.version[..image.version.len().min(16)]
+        );
         if redirect {
             let matched = headers
                 .and_then(|h| h.get(axum::http::header::IF_NONE_MATCH))

@@ -91,14 +91,29 @@ pub(super) async fn finish<C: ConnectionTrait>(
     job: &Job,
     result: Result<(), &'static str>,
 ) -> Result<(), DbErr> {
-    let (sql,args)=match result {
-        Ok(())=>("UPDATE image_deletion SET finished_at=CURRENT_TIMESTAMP,last_error=NULL WHERE image_id=$1 AND attempts=$2 AND finished_at IS NULL",
-            vec![job.image_id.into(),job.attempts.into()]),
-        Err(reason)=>{
-            let delay=(5_i32.saturating_mul(2_i32.pow(job.attempts.clamp(0,6) as u32))).min(300);
-            tracing::warn!(event="gallery_cleanup_retry",image_id=job.image_id,attempt=job.attempts,reason,"image cleanup remains queued");
-            ("UPDATE image_deletion SET last_error=$3,next_attempt_at=CURRENT_TIMESTAMP+($4*interval '1 second') WHERE image_id=$1 AND attempts=$2 AND finished_at IS NULL",
-             vec![job.image_id.into(),job.attempts.into(),reason.into(),delay.into()])
+    let (sql, args) = match result {
+        Ok(()) => (
+            "UPDATE image_deletion SET finished_at=CURRENT_TIMESTAMP,last_error=NULL WHERE image_id=$1 AND attempts=$2 AND finished_at IS NULL",
+            vec![job.image_id.into(), job.attempts.into()],
+        ),
+        Err(reason) => {
+            let delay = (5_i32.saturating_mul(2_i32.pow(job.attempts.clamp(0, 6) as u32))).min(300);
+            tracing::warn!(
+                event = "gallery_cleanup_retry",
+                image_id = job.image_id,
+                attempt = job.attempts,
+                reason,
+                "image cleanup remains queued"
+            );
+            (
+                "UPDATE image_deletion SET last_error=$3,next_attempt_at=CURRENT_TIMESTAMP+($4*interval '1 second') WHERE image_id=$1 AND attempts=$2 AND finished_at IS NULL",
+                vec![
+                    job.image_id.into(),
+                    job.attempts.into(),
+                    reason.into(),
+                    delay.into(),
+                ],
+            )
         }
     };
     db.execute(Statement::from_sql_and_values(

@@ -2,7 +2,7 @@
 
 use axum::{
     extract::State,
-    http::{header, StatusCode},
+    http::{StatusCode, header},
     response::Response,
 };
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use crate::entity::{category, note};
 use crate::routes::{
-    page_links::{page_url, site_base},
     AppState,
+    page_links::{page_url, site_base},
 };
 
 fn xml_escape(s: &str) -> String {
@@ -117,9 +117,10 @@ mod tests {
         let rows = entries(&db, &reqwest::Url::parse("https://example.test").unwrap())
             .await
             .unwrap();
-        assert!(rows
-            .iter()
-            .any(|(url, _)| url == "https://example.test/category/rust-web"));
+        assert!(
+            rows.iter()
+                .any(|(url, _)| url == "https://example.test/category/rust-web")
+        );
         assert!(!rows.iter().any(|(url, _)| url.contains("显示名称")));
         let statements = format!("{:?}", db.into_transaction_log());
         assert!(statements.contains("draft_of") && statements.contains("IS NULL"));

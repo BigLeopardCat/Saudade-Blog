@@ -1,5 +1,5 @@
 //! Normalize relative deadlines once, before the confirmation intent is frozen.
-use super::{targets, Action, Intent, Prepared, Target};
+use super::{Action, Intent, Prepared, Target, targets};
 use chrono::{Duration, NaiveDateTime};
 use sea_orm::DbErr;
 use serde::{Deserialize, Serialize};
@@ -118,10 +118,12 @@ mod tests {
                 .as_object_mut()
                 .unwrap()
                 .extend(fields.as_object().unwrap().clone());
-            assert!(serde_json::from_value::<PrepareRequest>(value)
-                .unwrap()
-                .normalize(clock)
-                .is_err());
+            assert!(
+                serde_json::from_value::<PrepareRequest>(value)
+                    .unwrap()
+                    .normalize(clock)
+                    .is_err()
+            );
         }
         let request: PrepareRequest =
             serde_json::from_value(json!({"action":"mute", "target":{"id":2},"permanent":true}))

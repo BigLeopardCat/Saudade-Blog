@@ -1,7 +1,7 @@
 use axum::{
+    Json,
     extract::{Query, State},
     http::{HeaderMap, StatusCode},
-    Json,
 };
 
 mod deletion;
@@ -16,11 +16,11 @@ mod unread;
 pub use inbox_overview::get_inbox_overview;
 mod visibility;
 pub use deletion::{delete_message, delete_notification};
-pub use mailbox::{list_messages, MailboxQuery};
+pub use mailbox::{MailboxQuery, list_messages};
 pub use message_reads::{message_detail, recent_messages};
 pub use notifications::{
-    list_notifications, notification_detail, notification_state, pending_announcement,
-    read_notifications, NotificationListQuery,
+    NotificationListQuery, list_notifications, notification_detail, notification_state,
+    pending_announcement, read_notifications,
 };
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
@@ -36,8 +36,8 @@ pub(crate) use unread::unread_counts;
 use crate::entity::{note_comment, talk, user, user_message, user_message_draft};
 use crate::routes::AppState;
 use crate::utils::{
-    hash_password_async, sniff_image_ext, upload_dir, verify_password_async, ApiResponse,
-    ALLOWED_IMAGE_EXTS_TEXT,
+    ALLOWED_IMAGE_EXTS_TEXT, ApiResponse, hash_password_async, sniff_image_ext, upload_dir,
+    verify_password_async,
 };
 
 /// 头像最多 2 MiB；路由允许 4 MiB 请求体，以便由处理器返回明确的超限说明。
@@ -319,7 +319,7 @@ pub async fn change_password(
     let uid = match crate::auth_jwt::auth_uid(&state.db, &headers).await {
         Ok(uid) => uid,
         Err(e) => {
-            return Json(ApiResponse::<PasswordChangedDto>::error(e.message())).into_response()
+            return Json(ApiResponse::<PasswordChangedDto>::error(e.message())).into_response();
         }
     };
     match change_password_for(
@@ -483,9 +483,12 @@ pub(crate) async fn save_uploaded_avatar(
     }
     if let Some(old_url) = old
         && let Some(name) = old_url.strip_prefix(AVATAR_URL_PREFIX)
-            && old_url != url && !name.contains('/') && name.starts_with(&format!("{}_", uid)) {
-                let _ = tokio::fs::remove_file(upload_dir().join("avatars").join(name)).await;
-            }
+        && old_url != url
+        && !name.contains('/')
+        && name.starts_with(&format!("{}_", uid))
+    {
+        let _ = tokio::fs::remove_file(upload_dir().join("avatars").join(name)).await;
+    }
     Ok(AvatarDto { avatar: url })
 }
 
@@ -727,9 +730,10 @@ pub async fn send_message(
         .filter(|t| !t.is_empty())
         .map(str::to_string);
     if let Some(t) = title.as_deref()
-        && t.chars().count() > MESSAGE_TITLE_MAX_CHARS {
-            return Json(ApiResponse::error("标题过长（最多 60 字）"));
-        }
+        && t.chars().count() > MESSAGE_TITLE_MAX_CHARS
+    {
+        return Json(ApiResponse::error("标题过长（最多 60 字）"));
+    }
     // Reserve before target lookup: concurrent sends and changing recipients share one budget.
     static SEND_LIMITER: std::sync::OnceLock<crate::rate_limiter::LoginRateLimiter> =
         std::sync::OnceLock::new();
@@ -752,13 +756,14 @@ pub async fn send_message(
     if target.is_none() {
         // UID 通道：只在账号没命中、且这串字确实是正整数时才走（见函数头注的顺序理由）
         if let Ok(id) = who.parse::<i32>()
-            && id > 0 {
-                target = user::Entity::find()
-                    .filter(user::Column::Id.eq(id))
-                    .one(&state.db)
-                    .await
-                    .unwrap_or(None);
-            }
+            && id > 0
+        {
+            target = user::Entity::find()
+                .filter(user::Column::Id.eq(id))
+                .one(&state.db)
+                .await
+                .unwrap_or(None);
+        }
     }
     let Some(t) = target else {
         return Json(ApiResponse::error("找不到这个用户（请填对方账号或 UID）"));
@@ -992,11 +997,12 @@ pub async fn save_draft(
             .filter(user_message_draft::Column::UserId.eq(uid))
             .count(&state.db)
             .await
-            && existing_count >= 100 {
-                return Json(ApiResponse::error(
-                    "草稿数量已达上限（最多 100 条），请先清理旧草稿",
-                ));
-            }
+        && existing_count >= 100
+    {
+        return Json(ApiResponse::error(
+            "草稿数量已达上限（最多 100 条），请先清理旧草稿",
+        ));
+    }
     if payload.content.chars().count() > MESSAGE_MAX_CHARS {
         return Json(ApiResponse::error("内容过长（最多 500 字）"));
     }
@@ -1014,9 +1020,10 @@ pub async fn save_draft(
         .filter(|s| !s.is_empty())
         .map(str::to_string);
     if let Some(t) = title.as_deref()
-        && t.chars().count() > MESSAGE_TITLE_MAX_CHARS {
-            return Json(ApiResponse::error("标题过长（最多 60 字）"));
-        }
+        && t.chars().count() > MESSAGE_TITLE_MAX_CHARS
+    {
+        return Json(ApiResponse::error("标题过长（最多 60 字）"));
+    }
     let content = payload.content.trim();
     // 三个字段全空 ⇒ 没有东西可存。空手点「存草稿」不该在草稿箱里多出一行空壳。
     if to_username.is_none() && title.is_none() && content.is_empty() {

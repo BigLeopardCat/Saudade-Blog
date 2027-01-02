@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 #[sea_orm(table_name = "images")]
 pub struct Model {
     #[sea_orm(primary_key)]
-    #[serde(rename = "imageKey")] 
+    #[serde(rename = "imageKey")]
     pub image_key: i32,
-    #[serde(rename = "imageUrl")] 
+    #[serde(rename = "imageUrl")]
     pub image_url: String,
 }
 

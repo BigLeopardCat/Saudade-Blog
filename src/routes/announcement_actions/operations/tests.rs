@@ -48,7 +48,7 @@ async fn receipt_replays_after_response_loss_and_later_deletion_without_republis
     };
     let first = apply(&txn, owner, &request)
         .await
-        .unwrap_or_else(|e| panic!("{}", e.1 .0.message));
+        .unwrap_or_else(|e| panic!("{}", e.1.0.message));
     let aid = first.outcome.state.after.as_ref().unwrap().id.unwrap();
     let count = user_notification::Entity::find()
         .filter(user_notification::Column::AnnouncementId.eq(aid))
@@ -57,7 +57,7 @@ async fn receipt_replays_after_response_loss_and_later_deletion_without_republis
         .unwrap();
     let replay = apply(&txn, owner, &request)
         .await
-        .unwrap_or_else(|e| panic!("{}", e.1 .0.message));
+        .unwrap_or_else(|e| panic!("{}", e.1.0.message));
     assert_eq!(
         serde_json::to_value(&first).unwrap(),
         serde_json::to_value(replay).unwrap()
@@ -72,13 +72,15 @@ async fn receipt_replays_after_response_loss_and_later_deletion_without_republis
     );
     let lookup = stored(&txn, owner, &request.operation_id)
         .await
-        .unwrap_or_else(|e| panic!("{}", e.1 .0.message))
+        .unwrap_or_else(|e| panic!("{}", e.1.0.message))
         .unwrap();
     assert_eq!(lookup.outcome.state.after.as_ref().unwrap().id, Some(aid));
-    assert!(stored(&txn, owner + 1, &request.operation_id)
-        .await
-        .unwrap_or_else(|e| panic!("{}", e.1 .0.message))
-        .is_none());
+    assert!(
+        stored(&txn, owner + 1, &request.operation_id)
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.1.0.message))
+            .is_none()
+    );
     let different = Request {
         operation_id: request.operation_id.clone(),
         change: change(original.version.clone(), "不在批准中的内容"),
@@ -111,13 +113,15 @@ async fn receipt_replays_after_response_loss_and_later_deletion_without_republis
         .unwrap();
     let replay = apply(&txn, owner, &request)
         .await
-        .unwrap_or_else(|e| panic!("{}", e.1 .0.message));
+        .unwrap_or_else(|e| panic!("{}", e.1.0.message));
     assert_eq!(replay.outcome.state.after.as_ref().unwrap().id, Some(aid));
-    assert!(announcement::Entity::find_by_id(aid)
-        .one(&txn)
-        .await
-        .unwrap()
-        .is_none());
+    assert!(
+        announcement::Entity::find_by_id(aid)
+            .one(&txn)
+            .await
+            .unwrap()
+            .is_none()
+    );
     txn.rollback().await.unwrap();
 }
 
@@ -140,9 +144,11 @@ async fn business_failure_rolls_back_the_claim_and_receipt_together() {
     };
     assert!(apply(&savepoint, owner, &request).await.is_err());
     savepoint.rollback().await.unwrap();
-    assert!(stored(&txn, owner, &request.operation_id)
-        .await
-        .unwrap_or_else(|e| panic!("{}", e.1 .0.message))
-        .is_none());
+    assert!(
+        stored(&txn, owner, &request.operation_id)
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.1.0.message))
+            .is_none()
+    );
     txn.rollback().await.unwrap();
 }

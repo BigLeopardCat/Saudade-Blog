@@ -1,21 +1,21 @@
 //! Administrator tables filter and paginate in SQL; bodies are read only by the editor.
 
-use super::{category_names, summary_to_dto, NoteDto, NoteSummary};
+use super::{NoteDto, NoteSummary, category_names, summary_to_dto};
 use crate::{
     entity::{category, note, note_tag, tag_one, tag_two},
-    routes::{catalog::pattern, pagination, AppState},
+    routes::{AppState, catalog::pattern, pagination},
     search_core::split_terms,
     utils::ApiResponse,
 };
 use axum::{
+    Json,
     extract::{Query, State},
     http::StatusCode,
-    Json,
 };
 use sea_orm::{
-    sea_query::{extension::postgres::PgExpr, Expr},
     ColumnTrait, Condition, ConnectionTrait, DbErr, EntityTrait, FromQueryResult, PaginatorTrait,
     QueryFilter, QueryOrder, QuerySelect, QueryTrait,
+    sea_query::{Expr, extension::postgres::PgExpr},
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;

@@ -2,8 +2,8 @@ use crate::entity::{password_reset_token, user};
 use crate::routes::AppState;
 use crate::utils::hash_password_async;
 use axum::{
-    extract::{Path, State},
     Json,
+    extract::{Path, State},
 };
 use chrono::{Duration, Utc};
 use sea_orm::{

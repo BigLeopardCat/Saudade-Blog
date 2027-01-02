@@ -1,15 +1,15 @@
 //! Idempotent removal from the caller's own list; never retract another user's copy.
 
 use axum::{
+    Json,
     extract::{Path, Query, State},
     http::HeaderMap,
-    Json,
 };
-use sea_orm::{sea_query::Expr, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
+use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, sea_query::Expr};
 use serde::Deserialize;
 use std::sync::Arc;
 
-use super::{message_reads::Folder, unread::unread_response, visibility, UnreadDto};
+use super::{UnreadDto, message_reads::Folder, unread::unread_response, visibility};
 use crate::{
     entity::{user_message, user_notification},
     routes::AppState,

@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
+use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
-use axum::Json;
 use sea_orm::{
     ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set, TransactionTrait,
 };
@@ -19,7 +19,7 @@ const MAX_COMMENT_CHARS: usize = 300;
 mod admin;
 #[cfg(test)]
 pub(super) use admin::comment_admin_filter;
-pub use admin::{list_comments_admin, CommentAdminQuery};
+pub use admin::{CommentAdminQuery, list_comments_admin};
 
 /// 公开可见性与文章列表保持一致。
 pub(super) async fn note_visible(db: &sea_orm::DatabaseConnection, note_id: i32) -> bool {
@@ -303,6 +303,8 @@ pub struct CreateComment {
     /// 只接收直接父评论 id；root_id 与 reply_to_uid 从父行派生。
     #[serde(rename = "parentId", default)]
     pub parent_id: Option<i32>,
+    #[serde(default, alias = "website")]
+    pub website_url: Option<String>,
 }
 
 /// 返回评论 id 和实际审核状态，供前端区分公开与待审。
@@ -325,6 +327,19 @@ pub async fn create_comment(
     };
     if !note_visible(&state.db, note_id).await {
         return Json(ApiResponse::error("文章不存在或不可见"));
+    }
+    if crate::honeypot::triggered(payload.website_url.as_deref()) {
+        tracing::warn!(
+            target: "honeypot",
+            route = "comment",
+            uid,
+            note_id,
+            "form honeypot triggered; shadow-dropping submission"
+        );
+        return Json(ApiResponse::success(CreateCommentResult {
+            id: 0,
+            approved: 0,
+        }));
     }
     let content = clean_content(&payload.content);
     if content.is_empty() {
@@ -556,11 +571,13 @@ pub async fn audit_comment(
         Ok(_) => {
             let new_approved = if reject { 2 } else { 1 };
             // 仅首次公开时发通知，重复审核不重复通知。
-            if was_approved != 1 && new_approved == 1
+            if was_approved != 1
+                && new_approved == 1
                 && let Some(t) = reply_target
-                    && t != owner {
-                        notify_comment_reply(&state.db, t, note_id, id, owner, &brief_src).await;
-                    }
+                && t != owner
+            {
+                notify_comment_reply(&state.db, t, note_id, id, owner, &brief_src).await;
+            }
             Json(ApiResponse::success("Audited".to_string()))
         }
         Err(e) => {

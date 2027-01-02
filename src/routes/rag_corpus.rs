@@ -1,12 +1,12 @@
 //! Versioned public corpus export. Pages are repeatable-read snapshots;
 //! subsequent keyset pages must present the same revision or receive HTTP 409.
-use super::{notes::public_condition, AppState};
+use super::{AppState, notes::public_condition};
 use crate::{entity::note, utils::ApiResponse};
 use axum::{
+    Json,
     extract::{ConnectInfo, Extension, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    Json,
 };
 use sea_orm::{
     AccessMode, ColumnTrait, DbBackend, DbErr, EntityTrait, FromQueryResult, IsolationLevel,
@@ -213,7 +213,10 @@ pub async fn export(
         .hit("rag-corpus", &ip)
         .is_err()
     {
-        return error(StatusCode::TOO_MANY_REQUESTS, "语料导出请求过于频繁，请稍后再试");
+        return error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "语料导出请求过于频繁，请稍后再试",
+        );
     }
     let after = query.after.unwrap_or(0);
     let limit = query.limit.unwrap_or(50);

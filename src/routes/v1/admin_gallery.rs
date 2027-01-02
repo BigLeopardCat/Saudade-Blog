@@ -4,10 +4,10 @@
 //! storage deletion workers while exposing flat v1 contracts + `Idempotency-Key`.
 
 use axum::{
+    Json,
     extract::{Query, State},
     http::{HeaderMap, StatusCode},
     response::Response,
-    Json,
 };
 use sea_orm::{
     ConnectionTrait, DatabaseBackend, DbErr, FromQueryResult, IsolationLevel, Statement,
@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 use crate::routes::{
+    AppState,
     gallery::{
         self,
         actions::{ActionError, Change as GalleryActionChange, Intent, Item, Patch},
@@ -25,13 +26,12 @@ use crate::routes::{
         storage::Kind as StorageKind,
     },
     notes::CoverFit,
-    AppState,
 };
 
 use super::{
     auth::require_admin,
     envelope,
-    idempotency::{hash_payload, parse_key, run_idempotent, IdempotencyContext},
+    idempotency::{IdempotencyContext, hash_payload, parse_key, run_idempotent},
 };
 
 #[derive(Default, Deserialize)]

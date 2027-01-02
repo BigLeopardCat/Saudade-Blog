@@ -1,11 +1,11 @@
 use super::*;
 use axum::{
-    body::{to_bytes, Body},
-    http::Request,
     Router,
+    body::{Body, to_bytes},
+    http::Request,
 };
 use sea_orm::{DatabaseConnection, MockDatabase};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tower::ServiceExt;
 
 fn user(role: &str) -> crate::entity::user::Model {
@@ -117,19 +117,23 @@ async fn valid_admin_receives_typed_host_facts_independent_of_agent_installation
     assert_eq!(data["scope"], "blog_host");
     assert!(data["host"]["memory"]["totalBytes"].is_u64());
     assert!(data["host"]["disks"].as_array().unwrap().len() <= 16);
-    assert!(data["services"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|row| row["name"] == "database" && row["state"] == "ready"));
-    assert!(!String::from_utf8(bytes.to_vec())
-        .unwrap()
-        .contains("secret"));
+    assert!(
+        data["services"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["name"] == "database" && row["state"] == "ready")
+    );
+    assert!(
+        !String::from_utf8(bytes.to_vec())
+            .unwrap()
+            .contains("secret")
+    );
 }
 
 #[test]
 fn diagnostic_delegation_is_read_only() {
-    use crate::auth_jwt::delegation::{allows, Scope};
+    use crate::auth_jwt::delegation::{Scope, allows};
     assert!(allows(
         Scope::Tools,
         &axum::http::Method::GET,

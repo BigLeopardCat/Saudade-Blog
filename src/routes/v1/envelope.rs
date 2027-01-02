@@ -1,9 +1,9 @@
 //! Uniform HTTP status and JSON response envelope for `/api/v1/*`.
 
 use axum::{
+    Json,
     http::StatusCode,
     response::{IntoResponse, Response},
-    Json,
 };
 use serde::Serialize;
 

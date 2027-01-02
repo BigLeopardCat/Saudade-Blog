@@ -20,10 +20,12 @@ fn announcement_changes_require_exact_target_and_nonempty_text() {
     ] {
         assert!(targets::validate(&intent(value)).is_err());
     }
-    assert!(targets::validate(&intent(
-        json!({"action":"update","target":{"id":1},"fields":{"content":" 保留原文 \n"}})
-    ))
-    .is_ok());
+    assert!(
+        targets::validate(&intent(
+            json!({"action":"update","target":{"id":1},"fields":{"content":" 保留原文 \n"}})
+        ))
+        .is_ok()
+    );
     assert!(
         serde_json::from_value::<Intent>(json!({"action":"delete","target":{"id":true}})).is_err()
     );
@@ -56,12 +58,14 @@ async fn postgres_announcement_changes_preserve_identity_and_rollback_fanout_fai
     let create =
         intent(json!({"action":"create","fields":{"title":prefix,"content":" 原文\n保持 "}}));
     let frozen = targets::prepare(&txn, &create, false).await.unwrap();
-    assert!(announcement::Entity::find()
-        .filter(announcement::Column::Title.eq(prefix.clone()))
-        .one(&txn)
-        .await
-        .unwrap()
-        .is_none());
+    assert!(
+        announcement::Entity::find()
+            .filter(announcement::Column::Title.eq(prefix.clone()))
+            .one(&txn)
+            .await
+            .unwrap()
+            .is_none()
+    );
     let first = apply(
         &txn,
         &Change {
@@ -72,27 +76,31 @@ async fn postgres_announcement_changes_preserve_identity_and_rollback_fanout_fai
     .await
     .unwrap();
     let aid = first.state.after.as_ref().unwrap().id.unwrap();
-    assert!(targets::prepare(
-        &txn,
-        &intent(json!({"action":"delete",
+    assert!(
+        targets::prepare(
+            &txn,
+            &intent(json!({"action":"delete",
         "target":{"id":aid,"title":"different"}})),
-        false
-    )
-    .await
-    .is_err());
+            false
+        )
+        .await
+        .is_err()
+    );
     let copies = targets::notifications(&txn, aid).await.unwrap();
     assert_eq!(copies.len() as u64, first.state.notification_count);
     assert_eq!(copies.len(), targets::recipients(&txn).await.unwrap().len());
     let second = execute(&txn, create).await;
     let other_id = second.state.after.as_ref().unwrap().id.unwrap();
     assert_ne!(aid, other_id);
-    assert!(targets::prepare(
-        &txn,
-        &intent(json!({"action":"delete","target":{"title":prefix}})),
-        false
-    )
-    .await
-    .is_err());
+    assert!(
+        targets::prepare(
+            &txn,
+            &intent(json!({"action":"delete","target":{"title":prefix}})),
+            false
+        )
+        .await
+        .is_err()
+    );
     let modify = intent(
         json!({"action":"update","target":{"id":aid,"title":prefix},"fields":{"title":format!("{prefix}_new"),"content":"修订正文"}}),
     );
@@ -155,15 +163,17 @@ async fn postgres_announcement_changes_preserve_identity_and_rollback_fanout_fai
         .exec(&txn)
         .await
         .unwrap();
-    assert!(apply(
-        &txn,
-        &Change {
-            version: frozen.version,
-            intent: delete.clone()
-        }
-    )
-    .await
-    .is_err());
+    assert!(
+        apply(
+            &txn,
+            &Change {
+                version: frozen.version,
+                intent: delete.clone()
+            }
+        )
+        .await
+        .is_err()
+    );
     let deleted = execute(&txn, delete).await;
     assert!(deleted.changed && deleted.state.after.is_none());
     assert!(targets::notifications(&txn, aid).await.unwrap().is_empty());
@@ -201,26 +211,32 @@ async fn postgres_announcement_changes_preserve_identity_and_rollback_fanout_fai
         json!({"action":"create","fields":{"title":format!("{prefix}_fail"),"content":"rollback"}}),
     );
     let frozen = targets::prepare(&savepoint, &fail, false).await.unwrap();
-    assert!(apply(
-        &savepoint,
-        &Change {
-            version: frozen.version,
-            intent: fail
-        }
-    )
-    .await
-    .is_err());
+    assert!(
+        apply(
+            &savepoint,
+            &Change {
+                version: frozen.version,
+                intent: fail
+            }
+        )
+        .await
+        .is_err()
+    );
     savepoint.rollback().await.unwrap();
-    assert!(announcement::Entity::find()
-        .filter(announcement::Column::Title.eq(format!("{prefix}_fail")))
-        .one(&txn)
-        .await
-        .unwrap()
-        .is_none());
+    assert!(
+        announcement::Entity::find()
+            .filter(announcement::Column::Title.eq(format!("{prefix}_fail")))
+            .one(&txn)
+            .await
+            .unwrap()
+            .is_none()
+    );
     txn.rollback().await.unwrap();
-    assert!(announcement::Entity::find_by_id(other_id)
-        .one(&db)
-        .await
-        .unwrap()
-        .is_none());
+    assert!(
+        announcement::Entity::find_by_id(other_id)
+            .one(&db)
+            .await
+            .unwrap()
+            .is_none()
+    );
 }

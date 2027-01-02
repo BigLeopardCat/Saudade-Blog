@@ -1,7 +1,7 @@
 use crate::entity::{user, web_info};
 use crate::routes::AppState;
 use crate::utils::ApiResponse;
-use axum::{extract::State, Json};
+use axum::{Json, extract::State};
 use sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, Set};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -298,8 +298,13 @@ pub(crate) async fn apply_web_settings(
     payload: WebSettingPayload,
 ) -> Result<(), WebSettingError> {
     let mut map = std::collections::HashMap::new();
-    let [r2_bucket_key, r2_prefix_key, r2_base_key, r2_quota_key, r2_enabled_key] =
-        crate::r2::R2_KEYS;
+    let [
+        r2_bucket_key,
+        r2_prefix_key,
+        r2_base_key,
+        r2_quota_key,
+        r2_enabled_key,
+    ] = crate::r2::R2_KEYS;
     if let Some(v) = payload.r2_image_bucket.as_ref() {
         map.insert(r2_bucket_key, v.trim().to_string());
     }

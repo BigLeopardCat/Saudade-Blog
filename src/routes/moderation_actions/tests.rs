@@ -105,10 +105,12 @@ async fn postgres_moderation_bindings_notifications_and_deletion_roll_back() {
             .await
             .unwrap()
             .unwrap();
-        assert!(notification
-            .content
-            .unwrap()
-            .contains(&format!("理由：{expected}")));
+        assert!(
+            notification
+                .content
+                .unwrap()
+                .contains(&format!("理由：{expected}"))
+        );
     }
     let id = board(&txn, owner, "board").await;
     let not_board = board(&txn, owner, "talk").await;
@@ -144,18 +146,20 @@ async fn postgres_moderation_bindings_notifications_and_deletion_roll_back() {
         .target
         .unwrap();
     assert_ne!(bounded.version, different_tail.version);
-    assert!(mutations::apply_in(
-        &txn,
-        admin,
-        Resource::Boards,
-        long_id,
-        &Change {
-            action: Action::Delete,
-            version: different_tail.version
-        }
-    )
-    .await
-    .is_err());
+    assert!(
+        mutations::apply_in(
+            &txn,
+            admin,
+            Resource::Boards,
+            long_id,
+            &Change {
+                action: Action::Delete,
+                version: different_tail.version
+            }
+        )
+        .await
+        .is_err()
+    );
 
     assert!(
         !targets::load(&txn, Resource::Boards, not_board, false)
@@ -169,18 +173,20 @@ async fn postgres_moderation_bindings_notifications_and_deletion_roll_back() {
         .target
         .unwrap();
     assert!(!initial.content_truncated);
-    assert!(mutations::apply_in(
-        &txn,
-        owner,
-        Resource::Boards,
-        id,
-        &Change {
-            action: Action::Pass,
-            version: initial.version.clone()
-        }
-    )
-    .await
-    .is_err());
+    assert!(
+        mutations::apply_in(
+            &txn,
+            owner,
+            Resource::Boards,
+            id,
+            &Change {
+                action: Action::Pass,
+                version: initial.version.clone()
+            }
+        )
+        .await
+        .is_err()
+    );
     let count = user_notification::Entity::find()
         .filter(user_notification::Column::UserId.eq(owner))
         .count(&txn)
@@ -194,28 +200,32 @@ async fn postgres_moderation_bindings_notifications_and_deletion_roll_back() {
         .unwrap()
         .unwrap();
     assert_eq!(saved.reject_reason.as_deref(), Some("保留的审核说明"));
-    assert!(mutations::apply_in(
-        &txn,
-        admin,
-        Resource::Boards,
-        id,
-        &Change {
-            action: Action::Pass,
-            version: initial.version
-        }
-    )
-    .await
-    .is_err());
+    assert!(
+        mutations::apply_in(
+            &txn,
+            admin,
+            Resource::Boards,
+            id,
+            &Change {
+                action: Action::Pass,
+                version: initial.version
+            }
+        )
+        .await
+        .is_err()
+    );
     let noop = change(&txn, admin, Resource::Boards, id, Action::Reject).await;
     assert!(!noop.changed && noop.notifications == 0);
     change(&txn, admin, Resource::Boards, id, Action::Pass).await;
-    assert!(talk::Entity::find_by_id(id)
-        .one(&txn)
-        .await
-        .unwrap()
-        .unwrap()
-        .reject_reason
-        .is_none());
+    assert!(
+        talk::Entity::find_by_id(id)
+            .one(&txn)
+            .await
+            .unwrap()
+            .unwrap()
+            .reject_reason
+            .is_none()
+    );
     assert_eq!(
         user_notification::Entity::find()
             .filter(user_notification::Column::UserId.eq(owner))
@@ -238,24 +248,28 @@ async fn postgres_moderation_bindings_notifications_and_deletion_roll_back() {
         .exec(&txn)
         .await
         .unwrap();
-    assert!(mutations::apply_in(
-        &txn,
-        admin,
-        Resource::Boards,
-        id,
-        &Change {
-            action: Action::Delete,
-            version: old.version
-        }
-    )
-    .await
-    .is_err());
-    change(&txn, admin, Resource::Boards, id, Action::Delete).await;
-    assert!(talk::Entity::find_by_id(id)
-        .one(&txn)
+    assert!(
+        mutations::apply_in(
+            &txn,
+            admin,
+            Resource::Boards,
+            id,
+            &Change {
+                action: Action::Delete,
+                version: old.version
+            }
+        )
         .await
-        .unwrap()
-        .is_none());
+        .is_err()
+    );
+    change(&txn, admin, Resource::Boards, id, Action::Delete).await;
+    assert!(
+        talk::Entity::find_by_id(id)
+            .one(&txn)
+            .await
+            .unwrap()
+            .is_none()
+    );
 
     let article: i32 = txn
         .query_one(Statement::from_sql_and_values(
@@ -318,18 +332,20 @@ async fn postgres_moderation_bindings_notifications_and_deletion_roll_back() {
         .exec(&txn)
         .await
         .unwrap();
-    assert!(mutations::apply_in(
-        &txn,
-        admin,
-        Resource::Comments,
-        root,
-        &Change {
-            action: Action::Delete,
-            version: root_before.version
-        }
-    )
-    .await
-    .is_err());
+    assert!(
+        mutations::apply_in(
+            &txn,
+            admin,
+            Resource::Comments,
+            root,
+            &Change {
+                action: Action::Delete,
+                version: root_before.version
+            }
+        )
+        .await
+        .is_err()
+    );
     change(&txn, admin, Resource::Comments, root, Action::Reject).await;
     let hidden_reply = comment(&txn, replier, article, Some(root), Some(owner)).await;
     let hidden = change(&txn, admin, Resource::Comments, hidden_reply, Action::Pass).await;
@@ -345,11 +361,13 @@ async fn postgres_moderation_bindings_notifications_and_deletion_roll_back() {
             .is_deleted,
         1
     );
-    assert!(note_comment::Entity::find_by_id(reply)
-        .one(&txn)
-        .await
-        .unwrap()
-        .is_some());
+    assert!(
+        note_comment::Entity::find_by_id(reply)
+            .one(&txn)
+            .await
+            .unwrap()
+            .is_some()
+    );
     let again = change(&txn, admin, Resource::Comments, root, Action::Delete).await;
     assert!(!again.changed);
     let snapshot = targets::load(&txn, Resource::Comments, root, false)
@@ -357,18 +375,20 @@ async fn postgres_moderation_bindings_notifications_and_deletion_roll_back() {
         .unwrap()
         .target
         .unwrap();
-    assert!(mutations::apply_in(
-        &txn,
-        admin,
-        Resource::Comments,
-        root,
-        &Change {
-            action: Action::Pass,
-            version: snapshot.version
-        }
-    )
-    .await
-    .is_err());
+    assert!(
+        mutations::apply_in(
+            &txn,
+            admin,
+            Resource::Comments,
+            root,
+            &Change {
+                action: Action::Pass,
+                version: snapshot.version
+            }
+        )
+        .await
+        .is_err()
+    );
     txn.rollback().await.unwrap();
 }
 
@@ -426,9 +446,11 @@ async fn target_sql_limits_body_before_transport_and_hashes_full_content() {
     let db = sea_orm::MockDatabase::new(DatabaseBackend::Postgres)
         .append_query_errors([sea_orm::DbErr::Custom("offline".into())])
         .into_connection();
-    assert!(targets::row(&db, Resource::Boards, 11, false)
-        .await
-        .is_err());
+    assert!(
+        targets::row(&db, Resource::Boards, 11, false)
+            .await
+            .is_err()
+    );
     let log = format!("{:?}", db.into_transaction_log());
     assert!(
         log.contains("LEFT(content,501)") && log.contains("sha256(convert_to(content"),
@@ -510,18 +532,20 @@ async fn notification_failure_rolls_back_the_moderation_write() {
             "notification storage offline".into(),
         )])
         .into_connection();
-    assert!(mutations::apply(
-        &db,
-        7,
-        Resource::Boards,
-        11,
-        &Change {
-            action: Action::Pass,
-            version
-        }
-    )
-    .await
-    .is_err());
+    assert!(
+        mutations::apply(
+            &db,
+            7,
+            Resource::Boards,
+            11,
+            &Change {
+                action: Action::Pass,
+                version
+            }
+        )
+        .await
+        .is_err()
+    );
     let log = format!("{:?}", db.into_transaction_log());
     assert!(
         log.contains("UPDATE") && log.contains("INSERT INTO") && log.contains("ROLLBACK"),

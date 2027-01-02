@@ -7,19 +7,19 @@ use crate::{
     routes::AppState,
 };
 use axum::{
+    Json,
     extract::State,
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    Json,
 };
 use base64::{
-    engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD},
     Engine,
+    engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD},
 };
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
 
 pub(super) const MAX_CONFIRM_TOKEN_CHARS: usize = 16_384;
@@ -45,7 +45,7 @@ pub async fn cancel_handler(
     let uid = match auth_jwt::auth_uid(&state.db, &headers).await {
         Ok(uid) => uid,
         Err(_) => {
-            return (StatusCode::UNAUTHORIZED, Json(json!({"cancelled": false}))).into_response()
+            return (StatusCode::UNAUTHORIZED, Json(json!({"cancelled": false}))).into_response();
         }
     };
     if !matches!(
@@ -94,14 +94,14 @@ pub async fn cancel_handler(
                 StatusCode::BAD_GATEWAY,
                 Json(json!({"cancelled": false, "error": "agent_unavailable"})),
             )
-                .into_response()
+                .into_response();
         }
     };
     let status = response.status();
     let body = match response.json::<Value>().await {
         Ok(body) => body,
         Err(_) => {
-            return (StatusCode::BAD_GATEWAY, Json(json!({"cancelled": false}))).into_response()
+            return (StatusCode::BAD_GATEWAY, Json(json!({"cancelled": false}))).into_response();
         }
     };
     if status.is_success() && body["cancelled"] == true {
@@ -228,13 +228,15 @@ mod tests {
                 rows_affected: 1,
             }])
             .into_connection();
-        assert!(claim_confirm_token(
-            &db,
-            7,
-            "eyJqdGkiOiJhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSJ9.signature"
-        )
-        .await
-        .is_none());
+        assert!(
+            claim_confirm_token(
+                &db,
+                7,
+                "eyJqdGkiOiJhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSJ9.signature"
+            )
+            .await
+            .is_none()
+        );
         let log = db.into_transaction_log();
         assert_eq!(log.len(), 1);
         let sql = format!("{:?}", log[0]);

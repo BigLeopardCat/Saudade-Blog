@@ -1,26 +1,26 @@
 use axum::{
+    Json,
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
     response::Response,
-    Json,
 };
 use sea_orm::{
-    sea_query::Expr, ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set, TransactionTrait,
+    ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set, TransactionTrait, sea_query::Expr,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 use crate::{
     entity::{category, note, tag_one, tag_two},
-    routes::{note_tags, AppState},
+    routes::{AppState, note_tags},
 };
 
 use super::super::{
     auth::{now_local, require_admin},
     envelope,
-    idempotency::{hash_payload, parse_key, run_idempotent, IdempotencyContext},
+    idempotency::{IdempotencyContext, hash_payload, parse_key, run_idempotent},
     me::AffectedResult,
-    rag_webhook::{emit_article_change, RagEventKind},
+    rag_webhook::{RagEventKind, emit_article_change},
 };
 
 #[derive(Deserialize, Serialize)]

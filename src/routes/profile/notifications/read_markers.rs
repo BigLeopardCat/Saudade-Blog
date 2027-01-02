@@ -1,9 +1,9 @@
 //! Fixed notification selections are locked and committed with their mutation facts.
 
-use axum::{extract::State, http::HeaderMap, Json};
+use axum::{Json, extract::State, http::HeaderMap};
 use sea_orm::{
-    sea_query::Expr, ColumnTrait, ConnectionTrait, DbErr, DerivePartialModel, EntityTrait,
-    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait, TransactionTrait,
+    ColumnTrait, ConnectionTrait, DbErr, DerivePartialModel, EntityTrait, PaginatorTrait,
+    QueryFilter, QueryOrder, QuerySelect, QueryTrait, TransactionTrait, sea_query::Expr,
 };
 use serde::Serialize;
 use std::sync::Arc;
@@ -11,8 +11,8 @@ use std::sync::Arc;
 use crate::{
     entity::user_notification,
     routes::{
-        profile::{visibility, ReadRequest},
         AppState,
+        profile::{ReadRequest, visibility},
     },
     utils::ApiResponse,
 };

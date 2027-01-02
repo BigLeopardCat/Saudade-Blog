@@ -1,11 +1,11 @@
 //! One reviewed article-state batch is committed atomically.
-use super::{apply_locked, response, target_query, Change, Outcome, Status, Target};
+use super::{Change, Outcome, Status, Target, apply_locked, response, target_query};
 use crate::{
     entity::{category, note},
     routes::AppState,
     utils::ApiResponse,
 };
-use axum::{extract::State, Json};
+use axum::{Json, extract::State};
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
     QueryTrait, TransactionTrait,
@@ -76,7 +76,7 @@ pub(super) async fn select<C: ConnectionTrait>(
         _ => {
             return Err(DbErr::Custom(
                 "provide article IDs or one exact category name".into(),
-            ))
+            ));
         }
     };
     let rows = query

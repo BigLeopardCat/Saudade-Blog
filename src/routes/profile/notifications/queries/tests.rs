@@ -4,31 +4,39 @@ use sea_orm::{Database, DatabaseBackend, MockDatabase, QueryTrait, Statement, Tr
 #[test]
 fn notification_selection_is_bounded_and_unambiguous() {
     for ids in ["", "0", "-1", "true", "1,invalid"] {
-        assert!(StateQuery {
-            ids: Some(ids.into()),
-            unread_only: false
+        assert!(
+            StateQuery {
+                ids: Some(ids.into()),
+                unread_only: false
+            }
+            .selected()
+            .is_err()
+        );
+    }
+    assert!(
+        StateQuery {
+            ids: Some("1".into()),
+            unread_only: true
         }
         .selected()
-        .is_err());
-    }
-    assert!(StateQuery {
-        ids: Some("1".into()),
-        unread_only: true
-    }
-    .selected()
-    .is_err());
-    assert!(ListQuery {
-        page_size: Some(101),
-        ..Default::default()
-    }
-    .window()
-    .is_err());
-    assert!(ListQuery {
-        query: Some(" ".into()),
-        ..Default::default()
-    }
-    .window()
-    .is_err());
+        .is_err()
+    );
+    assert!(
+        ListQuery {
+            page_size: Some(101),
+            ..Default::default()
+        }
+        .window()
+        .is_err()
+    );
+    assert!(
+        ListQuery {
+            query: Some(" ".into()),
+            ..Default::default()
+        }
+        .window()
+        .is_err()
+    );
     assert_eq!(
         StateQuery {
             ids: Some("2,1,2".into()),
@@ -126,11 +134,13 @@ async fn postgres_filters_before_paging_and_fixed_ids_reach_old_owned_notificati
         read_state(&tx, users[0], &selected).await.unwrap().items[0].id,
         ids[0]
     );
-    assert!(read_state(&tx, users[1], &selected)
-        .await
-        .unwrap()
-        .items
-        .is_empty());
+    assert!(
+        read_state(&tx, users[1], &selected)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
     let all = read_state(
         &tx,
         users[0],

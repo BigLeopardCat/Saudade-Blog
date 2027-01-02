@@ -1,20 +1,20 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
-use axum::Json;
 use sea_orm::{
-    sea_query::{Expr, OnConflict},
     ColumnTrait, DatabaseConnection, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
+    sea_query::{Expr, OnConflict},
 };
 use serde::{Deserialize, Serialize};
 
 use crate::entity::{note_comment, note_comment_vote};
 use crate::utils::ApiResponse;
 
-use super::note_stats::{identify, Who};
 use super::AppState;
+use super::note_stats::{Who, identify};
 
 /// 请求值 `+1` 为赞、`-1` 为踩、`0` 为撤回；撤回删除记录，数据库只保存 ±1。
 #[derive(Deserialize)]
@@ -72,7 +72,9 @@ pub(super) async fn my_votes(
     ids: &[i32],
     who: Option<&Who>,
 ) -> HashMap<i32, i16> {
-    let Some(who) = who else { return HashMap::new() };
+    let Some(who) = who else {
+        return HashMap::new();
+    };
     if ids.is_empty() {
         return HashMap::new();
     }
@@ -200,7 +202,9 @@ pub async fn vote_comment(
             // 票已经写进去了，只是回读失败——**别说"操作失败"**（那是撒谎，
             // 用户再点一次就会把刚投的票撤掉）。如实说读数没取到。
             tracing::error!("[comment_vote] 投票后回读失败 comment={id}: {e}");
-            Json(ApiResponse::error("操作已提交，但结果读取失败，请刷新后确认"))
+            Json(ApiResponse::error(
+                "操作已提交，但结果读取失败，请刷新后确认",
+            ))
         }
     }
 }

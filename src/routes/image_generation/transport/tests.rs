@@ -1,9 +1,9 @@
 use super::*;
-use crate::routes::image_generation::{provider, settings::Settings, Request};
-use axum::{extract::State, routing::get, Json, Router};
+use crate::routes::image_generation::{Request, provider, settings::Settings};
+use axum::{Json, Router, extract::State, routing::get};
 use std::sync::{
-    atomic::{AtomicUsize, Ordering},
     Arc,
+    atomic::{AtomicUsize, Ordering},
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 

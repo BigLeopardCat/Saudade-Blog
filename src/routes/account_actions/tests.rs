@@ -47,14 +47,16 @@ fn exact_identity_and_action_fields_are_required() {
         .unwrap();
         assert!(targets::validate(&v, clock).unwrap().unwrap() > clock);
     }
-    assert!(serde_json::from_value::<Intent>(
-        json!({"action":"freeze","target":{"nickname":"u2"}})
-    )
-    .is_err());
-    assert!(serde_json::from_value::<Intent>(
-        json!({"action":"freeze","target":{"id":2},"password":"x"})
-    )
-    .is_err());
+    assert!(
+        serde_json::from_value::<Intent>(json!({"action":"freeze","target":{"nickname":"u2"}}))
+            .is_err()
+    );
+    assert!(
+        serde_json::from_value::<Intent>(
+            json!({"action":"freeze","target":{"id":2},"password":"x"})
+        )
+        .is_err()
+    );
 }
 #[test]
 fn authoritative_policy_refuses_self_peers_superadmin_and_role_escalation() {
@@ -123,9 +125,7 @@ async fn complete_router_requires_administrator_for_both_new_endpoints() {
     // Fixed test-only key, matching the repository's API fixture convention.
     // SAFETY: test-only process-wide JWT secret setup before token signing.
     unsafe { std::env::set_var("JWT_SECRET", "test-secret-not-used-for-anything-real") };
-    for path in [
-        "/api/protected/account-actions",
-    ] {
+    for path in ["/api/protected/account-actions"] {
         let app = crate::routes::create_router(state(
             MockDatabase::new(DatabaseBackend::Postgres).into_connection(),
         ));
@@ -177,11 +177,13 @@ async fn exact_account_lookup_distinguishes_missing_ambiguous_and_database_failu
         let db = MockDatabase::new(DatabaseBackend::Postgres)
             .append_query_results([rows])
             .into_connection();
-        assert!(targets::resolve(&db, &intent)
-            .await
-            .unwrap_err()
-            .to_string()
-            .contains(expected));
+        assert!(
+            targets::resolve(&db, &intent)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains(expected)
+        );
         assert_eq!(db.into_transaction_log().len(), 1);
     }
     let db = MockDatabase::new(DatabaseBackend::Postgres)

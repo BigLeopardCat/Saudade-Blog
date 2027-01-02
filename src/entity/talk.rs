@@ -13,7 +13,7 @@ pub struct Model {
     pub v: i16, // PG 侧是 smallint ⇒ 必须 i16，理由见 `entity/user.rs` 文件头
     pub author: String,
     pub user_id: i32, // 发布者用户 id（匿名河灯也留存，供溯源/维护）
-    pub src: String,  // 内容来源：talk=后台说说（前台"说说"页） / board=河灯留言（留言板），二者各自独立
+    pub src: String, // 内容来源：talk=后台说说（前台"说说"页） / board=河灯留言（留言板），二者各自独立
     pub approved: i16,
     pub ai_result: Option<String>,
     pub reject_reason: Option<String>,

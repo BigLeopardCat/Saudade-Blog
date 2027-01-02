@@ -156,8 +156,10 @@ async fn postgres_favorite_list_handler_excludes_hidden_revisions_and_other_owne
     }
     assert_eq!(response.code, 200);
     assert_eq!(actual, ids[..2]);
-    assert!(response
-        .data
-        .iter()
-        .all(|item| matches!(item.title.as_str(), "public" | "published")));
+    assert!(
+        response
+            .data
+            .iter()
+            .all(|item| matches!(item.title.as_str(), "public" | "published"))
+    );
 }

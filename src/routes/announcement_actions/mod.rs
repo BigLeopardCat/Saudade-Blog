@@ -1,7 +1,7 @@
 //! Versioned announcement changes and their notification delivery share one transaction.
 
-mod targets;
 pub mod operations;
+mod targets;
 #[cfg(test)]
 mod tests;
 
@@ -10,7 +10,7 @@ use crate::{
     routes::AppState,
     utils::ApiResponse,
 };
-use axum::{extract::State, Json};
+use axum::{Json, extract::State};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IsolationLevel, QueryFilter, Set,
     TransactionTrait,
@@ -88,15 +88,46 @@ pub struct Outcome {
     pub state: Prepared,
 }
 
-pub(super) async fn prepare_deletion<C: ConnectionTrait>(db: &C, id: i32, lock: bool)
-    -> Result<Prepared, sea_orm::DbErr> {
-    targets::prepare(db, &Intent { action: Action::Delete, target: Some(Target { id: Some(id), title: None }), fields: Fields::default() }, lock).await
+pub(super) async fn prepare_deletion<C: ConnectionTrait>(
+    db: &C,
+    id: i32,
+    lock: bool,
+) -> Result<Prepared, sea_orm::DbErr> {
+    targets::prepare(
+        db,
+        &Intent {
+            action: Action::Delete,
+            target: Some(Target {
+                id: Some(id),
+                title: None,
+            }),
+            fields: Fields::default(),
+        },
+        lock,
+    )
+    .await
 }
 
-pub(super) async fn apply_deletion<C: ConnectionTrait>(db: &C, id: i32, version: String)
-    -> Result<Outcome, sea_orm::DbErr> {
-    apply(db, &Change { version, intent: Intent { action: Action::Delete,
-        target: Some(Target { id: Some(id), title: None }), fields: Fields::default() } }).await
+pub(super) async fn apply_deletion<C: ConnectionTrait>(
+    db: &C,
+    id: i32,
+    version: String,
+) -> Result<Outcome, sea_orm::DbErr> {
+    apply(
+        db,
+        &Change {
+            version,
+            intent: Intent {
+                action: Action::Delete,
+                target: Some(Target {
+                    id: Some(id),
+                    title: None,
+                }),
+                fields: Fields::default(),
+            },
+        },
+    )
+    .await
 }
 
 pub(super) fn validate_creation(intent: &Intent) -> Result<(), sea_orm::DbErr> {

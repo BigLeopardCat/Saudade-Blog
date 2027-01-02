@@ -1,5 +1,5 @@
 use super::*;
-use base64::{engine::general_purpose::STANDARD, Engine};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::json;
 
 fn draft() -> Draft {
@@ -52,11 +52,13 @@ fn provider_receives_exact_approved_prompt_and_only_frozen_references() {
 fn malformed_provider_results_are_never_accepted_as_images() {
     assert!(provider::decode(br#"{"data":[{"url":"https://elsewhere/image.png"}]}"#).is_err());
     assert!(provider::decode(br#"{"data":[{"b64_json":"%%%"}]}"#).is_err());
-    assert!(provider::decode(
-        &serde_json::to_vec(&json!({"data":[{"b64_json":STANDARD.encode(b"not an image") }]}))
-            .unwrap()
-    )
-    .is_err());
+    assert!(
+        provider::decode(
+            &serde_json::to_vec(&json!({"data":[{"b64_json":STANDARD.encode(b"not an image") }]}))
+                .unwrap()
+        )
+        .is_err()
+    );
     assert!(serde_json::from_value::<Approval>(json!({"version":"a","prompt":"bypass"})).is_err());
 }
 #[tokio::test]
@@ -86,7 +88,7 @@ async fn job_ownership_and_versions_are_required_for_review() {
 
 #[tokio::test]
 async fn paid_provider_request_is_single_attempt_and_exact() {
-    use axum::{extract::State, routing::post, Router};
+    use axum::{Router, extract::State, routing::post};
     use std::sync::atomic::{AtomicUsize, Ordering};
     let count = Arc::new(AtomicUsize::new(0));
     async fn provider(
@@ -151,17 +153,19 @@ async fn pg_review_ownership_stale_result_and_replay() {
     assert!(jobs::reject(&state, uid + 1, &id).await.is_err());
     let before = jobs::read(&state, uid, &id).await.unwrap();
     assert_eq!(before.status, "pending");
-    assert!(jobs::accept(
-        &state,
-        uid,
-        &id,
-        Acceptance {
-            storage: crate::routes::gallery::storage::Kind::Local,
-            version: "b".repeat(64)
-        }
-    )
-    .await
-    .is_err());
+    assert!(
+        jobs::accept(
+            &state,
+            uid,
+            &id,
+            Acceptance {
+                storage: crate::routes::gallery::storage::Kind::Local,
+                version: "b".repeat(64)
+            }
+        )
+        .await
+        .is_err()
+    );
     let result = jobs::reject(&state, uid, &id).await.unwrap();
     assert_eq!(result.status, "rejected");
     assert_eq!(
@@ -239,12 +243,14 @@ fn preview_token_is_audience_scoped_and_cannot_be_used_to_login() {
     )
     .unwrap();
     assert_eq!(decode_preview(&token, key).unwrap().job, "test-job");
-    assert!(jsonwebtoken::decode::<crate::auth_jwt::Claims>(
-        &token,
-        &jsonwebtoken::DecodingKey::from_secret(key.as_bytes()),
-        &jsonwebtoken::Validation::default()
-    )
-    .is_err());
+    assert!(
+        jsonwebtoken::decode::<crate::auth_jwt::Claims>(
+            &token,
+            &jsonwebtoken::DecodingKey::from_secret(key.as_bytes()),
+            &jsonwebtoken::Validation::default()
+        )
+        .is_err()
+    );
     claims.aud = "login".into();
     let wrong = jsonwebtoken::encode(
         &jsonwebtoken::Header::default(),

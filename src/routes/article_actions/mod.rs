@@ -4,13 +4,13 @@ pub mod batch;
 
 use crate::{entity::note, routes::AppState, utils::ApiResponse};
 use axum::{
-    extract::{Path, State},
     Json,
+    extract::{Path, State},
 };
 use chrono::SubsecRound;
 use sea_orm::{
-    sea_query::Expr, ColumnTrait, ConnectionTrait, DbErr, EntityTrait, FromQueryResult,
-    QueryFilter, QuerySelect, Set, TransactionTrait,
+    ColumnTrait, ConnectionTrait, DbErr, EntityTrait, FromQueryResult, QueryFilter, QuerySelect,
+    Set, TransactionTrait, sea_query::Expr,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -60,7 +60,7 @@ pub struct Outcome {
     pub state: Target,
 }
 
-const VERSION:&str="encode(sha256(convert_to(jsonb_build_array(id,title,status,is_public,is_top,draft_of,user_id,category_id,content,updated_at)::text,'UTF8')),'hex')";
+const VERSION: &str = "encode(sha256(convert_to(jsonb_build_array(id,title,status,is_public,is_top,draft_of,user_id,category_id,content,updated_at)::text,'UTF8')),'hex')";
 
 pub(super) fn target_query() -> sea_orm::Select<note::Entity> {
     note::Entity::find()

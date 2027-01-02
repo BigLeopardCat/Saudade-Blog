@@ -54,9 +54,11 @@ async fn postgres_retry_keeps_previous_identical_turn_and_blocks_late_projection
             vec![first]
         );
     }
-    assert!(crate::checkpoint_cleanup::has_pending_turn(&txn, cid)
-        .await
-        .unwrap());
+    assert!(
+        crate::checkpoint_cleanup::has_pending_turn(&txn, cid)
+            .await
+            .unwrap()
+    );
     assert!(
         chat_context::append_user(&txn, uid, cid, Some("user"), "third", "新请求")
             .await
@@ -66,36 +68,42 @@ async fn postgres_retry_keeps_previous_identical_turn_and_blocks_late_projection
     txn.execute(Statement::from_sql_and_values(DbBackend::Postgres,
         "UPDATE agent_checkpoint_cleanup SET delivered_at=CURRENT_TIMESTAMP WHERE conversation_id=$1",
         vec![cid.into()])).await.unwrap();
-    assert!(!crate::checkpoint_cleanup::has_pending_turn(&txn, cid)
-        .await
-        .unwrap());
+    assert!(
+        !crate::checkpoint_cleanup::has_pending_turn(&txn, cid)
+            .await
+            .unwrap()
+    );
     assert!(
         chat_context::append_user(&txn, uid, cid, Some("user"), "second", "迟到原请求")
             .await
             .unwrap()
             .is_none()
     );
-    assert!(super::super::persistence::save_assistant_reply(
-        &txn,
-        uid,
-        cid,
-        Some("user".into()),
-        "second",
-        "迟到回复".into()
-    )
-    .await
-    .is_err());
-    assert!(super::super::task_inputs::save(
-        &txn,
-        uid,
-        cid,
-        "user",
-        "second",
-        "second",
-        &serde_json::json!({"id":"late","text":"迟到补充","status":"applied"})
-    )
-    .await
-    .is_err());
+    assert!(
+        super::super::persistence::save_assistant_reply(
+            &txn,
+            uid,
+            cid,
+            Some("user".into()),
+            "second",
+            "迟到回复".into()
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        super::super::task_inputs::save(
+            &txn,
+            uid,
+            cid,
+            "user",
+            "second",
+            "second",
+            &serde_json::json!({"id":"late","text":"迟到补充","status":"applied"})
+        )
+        .await
+        .is_err()
+    );
     assert!(
         chat_context::append_user(&txn, uid, cid, Some("user"), "third", "新请求")
             .await
@@ -127,9 +135,11 @@ async fn postgres_absent_target_is_fenced_before_original_delivery() {
             .unwrap()
             .is_none()
     );
-    assert!(crate::checkpoint_cleanup::turn_discarded(&txn, cid, "late")
-        .await
-        .unwrap());
+    assert!(
+        crate::checkpoint_cleanup::turn_discarded(&txn, cid, "late")
+            .await
+            .unwrap()
+    );
     txn.rollback().await.unwrap();
 }
 

@@ -135,15 +135,17 @@ fn is_public_ip(ip: IpAddr) -> bool {
 pub fn extract_public_client_ip(headers: &HeaderMap) -> Option<IpAddr> {
     if let Some(raw) = headers.get("x-real-ip").and_then(|v| v.to_str().ok())
         && let Ok(ip) = raw.trim().parse::<IpAddr>()
-            && is_public_ip(ip) {
-                return Some(ip);
-            }
+        && is_public_ip(ip)
+    {
+        return Some(ip);
+    }
     if let Some(raw) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
         for part in raw.split(',').rev() {
             if let Ok(ip) = part.trim().parse::<IpAddr>()
-                && is_public_ip(ip) {
-                    return Some(ip);
-                }
+                && is_public_ip(ip)
+            {
+                return Some(ip);
+            }
         }
     }
     None
@@ -240,15 +242,16 @@ pub async fn lookup_by_client_ip(headers: &HeaderMap) -> Option<WeatherSnapshot>
     {
         let cache = IP_WEATHER_CACHE.read().await;
         if let Some((expires_at, cached)) = cache.get(&ip)
-            && *expires_at > now {
-                if let Some(snap) = cached {
-                    if snap.valid() {
-                        return Some(snap.clone());
-                    }
-                } else {
-                    return None;
+            && *expires_at > now
+        {
+            if let Some(snap) = cached {
+                if snap.valid() {
+                    return Some(snap.clone());
                 }
+            } else {
+                return None;
             }
+        }
     }
 
     let fetched = fetch_weather_for_ip(ip).await;
@@ -271,7 +274,7 @@ pub async fn lookup_by_client_ip(headers: &HeaderMap) -> Option<WeatherSnapshot>
 #[cfg(test)]
 mod tests {
     use super::super::ChatRequest;
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
 
     fn snapshot() -> Value {
         json!({"city":"Hangzhou","country_code":"CN","temperature_c":12,

@@ -6,14 +6,14 @@ pub mod tags;
 use crate::{
     entity::note,
     routes::{
-        catalog::articles::{Article, ArticleQuery},
         AppState,
+        catalog::articles::{Article, ArticleQuery},
     },
     utils::ApiResponsePage,
 };
 use axum::{
-    extract::{Query, State},
     Json,
+    extract::{Query, State},
 };
 use sea_orm::{DbErr, EntityTrait, QueryFilter};
 use serde::{Deserialize, Serialize};

@@ -62,11 +62,21 @@ pub struct QuotaView {
 /// `unlimited` 那一支，给它一个"用了 0 轮"的假事实正是要防的东西。
 pub fn view(used: i32, limit: i32, unlimited: bool) -> QuotaView {
     if unlimited {
-        return QuotaView { used: 0, limit: 0, remaining: 0, unlimited: true };
+        return QuotaView {
+            used: 0,
+            limit: 0,
+            remaining: 0,
+            unlimited: true,
+        };
     }
     let used = used.max(0);
     let limit = limit.max(0);
-    QuotaView { used, limit, remaining: (limit - used).max(0), unlimited: false }
+    QuotaView {
+        used,
+        limit,
+        remaining: (limit - used).max(0),
+        unlimited: false,
+    }
 }
 
 /// 序列化 Rust 发往 Agent 的 chat_quota 对象。
@@ -98,7 +108,11 @@ pub async fn try_consume(db: &DatabaseConnection, uid: i32, limit: i32) -> Consu
             // 0 = 被 `WHERE ... < ?` 挡住（额度已满）。>1 说明 uid 不是唯一键——不可能，
             // 但不假装它不可能：如实记下来，别让它在日志里无声。
             if r.rows_affected > 1 {
-                warn!(uid = uid, rows = r.rows_affected, "额度计数影响的不是一行（uid 应为主键）");
+                warn!(
+                    uid = uid,
+                    rows = r.rows_affected,
+                    "额度计数影响的不是一行（uid 应为主键）"
+                );
             }
             ConsumeOutcome::Exhausted
         }
@@ -201,7 +215,15 @@ mod tests {
     #[test]
     fn 不限档四个数一律为零() {
         let v = view(137, 500, true);
-        assert_eq!(v, QuotaView { used: 0, limit: 0, remaining: 0, unlimited: true });
+        assert_eq!(
+            v,
+            QuotaView {
+                used: 0,
+                limit: 0,
+                remaining: 0,
+                unlimited: true
+            }
+        );
     }
 
     // 核对跨服务额度字段。

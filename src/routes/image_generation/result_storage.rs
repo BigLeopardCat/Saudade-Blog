@@ -1,6 +1,6 @@
 //! Bounded, idempotent persistence of an already generated image; never retries generation.
 
-use super::{digest, error, stmt, JsonValue};
+use super::{JsonValue, digest, error, stmt};
 use sea_orm::{ConnectionTrait, DbErr};
 use std::time::Duration;
 use tokio::time::{sleep, timeout};

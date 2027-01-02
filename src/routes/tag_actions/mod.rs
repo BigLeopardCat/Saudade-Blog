@@ -4,7 +4,7 @@ mod targets;
 mod tests;
 
 use crate::{routes::AppState, utils::ApiResponse};
-use axum::{extract::State, Json};
+use axum::{Json, extract::State};
 use sea_orm::{IsolationLevel, TransactionTrait};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;

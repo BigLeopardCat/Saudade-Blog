@@ -21,7 +21,7 @@ pub(super) async fn prepare_chat(
                     success: false,
                     error: Some("请求体过大".into()),
                 }),
-            ))
+            ));
         }
     };
     let mut payload: ChatRequest = match serde_json::from_slice(&body_bytes) {
@@ -34,7 +34,7 @@ pub(super) async fn prepare_chat(
                     success: false,
                     error: Some(format!("JSON解析失败: {}", e)),
                 }),
-            ))
+            ));
         }
     };
     if let Err(message) = input::validate(&payload) {
@@ -189,7 +189,7 @@ pub(super) async fn prepare_chat(
                     success: false,
                     error: Some("历史上下文正在同步，请稍后重试。".into()),
                 }),
-            ))
+            ));
         }
     }
     if is_confirm || !payload.resume_task.is_empty() {
@@ -210,7 +210,7 @@ pub(super) async fn prepare_chat(
                         success: false,
                         error: Some("原始轮次标识不可用，请重新发起请求。".into()),
                     }),
-                ))
+                ));
             }
         };
         if !payload.turn_id.is_empty() && payload.turn_id != authoritative {
@@ -254,20 +254,21 @@ pub(super) async fn prepare_chat(
     // Signed confirmations have their own durable replay ledger.
     if is_confirm
         && let Some(tok) = payload.confirm_token.as_deref()
-            && let Some(reason) = claim_confirm_token(&state.db, uid, tok).await {
-                info!(
-                    user_id = uid,
-                    conversation_id, "chat: 确认令牌已被用掉，零转发：{}", reason
-                );
-                return Err((
-                    StatusCode::CONFLICT,
-                    Json(ChatResponse {
-                        reply: String::new(),
-                        success: false,
-                        error: Some("confirm_already_used".into()),
-                    }),
-                ));
-            }
+        && let Some(reason) = claim_confirm_token(&state.db, uid, tok).await
+    {
+        info!(
+            user_id = uid,
+            conversation_id, "chat: 确认令牌已被用掉，零转发：{}", reason
+        );
+        return Err((
+            StatusCode::CONFLICT,
+            Json(ChatResponse {
+                reply: String::new(),
+                success: false,
+                error: Some("confirm_already_used".into()),
+            }),
+        ));
+    }
     let stored_content = match payload.image.as_deref() {
         None | Some([]) => payload.message.clone(),
         Some([_]) => format!("{}\n[图片]", payload.message),
@@ -295,7 +296,7 @@ pub(super) async fn prepare_chat(
                         success: false,
                         error: Some("该轮次已丢弃或历史正在同步，请重新发送。".into()),
                     }),
-                ))
+                ));
             }
             Err(error) => {
                 warn!(%error,conversation_id,"user message was not persisted");
@@ -314,43 +315,45 @@ pub(super) async fn prepare_chat(
     // 图片按消息批量原子写入；失败保留已保存的用户文本并告警。
     // 删除随消息外键级联，确认请求没有新消息可挂靠。
     if let (Some(mid), Some(imgs)) = (user_msg_id, payload.image.as_deref())
-        && !imgs.is_empty() {
-            let rows: Vec<chat_image::ActiveModel> = imgs
-                .iter()
-                .enumerate()
-                .map(|(i, data)| chat_image::ActiveModel {
-                    message_id: Set(mid),
-                    seq: Set(i as i16),
-                    data: Set(data.clone()),
-                    ..Default::default()
-                })
-                .collect();
-            if let Err(e) = chat_image::Entity::insert_many(rows).exec(&state.db).await {
-                warn!(
-                    user_id = uid,
-                    conversation_id,
-                    message_id = mid,
-                    count = imgs.len(),
-                    "chat: 聊天图片落库失败（图没存上，回复照常）: {}",
-                    e
-                );
-            }
+        && !imgs.is_empty()
+    {
+        let rows: Vec<chat_image::ActiveModel> = imgs
+            .iter()
+            .enumerate()
+            .map(|(i, data)| chat_image::ActiveModel {
+                message_id: Set(mid),
+                seq: Set(i as i16),
+                data: Set(data.clone()),
+                ..Default::default()
+            })
+            .collect();
+        if let Err(e) = chat_image::Entity::insert_many(rows).exec(&state.db).await {
+            warn!(
+                user_id = uid,
+                conversation_id,
+                message_id = mid,
+                count = imgs.len(),
+                "chat: 聊天图片落库失败（图没存上，回复照常）: {}",
+                e
+            );
         }
+    }
 
     // 会话标题守卫 + 最后活动时间（列表排序）
     if user_msg_id.is_some()
-        && let Some(title) = derive_conv_title(&stored_content) {
-            let _ = conversation::Entity::update_many()
-                .col_expr(conversation::Column::Title, Expr::value(title))
-                .filter(conversation::Column::Id.eq(conversation_id))
-                .filter(
-                    Expr::col(conversation::Column::Title)
-                        .is_null()
-                        .or(Expr::col(conversation::Column::Title).eq("")),
-                )
-                .exec(&state.db)
-                .await;
-        }
+        && let Some(title) = derive_conv_title(&stored_content)
+    {
+        let _ = conversation::Entity::update_many()
+            .col_expr(conversation::Column::Title, Expr::value(title))
+            .filter(conversation::Column::Id.eq(conversation_id))
+            .filter(
+                Expr::col(conversation::Column::Title)
+                    .is_null()
+                    .or(Expr::col(conversation::Column::Title).eq("")),
+            )
+            .exec(&state.db)
+            .await;
+    }
     // Confirmation and continuation are activity without new user messages.
     if user_msg_id.is_some() || is_confirm || !payload.resume_task.is_empty() {
         let _ = conversation::Entity::update_many()

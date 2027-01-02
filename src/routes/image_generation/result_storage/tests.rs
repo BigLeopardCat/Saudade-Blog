@@ -52,9 +52,11 @@ async fn persistent_failure_exhausts_three_attempts_without_claiming_review() {
     let db = MockDatabase::new(DatabaseBackend::Postgres)
         .append_exec_errors([error("first"), error("second"), error("third")])
         .into_connection();
-    assert!(save(&db, ID, 7, REQUEST_HASH, IMAGE, &json!({}))
-        .await
-        .is_err());
+    assert!(
+        save(&db, ID, 7, REQUEST_HASH, IMAGE, &json!({}))
+            .await
+            .is_err()
+    );
     assert_eq!(db.into_transaction_log().len(), SAVE_ATTEMPTS);
 }
 
@@ -184,25 +186,29 @@ async fn postgres_repeated_save_preserves_owner_request_review_and_accepted_stat
         accepted.try_get::<String>("", "status").unwrap(),
         "accepted"
     );
-    assert!(accepted
-        .try_get::<Option<Vec<u8>>>("", "output")
-        .unwrap()
-        .is_none());
-    assert!(accepted
-        .try_get::<Option<String>>("", "error")
-        .unwrap()
-        .is_none());
+    assert!(
+        accepted
+            .try_get::<Option<Vec<u8>>>("", "output")
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        accepted
+            .try_get::<Option<String>>("", "error")
+            .unwrap()
+            .is_none()
+    );
     tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn successful_provider_is_called_once_while_result_storage_retries() {
-    use super::super::{provider, settings, Request};
-    use axum::{extract::State, routing::post, Json, Router};
-    use base64::{engine::general_purpose::STANDARD, Engine};
+    use super::super::{Request, provider, settings};
+    use axum::{Json, Router, extract::State, routing::post};
+    use base64::{Engine, engine::general_purpose::STANDARD};
     use std::sync::{
-        atomic::{AtomicUsize, Ordering},
         Arc,
+        atomic::{AtomicUsize, Ordering},
     };
     let count = Arc::new(AtomicUsize::new(0));
     let router = Router::new().route("/images/generations", post(

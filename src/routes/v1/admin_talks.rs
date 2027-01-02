@@ -4,10 +4,10 @@
 //! are never visible or mutable through these routes.
 
 use axum::{
+    Json,
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::Response,
-    Json,
 };
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
@@ -214,13 +214,15 @@ pub async fn update_talk(
         );
     }
     if let Some(ref raw_title) = body.title
-        && let Err(msg) = validate_title(raw_title.trim()) {
-            return envelope::err(StatusCode::BAD_REQUEST, "invalid_talk", msg);
-        }
+        && let Err(msg) = validate_title(raw_title.trim())
+    {
+        return envelope::err(StatusCode::BAD_REQUEST, "invalid_talk", msg);
+    }
     if let Some(ref raw_content) = body.content
-        && let Err(msg) = validate_content(raw_content.trim()) {
-            return envelope::err(StatusCode::BAD_REQUEST, "invalid_talk", msg);
-        }
+        && let Err(msg) = validate_content(raw_content.trim())
+    {
+        return envelope::err(StatusCode::BAD_REQUEST, "invalid_talk", msg);
+    }
     let idem_key = match idempotency::parse_key(&headers) {
         Ok(k) => k,
         Err(resp) => return *resp,

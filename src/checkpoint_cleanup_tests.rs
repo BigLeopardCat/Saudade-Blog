@@ -1,15 +1,15 @@
 use super::*;
 use axum::{
+    Json, Router,
     extract::State,
     http::{HeaderMap, StatusCode},
     routing::delete,
-    Json, Router,
 };
 use sea_orm::{Database, TransactionTrait};
 use serde_json::json;
 
 fn verify_cleanup_assertion(headers: &HeaderMap, conversation_id: i32, turn_id: Option<&str>) {
-    use jsonwebtoken::{decode, DecodingKey, Validation};
+    use jsonwebtoken::{DecodingKey, Validation, decode};
     let secret = std::env::var("AGENT_ASSERTION_SECRET")
         .expect("configure the isolated assertion key as documented in CONTRIBUTING.md");
     let token = headers.get("X-Agent-Assertion").unwrap().to_str().unwrap();
@@ -40,12 +40,14 @@ fn verify_cleanup_assertion(headers: &HeaderMap, conversation_id: i32, turn_id: 
     assert!(claims.get("background_delegation").is_none());
     assert!(claims.get("role").is_none());
     validation.set_audience(&["agent"]);
-    assert!(decode::<serde_json::Value>(
-        token,
-        &DecodingKey::from_secret(secret.as_bytes()),
-        &validation
-    )
-    .is_err());
+    assert!(
+        decode::<serde_json::Value>(
+            token,
+            &DecodingKey::from_secret(secret.as_bytes()),
+            &validation
+        )
+        .is_err()
+    );
 }
 
 #[tokio::test]
@@ -150,15 +152,19 @@ async fn postgres_delete_enqueues_atomically_and_retries_without_stale_acknowled
         .unwrap()
         .unwrap();
     assert_eq!(first.user_id, i32::MAX);
-    assert!(claim_matching(&txn, Some(cid), None)
-        .await
-        .unwrap()
-        .is_none());
+    assert!(
+        claim_matching(&txn, Some(cid), None)
+            .await
+            .unwrap()
+            .is_none()
+    );
     finish(&txn, &first, Err("transport")).await.unwrap();
-    assert!(claim_matching(&txn, Some(cid), None)
-        .await
-        .unwrap()
-        .is_none());
+    assert!(
+        claim_matching(&txn, Some(cid), None)
+            .await
+            .unwrap()
+            .is_none()
+    );
     txn.execute(Statement::from_sql_and_values(DbBackend::Postgres,
         "UPDATE agent_checkpoint_cleanup SET next_attempt_at=CURRENT_TIMESTAMP WHERE conversation_id=$1",vec![cid.into()])).await.unwrap();
     let second = claim_matching(&txn, Some(cid), None)
@@ -270,10 +276,12 @@ async fn postgres_turn_retry_retains_acknowledged_fence_and_rejects_stale_ack() 
     finish(&txn, &second, Ok(())).await.unwrap();
     assert!(!has_pending_turn(&txn, cid).await.unwrap());
     assert!(turn_discarded(&txn, cid, "turn-2").await.unwrap());
-    assert!(claim_matching(&txn, Some(cid), Some("turn-2"))
-        .await
-        .unwrap()
-        .is_none());
+    assert!(
+        claim_matching(&txn, Some(cid), Some("turn-2"))
+            .await
+            .unwrap()
+            .is_none()
+    );
     txn.rollback().await.unwrap();
 }
 

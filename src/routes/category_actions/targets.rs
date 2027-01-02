@@ -142,9 +142,10 @@ pub(super) async fn prepare<C: ConnectionTrait>(
         }
         let mut condition = Condition::any().add(category::Column::Name.eq(row.name.clone()));
         if let Some(path) = &row.path_name
-            && !path.is_empty() {
-                condition = condition.add(category::Column::PathName.eq(path.clone()));
-            }
+            && !path.is_empty()
+        {
+            condition = condition.add(category::Column::PathName.eq(path.clone()));
+        }
         let mut conflict = category::Entity::find().filter(condition);
         if let Some(id) = row.id {
             conflict = conflict.filter(category::Column::Id.ne(id));

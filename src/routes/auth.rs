@@ -1,12 +1,12 @@
 use crate::entity::{password_reset_token, user};
 use crate::routes::AppState;
 use crate::utils::{
-    encrypt_password, hash_password_async, needs_rehash, verify_password_async, ApiResponse,
+    ApiResponse, encrypt_password, hash_password_async, needs_rehash, verify_password_async,
 };
 use axum::{
+    Json,
     extract::{ConnectInfo, Extension, State},
     http::HeaderMap,
-    Json,
 };
 use chrono::Utc;
 use ipnet::IpNet;
@@ -51,12 +51,13 @@ fn forwarded_ip_from_headers(headers: &HeaderMap) -> Option<String> {
         }
     }
     if let Some(val) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok())
-        && let Some(last) = val.rsplit(',').next() {
-            let ip = last.trim();
-            if !ip.is_empty() {
-                return Some(ip.to_string());
-            }
+        && let Some(last) = val.rsplit(',').next()
+    {
+        let ip = last.trim();
+        if !ip.is_empty() {
+            return Some(ip.to_string());
         }
+    }
     None
 }
 
@@ -146,7 +147,7 @@ pub async fn login(
                 }
                 Ok(_) => {
                     return Json(ApiResponse::<String>::error("账号凭据已改变，请重新登录"))
-                        .into_response()
+                        .into_response();
                 }
                 Err(e) => tracing::warn!("用户 {} 的密码哈希升级失败: {}", uid, e),
             }

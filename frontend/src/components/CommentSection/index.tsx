@@ -18,6 +18,7 @@ import { DEFAULT_AVATAR_URL } from '../UserCenter/identity'
 import RoleBadge from '../RoleBadge'
 import { ThumbUpIcon, ThumbDownIcon } from '../NoteStatIcons'
 import StickerPicker from './StickerPicker'
+import HoneypotField from '../HoneypotField'
 import { useAuthToken } from '../../utils/useAuthToken'
 import { useLiveRefresh } from '../../utils/liveRefresh'
 import './index.sass'
@@ -62,10 +63,12 @@ const CommentSection = ({ noteId }: CommentSectionProps) => {
     /** 每次进入页面默认按热度排序，不跨页面持久化。 */
     const [sort, setSort] = useState<CommentSort>('hot')
     const [content, setContent] = useState('')
+    const [trap, setTrap] = useState('')
     const [busy, setBusy] = useState(false)
     /** 行内回复与顶层草稿分开保存，同一时刻只展开一个回复框。 */
     const [openFor, setOpenFor] = useState<number | null>(null)
     const [replyContent, setReplyContent] = useState('')
+    const [replyTrap, setReplyTrap] = useState('')
     const [replyBusy, setReplyBusy] = useState(false)
     const [preview, setPreview] = useState(false)
     const [pendingDelete, setPendingDelete] = useState<CommentItem | null>(null)
@@ -215,8 +218,8 @@ const CommentSection = ({ noteId }: CommentSectionProps) => {
     /** 发表之后那一段：**审核三态文案只有这一处实现**（顶层框与行内回复共用）。
      *  返回是否成功，由调用方决定清不清草稿。三种审核结果说三种话——
      *  **不把"待审"说成"已发布"**（这也正是接口要回 `approved` 的原因）。 */
-    const postComment = async (text: string, parentId: number | null) => {
-        const res = await createComment(key, text, parentId)
+    const postComment = async (text: string, parentId: number | null, websiteUrl?: string) => {
+        const res = await createComment(key, text, parentId, websiteUrl)
         if (!ok(res)) { message.error(errMsg(res)); return false }
         const { approved, id } = res.data.data
         await load()
@@ -238,7 +241,7 @@ const CommentSection = ({ noteId }: CommentSectionProps) => {
         setBusy(true)
         try {
             // 顶层评论和行内回复使用独立输入。
-            if (await postComment(text, null)) setContent('')
+            if (await postComment(text, null, trap)) { setContent(''); setTrap('') }
         } catch (e) {
             console.error('发表评论失败', e)
             message.error(tr("发表失败，请稍后再试"))
@@ -261,7 +264,7 @@ const CommentSection = ({ noteId }: CommentSectionProps) => {
         })
     }
 
-    const closeReply = () => { setOpenFor(null); setReplyContent('') }
+    const closeReply = () => { setOpenFor(null); setReplyContent(''); setReplyTrap('') }
 
     const submitReply = async () => {
         const parentId = openFor
@@ -275,7 +278,7 @@ const CommentSection = ({ noteId }: CommentSectionProps) => {
         }
         setReplyBusy(true)
         try {
-            if (await postComment(text, parentId)) closeReply()
+            if (await postComment(text, parentId, replyTrap)) closeReply()
         } catch (e) {
             console.error('发表回复失败', e)
             message.error(tr("回复失败，请稍后再试"))
@@ -417,6 +420,7 @@ const CommentSection = ({ noteId }: CommentSectionProps) => {
                             // Esc 收起（与表情面板同一个键意）
                             onKeyDown={(e) => { if (e.key === 'Escape') closeReply() }}
                         />
+                        <HoneypotField value={replyTrap} onChange={setReplyTrap} />
                         <div className="commentComposerFoot">
                             <div className="commentComposerTools">
                                 <StickerPicker onPick={pickReplySticker} disabled={replyBusy} />
@@ -472,6 +476,7 @@ const CommentSection = ({ noteId }: CommentSectionProps) => {
                         maxLength={MAX_COMMENT_CHARS}
                         showCount
                     />
+                    <HoneypotField value={trap} onChange={setTrap} />
                     <div className="commentComposerFoot">
                         <div className="commentComposerTools">
                             <StickerPicker onPick={pickSticker} disabled={busy} />

@@ -2,7 +2,7 @@ use super::*;
 use sea_orm::{Database, DatabaseBackend, MockDatabase, MockExecResult, Statement};
 use serde_json::json;
 use std::sync::Arc;
-use tokio::sync::{oneshot, Notify};
+use tokio::sync::{Notify, oneshot};
 
 #[tokio::test]
 async fn postgres_image_report_ack_is_atomic_with_reply_and_replay_is_deduplicated() {
@@ -43,17 +43,19 @@ async fn postgres_image_report_ack_is_atomic_with_reply_and_replay_is_deduplicat
     ))
     .await
     .unwrap();
-    assert!(save_result_reply(
-        &txn,
-        uid,
-        cid,
-        Some("admin".into()),
-        &event.turn_id(),
-        "invalid\0reply".into(),
-        Some(&super::super::CompletionEvent::Image(event.clone()))
-    )
-    .await
-    .is_err());
+    assert!(
+        save_result_reply(
+            &txn,
+            uid,
+            cid,
+            Some("admin".into()),
+            &event.turn_id(),
+            "invalid\0reply".into(),
+            Some(&super::super::CompletionEvent::Image(event.clone()))
+        )
+        .await
+        .is_err()
+    );
     let row = txn
         .query_one(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
@@ -63,10 +65,11 @@ async fn postgres_image_report_ack_is_atomic_with_reply_and_replay_is_deduplicat
         .await
         .unwrap()
         .unwrap();
-    assert!(row
-        .try_get::<Option<String>>("", "reported_version")
-        .unwrap()
-        .is_none());
+    assert!(
+        row.try_get::<Option<String>>("", "reported_version")
+            .unwrap()
+            .is_none()
+    );
     for _ in 0..2 {
         save_result_reply(
             &txn,
@@ -88,17 +91,19 @@ async fn postgres_image_report_ack_is_atomic_with_reply_and_replay_is_deduplicat
     assert_eq!(count.len(), 1);
     assert_eq!(count[0].role, "assistant");
     assert_eq!(count[0].turn_id.as_deref(), Some(event.turn_id().as_str()));
-    assert!(save_result_reply(
-        &txn,
-        uid + 1,
-        cid,
-        Some("admin".into()),
-        &event.turn_id(),
-        "foreign".into(),
-        Some(&super::super::CompletionEvent::Image(event.clone()))
-    )
-    .await
-    .is_err());
+    assert!(
+        save_result_reply(
+            &txn,
+            uid + 1,
+            cid,
+            Some("admin".into()),
+            &event.turn_id(),
+            "foreign".into(),
+            Some(&super::super::CompletionEvent::Image(event.clone()))
+        )
+        .await
+        .is_err()
+    );
     txn.rollback().await.unwrap();
 }
 
@@ -106,16 +111,18 @@ async fn postgres_image_report_ack_is_atomic_with_reply_and_replay_is_deduplicat
 async fn visible_reply_requires_a_successful_insert() {
     let db = super::super::test_support::open_turn(MockDatabase::new(DatabaseBackend::Postgres))
         .into_connection();
-    assert!(save_assistant_reply(
-        &db,
-        7,
-        42,
-        Some("user".into()),
-        "fixture-task",
-        "reply".into()
-    )
-    .await
-    .is_err());
+    assert!(
+        save_assistant_reply(
+            &db,
+            7,
+            42,
+            Some("user".into()),
+            "fixture-task",
+            "reply".into()
+        )
+        .await
+        .is_err()
+    );
     let log = format!("{:?}", db.into_transaction_log());
     assert!(log.contains("INSERT INTO") && log.contains("chat_history"));
 }
@@ -162,14 +169,18 @@ async fn persistence_waits_for_commit_but_survives_waiter_cancellation() {
 
 #[tokio::test]
 async fn write_and_task_failures_are_observed() {
-    assert!(run::<_, ()>("write-error", async {
-        Err(DbErr::Custom("fixture".into()))
-    })
-    .await
-    .is_err());
-    assert!(run::<_, ()>("task-error", async { panic!("fixture") })
+    assert!(
+        run::<_, ()>("write-error", async {
+            Err(DbErr::Custom("fixture".into()))
+        })
         .await
-        .is_err());
+        .is_err()
+    );
+    assert!(
+        run::<_, ()>("task-error", async { panic!("fixture") })
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test]
@@ -200,30 +211,36 @@ async fn postgres_receipt_batches_are_atomic_and_survive_reply_failure() {
     let uid = i32::MAX;
     let good = json!({"tool":"fixture", "action":"executed", "args":{"id":7}});
     let invalid = json!({"tool":"fixture", "action":"invalid\u{0}text"});
-    assert!(save_execution_log(&txn, uid, cid, &[good.clone(), invalid])
-        .await
-        .is_err());
-    assert!(execution_log::Entity::find()
-        .filter(execution_log::Column::ConversationId.eq(cid))
-        .all(&txn)
-        .await
-        .unwrap()
-        .is_empty());
+    assert!(
+        save_execution_log(&txn, uid, cid, &[good.clone(), invalid])
+            .await
+            .is_err()
+    );
+    assert!(
+        execution_log::Entity::find()
+            .filter(execution_log::Column::ConversationId.eq(cid))
+            .all(&txn)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     save_execution_log(&txn, uid, cid, &[good.clone()])
         .await
         .unwrap();
     // The reply is not part of the business-receipt transaction.
     let failed_reply = txn.begin().await.unwrap();
-    assert!(save_assistant_reply(
-        &failed_reply,
-        uid,
-        cid,
-        Some("user".into()),
-        "fixture-task",
-        "invalid\0reply".into()
-    )
-    .await
-    .is_err());
+    assert!(
+        save_assistant_reply(
+            &failed_reply,
+            uid,
+            cid,
+            Some("user".into()),
+            "fixture-task",
+            "invalid\0reply".into()
+        )
+        .await
+        .is_err()
+    );
     failed_reply.rollback().await.unwrap();
     let records = execution_log::Entity::find()
         .filter(execution_log::Column::ConversationId.eq(cid))

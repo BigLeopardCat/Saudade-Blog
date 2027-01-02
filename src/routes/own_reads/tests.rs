@@ -22,9 +22,11 @@ async fn failures_remain_unknown() {
     let db = MockDatabase::new(DatabaseBackend::Postgres)
         .append_query_errors([DbErr::Custom("offline".into())])
         .into_connection();
-    assert!(board::read(&db, 7, &board::BoardQuery::default(), 5, 0)
-        .await
-        .is_err());
+    assert!(
+        board::read(&db, 7, &board::BoardQuery::default(), 5, 0)
+            .await
+            .is_err()
+    );
     let db = MockDatabase::new(DatabaseBackend::Postgres)
         .append_query_errors([DbErr::Custom("offline".into())])
         .into_connection();

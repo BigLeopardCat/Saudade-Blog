@@ -97,20 +97,26 @@ async fn personal_deletion_preserves_peers_counts_and_latest_announcement_barrie
             vec![recipient.into(), chrono::NaiveDate::from_ymd_opt(2026,1,day).unwrap().and_hms_opt(0,0,0).unwrap().into()])).await.unwrap().unwrap();
         latest = row.try_get("", "id").unwrap();
     }
-    assert!(notifications::pending(&txn, recipient)
-        .await
-        .unwrap()
-        .is_some());
+    assert!(
+        notifications::pending(&txn, recipient)
+            .await
+            .unwrap()
+            .is_some()
+    );
     remove_notification(&txn, outsider, latest).await.unwrap();
-    assert!(notifications::pending(&txn, recipient)
-        .await
-        .unwrap()
-        .is_some());
+    assert!(
+        notifications::pending(&txn, recipient)
+            .await
+            .unwrap()
+            .is_some()
+    );
     remove_notification(&txn, recipient, latest).await.unwrap();
-    assert!(notifications::pending(&txn, recipient)
-        .await
-        .unwrap()
-        .is_none());
+    assert!(
+        notifications::pending(&txn, recipient)
+            .await
+            .unwrap()
+            .is_none()
+    );
     assert_eq!(
         user_notification::Entity::find()
             .filter(visibility::notifications(recipient))

@@ -1,6 +1,6 @@
 //! Persistence of confirmation proposals and explicit cancellation events.
 
-use super::{json_capped, PENDING_ARGS_COL_MAX, PENDING_OPTIONS_COL_MAX, PENDING_QUESTION_COL_MAX};
+use super::{PENDING_ARGS_COL_MAX, PENDING_OPTIONS_COL_MAX, PENDING_QUESTION_COL_MAX, json_capped};
 use crate::entity::pending_action;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
@@ -288,10 +288,12 @@ mod tests {
             assert_eq!(retained.question, value["question"].as_str().unwrap());
         }
         txn.rollback().await.unwrap();
-        assert!(pending_action::Entity::find_by_id(row.id)
-            .one(&db)
-            .await
-            .unwrap()
-            .is_none());
+        assert!(
+            pending_action::Entity::find_by_id(row.id)
+                .one(&db)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 }

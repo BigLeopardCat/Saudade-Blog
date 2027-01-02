@@ -1,8 +1,8 @@
 //! Bounded same-intent batches validate all targets before creating any tag.
 
-use super::{apply_prepared, response, targets, Intent, Outcome, Prepared};
+use super::{Intent, Outcome, Prepared, apply_prepared, response, targets};
 use crate::{routes::AppState, utils::ApiResponse};
-use axum::{extract::State, Json};
+use axum::{Json, extract::State};
 use sea_orm::{ConnectionTrait, DbErr, IsolationLevel, TransactionTrait};
 use serde::Deserialize;
 use std::{collections::HashSet, sync::Arc};

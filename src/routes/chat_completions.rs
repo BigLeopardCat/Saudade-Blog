@@ -1,9 +1,9 @@
 //! Owner-bound background results, unread state and references for native conversation reports.
 use crate::{auth_jwt, routes::AppState, utils::ApiResponse};
 use axum::{
+    Json,
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
-    Json,
 };
 use sea_orm::{
     ConnectionTrait, DatabaseBackend, DbErr, FromQueryResult, Statement, TransactionTrait, Value,

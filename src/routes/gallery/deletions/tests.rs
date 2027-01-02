@@ -109,10 +109,11 @@ async fn postgres_cleanup_lease_recovers_and_stale_completion_cannot_win() {
         .unwrap();
     let row = txn.query_one(sql("SELECT finished_at IS NOT NULL AS finished,last_error FROM image_deletion WHERE image_id=1")).await.unwrap().unwrap();
     assert!(row.try_get::<bool>("", "finished").unwrap());
-    assert!(row
-        .try_get::<Option<String>>("", "last_error")
-        .unwrap()
-        .is_none());
+    assert!(
+        row.try_get::<Option<String>>("", "last_error")
+            .unwrap()
+            .is_none()
+    );
     assert!(worker::claim(&txn).await.unwrap().is_none());
     txn.rollback().await.unwrap();
 }

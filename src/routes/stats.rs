@@ -1,8 +1,8 @@
-use axum::{extract::State, Json};
+use axum::{Json, extract::State};
 use chrono::{DateTime, Duration, Local, NaiveDate, NaiveDateTime, Utc};
 use sea_orm::{
-    sea_query::Expr, ColumnTrait, DbBackend, EntityTrait, FromQueryResult, PaginatorTrait,
-    QueryFilter, QueryOrder, QuerySelect, Statement,
+    ColumnTrait, DbBackend, EntityTrait, FromQueryResult, PaginatorTrait, QueryFilter, QueryOrder,
+    QuerySelect, Statement, sea_query::Expr,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -118,10 +118,7 @@ pub fn build_rows(
             let (messages, msg_last) = msg.get(&id).copied().unwrap_or((0, None));
             let (comments, cmt_last) = cmt.get(&id).copied().unwrap_or((0, None));
             // 活动 = 三者里最晚的那个时刻；三者皆无 ⇒ None（不拿注册时间冒充）
-            let last_active = [conv_last, msg_last, cmt_last]
-                .into_iter()
-                .flatten()
-                .max();
+            let last_active = [conv_last, msg_last, cmt_last].into_iter().flatten().max();
             Activity {
                 id,
                 name: display_name(id, &nickname),
@@ -291,7 +288,10 @@ fn grouped_counts(
     what: &str,
 ) -> Result<HashMap<i32, (i64, Option<chrono::NaiveDateTime>)>, String> {
     match r {
-        Ok(v) => Ok(v.into_iter().map(|(uid, cnt, last)| (uid, (cnt, last))).collect()),
+        Ok(v) => Ok(v
+            .into_iter()
+            .map(|(uid, cnt, last)| (uid, (cnt, last)))
+            .collect()),
         Err(e) => {
             tracing::error!("[stats] {what} 聚合失败: {e}");
             Err("统计查询失败，请稍后再试".to_string())
@@ -450,11 +450,12 @@ pub fn build_support_stats(
             }
         }
         if let Some(stars) = row.rating
-            && (1..=5).contains(&stars) {
-                rated_count += 1;
-                rating_sum += i64::from(stars);
-                rating_buckets[(stars - 1) as usize] += 1;
-            }
+            && (1..=5).contains(&stars)
+        {
+            rated_count += 1;
+            rating_sum += i64::from(stars);
+            rating_buckets[(stars - 1) as usize] += 1;
+        }
         let category = normalize_category(row.category.as_deref());
         let entry = cat_map.entry(category.clone()).or_insert((0, 0, 0));
         entry.0 += 1;
@@ -576,7 +577,10 @@ pub async fn support_stats(
         vec![],
     );
 
-    let rows = match SupportCaseRaw::find_by_statement(query).all(&state.db).await {
+    let rows = match SupportCaseRaw::find_by_statement(query)
+        .all(&state.db)
+        .await
+    {
         Ok(v) => v,
         Err(e) => {
             tracing::error!("[stats] support_case 报表查询失败: {e}");
@@ -618,7 +622,10 @@ mod tests {
         // 63 位十六进制不是哈希形态 ⇒ 照常显示（但要过超长截断）
         assert_eq!(display_name(5, &"a".repeat(63)), "a".repeat(MAX_NAME_CHARS));
         // 超长截断到 MAX_NAME_CHARS 字符（按字符不按字节）
-        assert_eq!(display_name(6, &"喵".repeat(50)).chars().count(), MAX_NAME_CHARS);
+        assert_eq!(
+            display_name(6, &"喵".repeat(50)).chars().count(),
+            MAX_NAME_CHARS
+        );
         // 首尾空白不参与展示
         assert_eq!(display_name(7, "  泠月  "), "泠月");
     }
@@ -667,7 +674,10 @@ mod tests {
         // 只发过讨论的用户也必须进明细（否则那一行会凭空消失）
         let names: Vec<i32> = listed(&rows).iter().map(|r| r.id).collect();
         assert!(names.contains(&3), "只发过讨论的用户要进明细: {names:?}");
-        assert_eq!(listed(&rows).iter().find(|r| r.id == 3).unwrap().comments, 1);
+        assert_eq!(
+            listed(&rows).iter().find(|r| r.id == 3).unwrap().comments,
+            1
+        );
         // 什么都没做的那位照样不进（入选判据是"有活动"，不是"这个人存在"）
         assert!(!names.contains(&2), "零活动用户不进明细: {names:?}");
     }
@@ -695,10 +705,14 @@ mod tests {
     #[test]
     fn 只列有活动的人且有上限() {
         let rows = build_rows(users3(), &HashMap::new(), &HashMap::new(), &HashMap::new());
-        assert!(listed(&rows).is_empty(), "零活动的用户不进明细（但仍在 totalUsers 里）");
+        assert!(
+            listed(&rows).is_empty(),
+            "零活动的用户不进明细（但仍在 totalUsers 里）"
+        );
 
-        let many: Vec<(i32, String, String)> =
-            (0..80).map(|i| (i, format!("u{i}"), "user".to_string())).collect();
+        let many: Vec<(i32, String, String)> = (0..80)
+            .map(|i| (i, format!("u{i}"), "user".to_string()))
+            .collect();
         let mut msg = HashMap::new();
         for i in 0..80 {
             msg.insert(i, (i as i64 + 1, Some(ts(2026, 9, 21, 9))));
@@ -711,8 +725,9 @@ mod tests {
 
     #[test]
     fn 活跃计数按窗口且不受明细上限影响() {
-        let many: Vec<(i32, String, String)> =
-            (0..80).map(|i| (i, format!("u{i}"), "user".to_string())).collect();
+        let many: Vec<(i32, String, String)> = (0..80)
+            .map(|i| (i, format!("u{i}"), "user".to_string()))
+            .collect();
         let mut msg = HashMap::new();
         // 前 40 人近 3 天有消息，后 40 人半年前有消息
         for i in 0..40 {

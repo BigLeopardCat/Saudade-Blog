@@ -1,7 +1,7 @@
 //! Shared chat input validation, page context enrichment, quota facts & history persistence.
 
 use axum::{extract::DefaultBodyLimit, http::HeaderMap};
-use base64::{engine::general_purpose::STANDARD, Engine};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use sea_orm::{ActiveModelTrait, Set};
 
 pub const MAX_CHAT_BODY_BYTES: usize = 8 * 1024 * 1024;
@@ -53,9 +53,10 @@ pub(super) fn sanitize_page_context(raw: Option<serde_json::Value>) -> Option<se
     };
     if let Some(weather_val) = obj.remove("weather")
         && let Some(valid) = crate::routes::chat::weather::parse_value(weather_val)
-            && let Ok(projected) = serde_json::to_value(valid) {
-                obj.insert("weather".to_owned(), projected);
-            }
+        && let Ok(projected) = serde_json::to_value(valid)
+    {
+        obj.insert("weather".to_owned(), projected);
+    }
     Some(serde_json::Value::Object(obj))
 }
 

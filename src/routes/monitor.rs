@@ -1,9 +1,9 @@
 use axum::{
+    Json,
     body::Body,
     extract::{Request, State},
-    http::{header, StatusCode},
+    http::{StatusCode, header},
     response::{IntoResponse, Response},
-    Json,
 };
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -56,12 +56,12 @@ fn diagnostic_url(value: &str) -> String {
     }
     if let Some((scheme, _)) = value.split_once(':')
         && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-            && scheme
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-        {
-            return "[unsupported-url]".to_string();
-        }
+        && scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    {
+        return "[unsupported-url]".to_string();
+    }
     value.split(['?', '#']).next().unwrap_or("").to_string()
 }
 
@@ -236,7 +236,7 @@ pub async fn report_log(State(state): State<Arc<AppState>>, req: Request<Body>) 
                 StatusCode::PAYLOAD_TOO_LARGE,
                 Json(serde_json::json!({"ok": false, "error": "payload too large"})),
             )
-                .into_response()
+                .into_response();
         }
     };
     let payload: ReportPayload = match serde_json::from_slice(&body_bytes) {
@@ -246,7 +246,7 @@ pub async fn report_log(State(state): State<Arc<AppState>>, req: Request<Body>) 
                 StatusCode::BAD_REQUEST,
                 Json(serde_json::json!({"ok": false, "error": "bad json"})),
             )
-                .into_response()
+                .into_response();
         }
     };
 
@@ -281,10 +281,11 @@ async fn append_line(path: &str, line: &str) {
     if let Some(parent) = std::path::Path::new(path)
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
-        && let Err(error) = tokio::fs::create_dir_all(parent).await {
-            warn_write_failed(path, &error);
-            return;
-        }
+        && let Err(error) = tokio::fs::create_dir_all(parent).await
+    {
+        warn_write_failed(path, &error);
+        return;
+    }
 
     match tokio::fs::OpenOptions::new()
         .create(true)

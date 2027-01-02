@@ -1,17 +1,17 @@
 //! HTTP correlation and lifecycle logging through Tower HTTP and tracing-subscriber.
 
 use axum::{
+    Router,
     extract::{MatchedPath, Request},
     middleware::{self, Next},
     response::Response,
-    Router,
 };
 use tower_http::{
     request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
     trace::{DefaultOnEos, DefaultOnFailure, DefaultOnRequest, DefaultOnResponse, TraceLayer},
 };
 use tracing::Level;
-use tracing_subscriber::{fmt::format::FmtSpan, EnvFilter};
+use tracing_subscriber::{EnvFilter, fmt::format::FmtSpan};
 
 pub fn init() {
     let filter = EnvFilter::try_from_default_env()

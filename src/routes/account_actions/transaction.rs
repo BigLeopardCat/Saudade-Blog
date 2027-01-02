@@ -1,4 +1,4 @@
-use super::{targets, Action, Intent, Outcome};
+use super::{Action, Intent, Outcome, targets};
 use crate::{
     entity::user,
     routes::{notice, temp_user},

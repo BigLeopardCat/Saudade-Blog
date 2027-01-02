@@ -2,24 +2,28 @@ use super::*;
 #[test]
 fn transfer_scope_is_typed_and_bounded() {
     for ids in [vec![], vec![1, 1], vec![0], (1..=101).collect()] {
-        assert!(Intent {
+        assert!(
+            Intent {
+                mode: Mode::Copy,
+                image_ids: ids,
+                storage: None,
+                folder_id: 0
+            }
+            .normalize()
+            .is_err()
+        );
+    }
+    assert!(serde_json::from_value::<Intent>(serde_json::json!({"mode":"copy","imageIds":[1],"storage":"local","folderId":0,"sourcePath":"/etc/passwd"})).is_err());
+    assert!(
+        Intent {
             mode: Mode::Copy,
-            image_ids: ids,
-            storage: None,
+            image_ids: vec![2, 1],
+            storage: Some(Kind::Local),
             folder_id: 0
         }
         .normalize()
-        .is_err());
-    }
-    assert!(serde_json::from_value::<Intent>(serde_json::json!({"mode":"copy","imageIds":[1],"storage":"local","folderId":0,"sourcePath":"/etc/passwd"})).is_err());
-    assert!(Intent {
-        mode: Mode::Copy,
-        image_ids: vec![2, 1],
-        storage: Some(Kind::Local),
-        folder_id: 0
-    }
-    .normalize()
-    .is_ok());
+        .is_ok()
+    );
 }
 #[test]
 fn approval_binds_actor_versions_provider_and_destination() {

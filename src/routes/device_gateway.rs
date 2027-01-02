@@ -1,12 +1,12 @@
 //! Authenticate browser/delegated actors before the legacy device verifier.
 use crate::{auth_jwt, authz, entity::user, routes::AppState};
 use axum::{
-    body::{to_bytes, Body},
+    body::{Body, to_bytes},
     extract::{Path, Request, State},
     http::{HeaderMap, Method, StatusCode},
     response::{IntoResponse, Response},
 };
-use jsonwebtoken::{encode, EncodingKey, Header};
+use jsonwebtoken::{EncodingKey, Header, encode};
 use sea_orm::EntityTrait;
 use serde::Serialize;
 use std::{

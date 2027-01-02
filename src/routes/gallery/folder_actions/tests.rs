@@ -38,15 +38,17 @@ async fn postgres_folder_creation_and_deletion_bind_parent_and_refuse_nonempty_d
     )
     .await
     .unwrap();
-    assert!(apply(
-        &txn,
-        &Change {
-            version: before.version,
-            intent: delete.clone()
-        }
-    )
-    .await
-    .is_err());
+    assert!(
+        apply(
+            &txn,
+            &Change {
+                version: before.version,
+                intent: delete.clone()
+            }
+        )
+        .await
+        .is_err()
+    );
     assert!(read(&txn, root.id).await.is_ok());
     let mut parent = child.id;
     for level in 3..=8 {
@@ -61,12 +63,14 @@ async fn postgres_folder_creation_and_deletion_bind_parent_and_refuse_nonempty_d
         .unwrap()
         .id;
     }
-    assert!(plan(
-        &txn,
-        &intent(json!({"action":"create","name":"too deep","parentId":parent}))
-    )
-    .await
-    .is_err());
+    assert!(
+        plan(
+            &txn,
+            &intent(json!({"action":"create","name":"too deep","parentId":parent}))
+        )
+        .await
+        .is_err()
+    );
     assert!(
         plan(&txn, &intent(json!({"action":"delete","id":child.id})))
             .await

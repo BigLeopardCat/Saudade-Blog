@@ -341,17 +341,17 @@ async fn tag_names<C: ConnectionTrait>(
             .filter(tag_one::Column::Id.is_in(one_ids.to_vec()))
             .all(db)
             .await
-        {
-            out.extend(rows.into_iter().map(|r| ((1, r.id), (r.name, r.color))));
-        }
+    {
+        out.extend(rows.into_iter().map(|r| ((1, r.id), (r.name, r.color))));
+    }
     if !two_ids.is_empty()
         && let Ok(rows) = tag_two::Entity::find()
             .filter(tag_two::Column::Id.is_in(two_ids.to_vec()))
             .all(db)
             .await
-        {
-            out.extend(rows.into_iter().map(|r| ((2, r.id), (r.name, r.color))));
-        }
+    {
+        out.extend(rows.into_iter().map(|r| ((2, r.id), (r.name, r.color))));
+    }
     out
 }
 
@@ -412,9 +412,10 @@ pub(crate) async fn public_tag_counts(db: &DatabaseConnection) -> HashMap<i32, i
     let mut seen: HashSet<(i32, i32)> = HashSet::new();
     for (nid, a, b) in rows {
         if let Some(tid) = a.or(b)
-            && seen.insert((nid, tid)) {
-                *counts.entry(tid).or_insert(0) += 1;
-            }
+            && seen.insert((nid, tid))
+        {
+            *counts.entry(tid).or_insert(0) += 1;
+        }
     }
     counts
 }

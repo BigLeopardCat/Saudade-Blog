@@ -9,12 +9,12 @@ mod tests;
 
 use crate::{
     entity::{note, tag_one, tag_two},
-    routes::{note_tags, AppState},
+    routes::{AppState, note_tags},
     utils::ApiResponse,
 };
 use axum::{
-    extract::{Path, State},
     Json,
+    extract::{Path, State},
 };
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, DbErr, EntityTrait, IsolationLevel,

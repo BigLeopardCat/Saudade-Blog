@@ -2,6 +2,7 @@ import {Fragment, useEffect, useState, type FormEvent, type ReactNode} from 'rea
 import {Link} from 'react-router-dom';
 import SeoHelmet from '../../components/SeoHelmet';
 import {t, useLocale} from '../../i18n';
+import HoneypotField from '../../components/HoneypotField';
 import {useAuthToken} from '../../utils/useAuthToken';
 import {useSupportTopicsQuery} from '../../store/publicContentApi';
 import {useOptionalQueryParam} from '../../utils/useOptionalQueryParam';
@@ -262,6 +263,7 @@ function Compose({token, base, compact, preset, done, cancel}: {
     const [category, setCategory] = useState(preset?.category ?? '');
     const [subject, setSubject] = useState(preset?.subject ?? '');
     const [body, setBody] = useState('');
+    const [trap, setTrap] = useState('');
     const write = useWrite(token);
 
     useEffect(() => {
@@ -276,6 +278,7 @@ function Compose({token, base, compact, preset, done, cancel}: {
         const title = compact ? Array.from(body.trim().split('\n', 1)[0]).slice(0, 80).join('') : subject.trim();
         const payload: Record<string, unknown> = {kind, subject: title, body: body.trim()};
         if (category.trim()) payload.category = category.trim().toLowerCase();
+        if (trap) payload.website_url = trap;
         const item = await write.send(base, payload);
         if (item) done(item.id);
     }
@@ -293,6 +296,7 @@ function Compose({token, base, compact, preset, done, cancel}: {
             </label>
             {!compact && <label>{t('主题')}<input required maxLength={120} value={subject} onChange={e => setSubject(e.target.value)}/></label>}
             <label>{t('问题描述')}<textarea required maxLength={4000} rows={5} placeholder={t('请说明详细情况、用途或设备名，以便站方快速处理…')} value={body} onChange={e => setBody(e.target.value)}/></label>
+            <HoneypotField value={trap} onChange={setTrap}/>
             {write.error && <p role="alert" className="support-alert">{t(write.error)}</p>}
             <div className="support-actions">
                 <button className="support-primary" disabled={write.busy || !body.trim() || (!compact && !subject.trim())}>{t('提交')}</button>

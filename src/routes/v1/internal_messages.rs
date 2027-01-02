@@ -4,10 +4,10 @@
 //! messages and/or sensitive notifications (up to 4000 chars, title-only to Agent) idempotently.
 
 use axum::{
+    Json,
     extract::State,
     http::{HeaderMap, StatusCode},
     response::Response,
-    Json,
 };
 use sea_orm::{ActiveModelTrait, EntityTrait, Set, TransactionTrait};
 use serde::{Deserialize, Serialize};
@@ -15,13 +15,13 @@ use std::sync::Arc;
 
 use crate::{
     entity::{user, user_message},
-    routes::{notice, AppState},
+    routes::{AppState, notice},
 };
 
 use super::{
     auth::now_local,
     envelope,
-    idempotency::{hash_payload, parse_key, run_idempotent, IdempotencyContext},
+    idempotency::{IdempotencyContext, hash_payload, parse_key, run_idempotent},
     rag_webhook,
 };
 

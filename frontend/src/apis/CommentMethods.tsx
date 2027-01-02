@@ -26,11 +26,20 @@ function listComments(noteId: number | string, sort: CommentSort) {
  *
  *  **只传 `parentId`**：`rootId` / `replyToUid` 由服务端从父行派生——客户端
  *  无从决定"我的回复挂在哪条顶层下"，这是结构上的保证，不是约定。 */
-function createComment(noteId: number | string, content: string, parentId?: number | null) {
+function createComment(
+    noteId: number | string,
+    content: string,
+    parentId?: number | null,
+    websiteUrl?: string,
+) {
     return http<Envelope<CreateCommentResult>>({
         url: `/api/public/notes/${noteId}/comments`,
         method: "POST",
-        data: { content, parentId: parentId ?? null },
+        data: {
+            content,
+            parentId: parentId ?? null,
+            ...(websiteUrl ? { website_url: websiteUrl } : {}),
+        },
     });
 }
 

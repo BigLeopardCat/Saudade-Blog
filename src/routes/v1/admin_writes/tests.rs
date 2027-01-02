@@ -4,17 +4,17 @@ use super::*;
 use crate::{
     authz,
     entity::{talk, user, user_notification},
-    routes::{notice, AppState},
+    routes::{AppState, notice},
 };
 use axum::{
+    Json,
     body::to_bytes,
     extract::{Path, State},
     http::{
-        header::{HeaderName, AUTHORIZATION},
         HeaderMap, HeaderValue, StatusCode,
+        header::{AUTHORIZATION, HeaderName},
     },
     response::Response,
-    Json,
 };
 use sea_orm::{
     ColumnTrait, ConnectionTrait, Database, DatabaseBackend, EntityTrait, QueryFilter, Statement,
@@ -340,9 +340,11 @@ async fn postgres_v1_moderation_and_account_actions_emit_user_notices() {
         5,
         "expected 5 KIND_NOTICE notifications for author_id"
     );
-    assert!(notices
-        .iter()
-        .any(|n| n.link.as_deref() == Some(format!("/guestbook?lid={lantern_id}").as_str())));
+    assert!(
+        notices
+            .iter()
+            .any(|n| n.link.as_deref() == Some(format!("/guestbook?lid={lantern_id}").as_str()))
+    );
     assert!(notices.iter().any(|n| n.title == "站务测试"));
     assert!(notices.iter().any(|n| n.title == "账号已被禁言"));
     assert!(notices.iter().any(|n| n.title == "账号已被冻结"));

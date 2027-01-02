@@ -2,7 +2,7 @@ use super::*;
 use crate::routes::gallery::{
     self,
     storage::Kind,
-    transfers::{enqueue, prepare_in, Intent},
+    transfers::{Intent, enqueue, prepare_in},
 };
 use sea_orm::{Database, TransactionTrait};
 
@@ -140,10 +140,11 @@ async fn postgres_local_copy_move_replay_and_reference_integrity() {
         note.try_get::<String>("", "cover").unwrap(),
         image.image_url
     );
-    assert!(note
-        .try_get::<String>("", "content")
-        .unwrap()
-        .contains(&image.image_url));
+    assert!(
+        note.try_get::<String>("", "content")
+            .unwrap()
+            .contains(&image.image_url)
+    );
     let response = storage::media(
         axum::extract::State(state.clone()),
         axum::extract::Path(public_id.to_string()),
@@ -169,9 +170,11 @@ async fn postgres_local_copy_move_replay_and_reference_integrity() {
         assert_eq!(response.status(), axum::http::StatusCode::NOT_FOUND);
     }
     let tx = db.begin().await.unwrap();
-    assert!(gallery::references::guard_texts(&tx, &[&original])
-        .await
-        .is_err());
+    assert!(
+        gallery::references::guard_texts(&tx, &[&original])
+            .await
+            .is_err()
+    );
     assert!(
         gallery::references::first_use(&tx, &[gallery::read(&tx, uid, id).await.unwrap()])
             .await
@@ -207,10 +210,11 @@ async fn postgres_local_copy_move_replay_and_reference_integrity() {
             .await
             .unwrap()
             .unwrap();
-        assert!(row
-            .try_get::<Option<i32>>("", "requested_by")
-            .unwrap()
-            .is_none());
+        assert!(
+            row.try_get::<Option<i32>>("", "requested_by")
+                .unwrap()
+                .is_none()
+        );
         db.execute(sql(
             "DELETE FROM image_transfer WHERE id=$1",
             vec![job.into()],

@@ -1,9 +1,9 @@
 //! Scoped mailbox queries. Read state is never changed by listing messages.
 
 use axum::{
+    Json,
     extract::{Query, State},
     http::HeaderMap,
-    Json,
 };
 use sea_orm::{
     ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
@@ -11,7 +11,7 @@ use sea_orm::{
 use serde::Deserialize;
 use std::sync::Arc;
 
-use super::{peer_map, to_message_dto, MailboxDto};
+use super::{MailboxDto, peer_map, to_message_dto};
 use crate::{entity::user_message, routes::AppState, utils::ApiResponse};
 
 #[derive(Default, Deserialize)]
@@ -136,24 +136,28 @@ mod tests {
     #[test]
     fn mailbox_filters_reject_ambiguous_and_unbounded_selections() {
         for ids in ["", "0", "-1", "true", "1,broken"] {
-            assert!(MailboxQuery {
-                ids: Some(ids.into()),
-                unread_only: false
-            }
-            .selected_ids()
-            .is_err());
+            assert!(
+                MailboxQuery {
+                    ids: Some(ids.into()),
+                    unread_only: false
+                }
+                .selected_ids()
+                .is_err()
+            );
         }
         let query = MailboxQuery {
             ids: Some("2,1,2".into()),
             unread_only: false,
         };
         assert_eq!(query.selected_ids().unwrap(), Some(vec![1, 2]));
-        assert!(MailboxQuery {
-            unread_only: true,
-            ..query
-        }
-        .selected_ids()
-        .is_err());
+        assert!(
+            MailboxQuery {
+                unread_only: true,
+                ..query
+            }
+            .selected_ids()
+            .is_err()
+        );
     }
 
     #[tokio::test]
@@ -173,10 +177,16 @@ mod tests {
         // The only unread message is older than the 100-message default window.
         let mut old_id = 0;
         for index in 0..102 {
-            let row = txn.query_one(Statement::from_sql_and_values(DatabaseBackend::Postgres,
-                "INSERT INTO user_message (from_user_id,to_user_id,content,is_read,created_at) \
+            let row = txn
+                .query_one(Statement::from_sql_and_values(
+                    DatabaseBackend::Postgres,
+                    "INSERT INTO user_message (from_user_id,to_user_id,content,is_read,created_at) \
                  VALUES ($1,$1,'mailbox contract',$2,localtimestamp) RETURNING id",
-                vec![uid.into(), (index != 0).into()])).await.unwrap().unwrap();
+                    vec![uid.into(), (index != 0).into()],
+                ))
+                .await
+                .unwrap()
+                .unwrap();
             if index == 0 {
                 old_id = row.try_get("", "id").unwrap();
             }
