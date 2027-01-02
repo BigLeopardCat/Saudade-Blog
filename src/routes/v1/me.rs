@@ -360,6 +360,8 @@ pub async fn get_message_detail(
 #[derive(Default, Deserialize)]
 pub struct ActivityQuery {
     pub kind: Option<String>,
+    pub q: Option<String>,
+    pub page: Option<u64>,
     pub limit: Option<u64>,
 }
 
@@ -381,10 +383,16 @@ pub struct MyGuestbookItem {
 
 #[derive(Serialize)]
 pub struct ActivityResponse {
+    pub page: u64,
+    pub limit: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub favorites: Option<Vec<FavoriteItem>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub favorites_total: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub guestbook: Option<Vec<MyGuestbookItem>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub guestbook_total: Option<i64>,
 }
 
 /// `GET /api/v1/me/activity`
@@ -398,16 +406,48 @@ pub async fn get_activity(
         Err(resp) => return *resp,
     };
     let kind = query.kind.as_deref().unwrap_or("favorites");
+    let page = query.page.unwrap_or(1).max(1);
     let limit = query.limit.unwrap_or(25).clamp(1, 100);
+    let offset = (page - 1) * limit;
+    let keyword = query
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
 
-    let favorites = if matches!(kind, "all" | "favorites") {
-        let favs = match user_favorite::Entity::find()
-            .filter(user_favorite::Column::UserId.eq(actor.id))
-            .order_by_desc(user_favorite::Column::CreatedAt)
-            .limit(limit)
-            .all(&state.db)
-            .await
-        {
+    let (favorites, favorites_total) = if matches!(kind, "all" | "favorites") {
+        let mut fav_base = user_favorite::Entity::find()
+            .filter(user_favorite::Column::UserId.eq(actor.id));
+        if let Some(kw) = keyword {
+            let pat = escape_ilike(kw);
+            let matched_notes = note::Entity::find()
+                .select_only()
+                .column(note::Column::Id)
+                .filter(public_condition())
+                .filter(Expr::col(note::Column::Title).ilike(&pat))
+                .into_tuple::<i32>()
+                .all(&state.db)
+                .await
+                .unwrap_or_default();
+            if matched_notes.is_empty() {
+                fav_base = fav_base.filter(user_favorite::Column::NoteId.eq(-1));
+            } else {
+                fav_base = fav_base.filter(user_favorite::Column::NoteId.is_in(matched_notes));
+            }
+        }
+        let (tot_res, favs_res) = tokio::join!(
+            fav_base.clone().count(&state.db),
+            fav_base
+                .order_by_desc(user_favorite::Column::CreatedAt)
+                .offset(offset)
+                .limit(limit)
+                .all(&state.db),
+        );
+        let tot = match tot_res {
+            Ok(c) => c as i64,
+            Err(error) => return envelope::db_err("v1_me_favorites_count", &error),
+        };
+        let favs = match favs_res {
             Ok(rows) => rows,
             Err(error) => return envelope::db_err("v1_me_favorites", &error),
         };
@@ -429,50 +469,72 @@ pub async fn get_activity(
                 Err(error) => return envelope::db_err("v1_me_favorite_notes", &error),
             }
         };
-        Some(
-            favs.into_iter()
-                .filter_map(|f| {
-                    notes.get(&f.note_id).map(|title| FavoriteItem {
-                        article_id: f.note_id,
-                        title: title.clone(),
-                        url: format!("/article/{}", f.note_id),
-                        favorited_at: f.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
-                    })
-                })
-                .collect(),
-        )
-    } else {
-        None
-    };
-
-    let guestbook = if matches!(kind, "all" | "guestbook") {
-        match talk::Entity::find()
-            .filter(talk::Column::UserId.eq(actor.id))
-            .filter(talk::Column::Src.eq("board"))
-            .order_by_desc(talk::Column::CreatedAt)
-            .limit(limit)
-            .all(&state.db)
-            .await
-        {
-            Ok(rows) => Some(
-                rows.into_iter()
-                    .map(|t| MyGuestbookItem {
-                        id: t.id,
-                        content: t.content,
-                        approved: t.approved,
-                        created_at: t.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
+        (
+            Some(
+                favs.into_iter()
+                    .filter_map(|f| {
+                        notes.get(&f.note_id).map(|title| FavoriteItem {
+                            article_id: f.note_id,
+                            title: title.clone(),
+                            url: format!("/article/{}", f.note_id),
+                            favorited_at: f.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
+                        })
                     })
                     .collect(),
+            ),
+            Some(tot),
+        )
+    } else {
+        (None, None)
+    };
+
+    let (guestbook, guestbook_total) = if matches!(kind, "all" | "guestbook") {
+        let mut gb_base = talk::Entity::find()
+            .filter(talk::Column::UserId.eq(actor.id))
+            .filter(talk::Column::Src.eq("board"));
+        if let Some(kw) = keyword {
+            let pat = escape_ilike(kw);
+            gb_base = gb_base.filter(Expr::col(talk::Column::Content).ilike(&pat));
+        }
+        let (tot_res, rows_res) = tokio::join!(
+            gb_base.clone().count(&state.db),
+            gb_base
+                .order_by_desc(talk::Column::CreatedAt)
+                .offset(offset)
+                .limit(limit)
+                .all(&state.db),
+        );
+        let tot = match tot_res {
+            Ok(c) => c as i64,
+            Err(error) => return envelope::db_err("v1_me_guestbook_count", &error),
+        };
+        match rows_res {
+            Ok(rows) => (
+                Some(
+                    rows.into_iter()
+                        .map(|t| MyGuestbookItem {
+                            id: t.id,
+                            content: t.content,
+                            approved: t.approved,
+                            created_at: t.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
+                        })
+                        .collect(),
+                ),
+                Some(tot),
             ),
             Err(error) => return envelope::db_err("v1_me_guestbook", &error),
         }
     } else {
-        None
+        (None, None)
     };
 
     envelope::ok(ActivityResponse {
+        page,
+        limit,
         favorites,
+        favorites_total,
         guestbook,
+        guestbook_total,
     })
 }
 

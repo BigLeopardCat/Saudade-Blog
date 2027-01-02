@@ -676,6 +676,8 @@ pub async fn get_article(State(state): State<Arc<AppState>>, Path(id): Path<i32>
 #[derive(Default, Deserialize)]
 pub struct SiteOverviewQuery {
     pub include: Option<String>,
+    pub q: Option<String>,
+    pub before: Option<i32>,
     pub limit: Option<u64>,
 }
 
@@ -719,9 +721,15 @@ pub struct SiteOverview {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub announcements: Option<Vec<AnnouncementItem>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub announcements_total: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub talks: Option<Vec<ActivityItem>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub talks_total: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub guestbook: Option<Vec<ActivityItem>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub guestbook_total: Option<i64>,
 }
 
 /// `GET /api/v1/public/site-overview`
@@ -729,7 +737,13 @@ pub async fn site_overview(
     State(state): State<Arc<AppState>>,
     Query(query): Query<SiteOverviewQuery>,
 ) -> Response {
-    let limit = query.limit.unwrap_or(10).clamp(1, 30);
+    let limit = query.limit.unwrap_or(10).clamp(1, 50);
+    let keyword = query
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let before_id = query.before.filter(|&v| v > 0);
     let includes: HashSet<String> = match query
         .include
         .as_deref()
@@ -835,87 +849,152 @@ pub async fn site_overview(
         None
     };
 
-    let announcements = if includes.contains("announcements") {
-        match announcement::Entity::find()
-            .order_by_desc(announcement::Column::Id)
-            .limit(limit)
-            .all(&state.db)
-            .await
-        {
-            Ok(rows) => Some(
-                rows.into_iter()
-                    .map(|a| AnnouncementItem {
-                        id: a.id,
-                        title: a.title,
-                        content: a.content,
-                        created_at: a
-                            .created_at
-                            .map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
-                    })
-                    .collect(),
+    let (announcements, announcements_total) = if includes.contains("announcements") {
+        let mut base = announcement::Entity::find();
+        if let Some(kw) = keyword {
+            let pat = like_pattern(kw);
+            base = base.filter(
+                Condition::any()
+                    .add(Expr::col(announcement::Column::Title).ilike(&pat))
+                    .add(Expr::col(announcement::Column::Content).ilike(&pat)),
+            );
+        }
+        let mut paged = base.clone();
+        if let Some(bid) = before_id {
+            paged = paged.filter(announcement::Column::Id.lt(bid));
+        }
+        let (tot_res, rows_res) = tokio::join!(
+            base.count(&state.db),
+            paged
+                .order_by_desc(announcement::Column::Id)
+                .limit(limit)
+                .all(&state.db),
+        );
+        let tot = match tot_res {
+            Ok(c) => c as i64,
+            Err(error) => return envelope::db_err("v1_site_announcements_count", &error),
+        };
+        match rows_res {
+            Ok(rows) => (
+                Some(
+                    rows.into_iter()
+                        .map(|a| AnnouncementItem {
+                            id: a.id,
+                            title: a.title,
+                            content: a.content,
+                            created_at: a
+                                .created_at
+                                .map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
+                        })
+                        .collect(),
+                ),
+                Some(tot),
             ),
             Err(error) => return envelope::db_err("v1_site_announcements", &error),
         }
     } else {
-        None
+        (None, None)
     };
 
-    let talks = if includes.contains("talks") {
-        match talk::Entity::find()
+    let (talks, talks_total) = if includes.contains("talks") {
+        let mut base = talk::Entity::find()
             .filter(talk::Column::Src.eq("talk"))
-            .filter(talk::Column::Approved.eq(1))
-            .order_by_desc(talk::Column::CreatedAt)
-            .limit(limit)
-            .all(&state.db)
-            .await
-        {
-            Ok(rows) => Some(
-                rows.into_iter()
-                    .map(|t| ActivityItem {
-                        id: t.id,
-                        author: t.author,
-                        content: t.content,
-                        created_at: t.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
-                    })
-                    .collect(),
+            .filter(talk::Column::Approved.eq(1));
+        if let Some(kw) = keyword {
+            let pat = like_pattern(kw);
+            base = base.filter(
+                Condition::any()
+                    .add(Expr::col(talk::Column::Title).ilike(&pat))
+                    .add(Expr::col(talk::Column::Content).ilike(&pat)),
+            );
+        }
+        let mut paged = base.clone();
+        if let Some(bid) = before_id {
+            paged = paged.filter(talk::Column::Id.lt(bid));
+        }
+        let (tot_res, rows_res) = tokio::join!(
+            base.count(&state.db),
+            paged
+                .order_by_desc(talk::Column::Id)
+                .limit(limit)
+                .all(&state.db),
+        );
+        let tot = match tot_res {
+            Ok(c) => c as i64,
+            Err(error) => return envelope::db_err("v1_site_talks_count", &error),
+        };
+        match rows_res {
+            Ok(rows) => (
+                Some(
+                    rows.into_iter()
+                        .map(|t| ActivityItem {
+                            id: t.id,
+                            author: t.author,
+                            content: t.content,
+                            created_at: t.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
+                        })
+                        .collect(),
+                ),
+                Some(tot),
             ),
             Err(error) => return envelope::db_err("v1_site_talks", &error),
         }
     } else {
-        None
+        (None, None)
     };
 
-    let guestbook = if includes.contains("guestbook") {
-        match talk::Entity::find()
+    let (guestbook, guestbook_total) = if includes.contains("guestbook") {
+        let mut base = talk::Entity::find()
             .filter(talk::Column::Src.eq("board"))
-            .filter(talk::Column::Approved.eq(1))
-            .order_by_desc(talk::Column::CreatedAt)
-            .limit(limit)
-            .all(&state.db)
-            .await
-        {
-            Ok(rows) => Some(
-                rows.into_iter()
-                    .map(|t| ActivityItem {
-                        id: t.id,
-                        author: t.author,
-                        content: t.content,
-                        created_at: t.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
-                    })
-                    .collect(),
+            .filter(talk::Column::Approved.eq(1));
+        if let Some(kw) = keyword {
+            let pat = like_pattern(kw);
+            base = base.filter(Expr::col(talk::Column::Content).ilike(&pat));
+        }
+        let mut paged = base.clone();
+        if let Some(bid) = before_id {
+            paged = paged.filter(talk::Column::Id.lt(bid));
+        }
+        let (tot_res, rows_res) = tokio::join!(
+            base.count(&state.db),
+            paged
+                .order_by_desc(talk::Column::Id)
+                .limit(limit)
+                .all(&state.db),
+        );
+        let tot = match tot_res {
+            Ok(c) => c as i64,
+            Err(error) => return envelope::db_err("v1_site_guestbook_count", &error),
+        };
+        match rows_res {
+            Ok(rows) => (
+                Some(
+                    rows.into_iter()
+                        .map(|t| ActivityItem {
+                            id: t.id,
+                            author: t.author,
+                            content: t.content,
+                            created_at: t.created_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
+                        })
+                        .collect(),
+                ),
+                Some(tot),
             ),
             Err(error) => return envelope::db_err("v1_site_guestbook", &error),
         }
     } else {
-        None
+        (None, None)
     };
 
     envelope::ok(SiteOverview {
         about,
         taxonomy,
         announcements,
+        announcements_total,
         talks,
+        talks_total,
         guestbook,
+        guestbook_total,
     })
 }
 

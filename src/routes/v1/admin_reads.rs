@@ -577,6 +577,7 @@ pub async fn list_moderation(
 pub struct AccountsQuery {
     pub q: Option<String>,
     pub role: Option<String>,
+    pub before: Option<i32>,
     pub limit: Option<u64>,
 }
 
@@ -612,12 +613,12 @@ pub async fn list_accounts(
     if let Err(resp) = require_admin(&state.db, &headers).await {
         return *resp;
     }
-    let limit = query.limit.unwrap_or(20).clamp(1, 50);
+    let limit = query.limit.unwrap_or(20).clamp(1, 100);
     let listable_roles: Vec<&str> = authz::KNOWN_ROLES
         .into_iter()
         .filter(|role| authz::is_listable_role(role))
         .collect();
-    let mut select = user::Entity::find()
+    let mut base = user::Entity::find()
         .select_only()
         .column(user::Column::Id)
         .column(user::Column::Username)
@@ -633,24 +634,34 @@ pub async fn list_accounts(
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
-        select = select.filter(user::Column::Role.eq(role));
+        base = base.filter(user::Column::Role.eq(role));
     }
     if let Some(q) = query.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         let pat = like_pattern(q);
-        select = select.filter(
+        base = base.filter(
             Condition::any()
                 .add(Expr::col(user::Column::Username).ilike(&pat))
                 .add(Expr::col(user::Column::Nickname).ilike(&pat)),
         );
     }
-    match select
-        .order_by_asc(user::Column::Id)
-        .limit(limit)
-        .into_model::<AccountRowProjection>()
-        .all(&state.db)
-        .await
-    {
-        Ok(rows) => envelope::ok(
+    let mut paged = base.clone();
+    if let Some(before_id) = query.before.filter(|&v| v > 0) {
+        paged = paged.filter(user::Column::Id.lt(before_id));
+    }
+    let (total_res, rows_res) = tokio::join!(
+        base.count(&state.db),
+        paged
+            .order_by_desc(user::Column::Id)
+            .limit(limit)
+            .into_model::<AccountRowProjection>()
+            .all(&state.db),
+    );
+    let total = match total_res {
+        Ok(c) => c as i64,
+        Err(e) => return envelope::db_err("v1_admin_accounts_count", &e),
+    };
+    match rows_res {
+        Ok(rows) => envelope::ok_with_meta(
             rows.into_iter()
                 .map(|u| {
                     let chat_quota_limit = quota_route::limit_of(&u.role);
@@ -668,6 +679,11 @@ pub async fn list_accounts(
                     }
                 })
                 .collect::<Vec<_>>(),
+            envelope::V1Meta {
+                total: Some(total),
+                page_size: Some(limit),
+                ..Default::default()
+            },
         ),
         Err(e) => envelope::db_err("v1_admin_accounts", &e),
     }
@@ -701,27 +717,34 @@ pub async fn list_todos(
         Err(resp) => return *resp,
     };
     let limit = query.limit.unwrap_or(50).clamp(1, 100);
-    let mut select =
+    let mut base =
         dashboard_todo::Entity::find().filter(dashboard_todo::Column::UserId.eq(actor.id));
     if !query.include_done.unwrap_or(false) {
-        select = select.filter(dashboard_todo::Column::Done.eq(false));
+        base = base.filter(dashboard_todo::Column::Done.eq(false));
     }
     if let Some(kw) = query.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         let pat = like_pattern(kw);
-        select = select.filter(Expr::col(dashboard_todo::Column::Text).ilike(&pat));
+        base = base.filter(Expr::col(dashboard_todo::Column::Text).ilike(&pat));
     }
+    let mut paged = base.clone();
     if let Some(before_id) = query.before.filter(|&v| v > 0) {
-        select = select.filter(dashboard_todo::Column::Id.lt(before_id));
+        paged = paged.filter(dashboard_todo::Column::Id.lt(before_id));
     }
-    match select
-        .order_by_asc(dashboard_todo::Column::Done)
-        .order_by_asc(dashboard_todo::Column::SortOrder)
-        .order_by_desc(dashboard_todo::Column::Id)
-        .limit(limit)
-        .all(&state.db)
-        .await
-    {
-        Ok(rows) => envelope::ok(
+    let (total_res, rows_res) = tokio::join!(
+        base.count(&state.db),
+        paged
+            .order_by_asc(dashboard_todo::Column::Done)
+            .order_by_asc(dashboard_todo::Column::SortOrder)
+            .order_by_desc(dashboard_todo::Column::Id)
+            .limit(limit)
+            .all(&state.db),
+    );
+    let total = match total_res {
+        Ok(c) => c as i64,
+        Err(e) => return envelope::db_err("v1_admin_todos_count", &e),
+    };
+    match rows_res {
+        Ok(rows) => envelope::ok_with_meta(
             rows.into_iter()
                 .map(|t| TodoDto {
                     id: t.id,
@@ -731,6 +754,11 @@ pub async fn list_todos(
                     updated_at: t.updated_at.format("%Y-%m-%dT%H:%M:%S").to_string(),
                 })
                 .collect::<Vec<_>>(),
+            envelope::V1Meta {
+                total: Some(total),
+                page_size: Some(limit),
+                ..Default::default()
+            },
         ),
         Err(e) => envelope::db_err("v1_admin_todos", &e),
     }
@@ -746,6 +774,7 @@ pub struct LimitQuery {
 #[derive(Default, Deserialize)]
 pub struct QuotaRequestsQuery {
     pub status: Option<String>,
+    pub before: Option<i32>,
     pub limit: Option<u64>,
 }
 
@@ -774,7 +803,7 @@ pub async fn list_quota_requests(
     if let Err(resp) = require_admin(&state.db, &headers).await {
         return *resp;
     }
-    let limit = query.limit.unwrap_or(20).clamp(1, 50);
+    let limit = query.limit.unwrap_or(20).clamp(1, 100);
     let status_code: Option<i16> = match query.status.as_deref().map(str::trim) {
         Some("pending") | None | Some("") => Some(quota_route::STATUS_PENDING),
         Some("approved") => Some(quota_route::STATUS_APPROVED),
@@ -788,16 +817,26 @@ pub async fn list_quota_requests(
             );
         }
     };
-    let mut select = quota_request::Entity::find();
+    let mut base = quota_request::Entity::find();
     if let Some(code) = status_code {
-        select = select.filter(quota_request::Column::Status.eq(code));
+        base = base.filter(quota_request::Column::Status.eq(code));
     }
-    let rows = match select
-        .order_by_desc(quota_request::Column::Id)
-        .limit(limit)
-        .all(&state.db)
-        .await
-    {
+    let mut paged = base.clone();
+    if let Some(before_id) = query.before.filter(|&v| v > 0) {
+        paged = paged.filter(quota_request::Column::Id.lt(before_id));
+    }
+    let (total_res, rows_res) = tokio::join!(
+        base.count(&state.db),
+        paged
+            .order_by_desc(quota_request::Column::Id)
+            .limit(limit)
+            .all(&state.db),
+    );
+    let total = match total_res {
+        Ok(c) => c as i64,
+        Err(e) => return envelope::db_err("v1_admin_quota_requests_count", &e),
+    };
+    let rows = match rows_res {
         Ok(r) => r,
         Err(e) => return envelope::db_err("v1_admin_quota_requests", &e),
     };
@@ -848,7 +887,14 @@ pub async fn list_quota_requests(
             }
         })
         .collect();
-    envelope::ok(items)
+    envelope::ok_with_meta(
+        items,
+        envelope::V1Meta {
+            total: Some(total),
+            page_size: Some(limit),
+            ..Default::default()
+        },
+    )
 }
 
 /// `GET /api/v1/admin/announcements`
