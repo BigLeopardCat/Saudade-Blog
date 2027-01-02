@@ -27,12 +27,24 @@ Rust Edition 2024 + React 18 + PostgreSQL 16 · 可选联动 LangGraph Agent 与
     <td align="center" width="50%">
       <img src="docs/assets/readme/blog-home-zh-CN.jpg" alt="Saudade 博客首页" />
       <br />
-      <sub><b>博客首页</b> · 文章流、二级标签、聚合检索与中英文切换</sub>
+      <sub><b>博客首页</b> · 大封面文章卡片、二级彩色标签、全域检索与 Live2D 看板娘</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/assets/readme/lingyue-chat-zh-CN.jpg" alt="泠月喵看板娘对话" />
+      <img src="docs/assets/readme/lingyue-chat-zh-CN.jpg" alt="可选 AI 助手与 RAG 溯源引用" />
       <br />
-      <sub><b>可选 AI 助手</b> · RAG 溯源引用、微聚光灯引导与高危审批卡</sub>
+      <sub><b>可选 AI 助手</b> · 实时工具执行步骤、单轨 HNSW RAG 回答与可点击来源引用胶囊</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/assets/readme/article-mermaid.jpg" alt="文章详情页与沉浸阅读模式" />
+      <br />
+      <sub><b>长文排版与沉浸阅读</b> · 完整标题呈现、内容概述、目录导航、一键沉浸阅读与交互式 Mermaid 图表</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/assets/readme/community-board.jpg" alt="河灯留言板" />
+      <br />
+      <sub><b>河灯留言板</b> · 沉浸夜湖河灯交互，搭配说说动态、评论回复与渔帆暗涌式钓鱼玩法</sub>
     </td>
   </tr>
 </table>

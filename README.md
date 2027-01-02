@@ -27,12 +27,24 @@ Rust Edition 2024 + React 18 + PostgreSQL 16 · Optional LangGraph Agent & OAuth
     <td align="center" width="50%">
       <img src="docs/assets/readme/blog-home-en.jpg" alt="Saudade Blog Homepage" />
       <br />
-      <sub><b>Homepage</b> · Article feed, two-level tags, search, and EN/ZH switch</sub>
+      <sub><b>Homepage</b> · Large-cover article cards, two-level color tags, search & Live2D mascot</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/assets/readme/lingyue-chat-en.jpg" alt="Lingyue Chat Widget" />
+      <img src="docs/assets/readme/lingyue-chat-en.jpg" alt="Optional AI Assistant with RAG Citations" />
       <br />
-      <sub><b>Optional AI Assistant</b> · Grounded RAG citations, spotlight tours & HITL cards</sub>
+      <sub><b>Optional AI Assistant</b> · Live tool steps, grounded HNSW RAG & clickable source citation chips</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/assets/readme/article-mermaid.jpg" alt="Article Detail and Immersive Reading Mode" />
+      <br />
+      <sub><b>Long-Form & Immersive Reading</b> · Full titles, structured overview, sticky TOC, one-click immersive mode & zoom/pan Mermaid</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/assets/readme/community-board.jpg" alt="Moonlit River Lantern Guestbook" />
+      <br />
+      <sub><b>River Lantern Guestbook</b> · Interactive night-lake lantern board alongside talks, comments & Dredge-inspired fishing</sub>
     </td>
   </tr>
 </table>
